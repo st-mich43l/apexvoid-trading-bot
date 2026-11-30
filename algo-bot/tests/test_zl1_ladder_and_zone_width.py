@@ -145,9 +145,9 @@ class RouteTests(unittest.TestCase):
     plan = self.route("SELL", 3536.67, 3535.24, 3538.33, strategy="FVG", distribution="zone_split")
     self.assertTrue(plan.valid)
     self.assertEqual(plan.route, "market_with_limit_scale")
-    self.assertEqual(plan.planned_leg_entry_prices, (3536.67, 3537.67))
-    self.assertEqual(plan.planned_leg_volume_ratios, (0.6, 0.4))
-    self.assertTrue(all(3535.24 <= price <= 3538.33 for price in plan.planned_leg_entry_prices), "every leg stays inside the analysis engine's zone")
+    # Owner 30 Nov 2026: always three legs 60/20/20 one step apart from L1 toward the stop; L3 may lie beyond the zone's far edge (the zone never limits the legs).
+    self.assertEqual(plan.planned_leg_entry_prices, (3536.67, 3537.67, 3538.67))
+    self.assertEqual(plan.planned_leg_volume_ratios, (0.6, 0.2, 0.2))
 
   def test_price_outside_the_zone_still_rests_the_ladder_at_the_zone_edge(self):
     plan = self.route("SELL", 3533.00, 3535.24, 3538.33, strategy="FVG", distribution="zone_split")
@@ -167,21 +167,24 @@ class RouteTests(unittest.TestCase):
     self.assertEqual(plan.planned_leg_entry_prices, (4301.0, 4302.0, 4303.0))
     self.assertTrue(all(price >= 4301.0 for price in plan.planned_leg_entry_prices))
 
-  def test_price_nearly_at_the_far_edge_leaves_no_ladder_and_is_refused_with_its_code(self):
+  def test_price_nearly_at_the_far_edge_still_gets_three_legs_toward_the_stop(self):
+    # Owner 30 Nov 2026 (was refused ladder_geometry_unavailable): the legs continue one step apart past the zone's far edge.
     plan = self.route("BUY", 4300.4, 4300.0, 4303.0)
-    self.assertFalse(plan.valid)
-    self.assertEqual(plan.reject_code, "ladder_geometry_unavailable")
-    self.assertEqual(plan.planned_leg_entry_prices, ())
+    self.assertTrue(plan.valid)
+    self.assertEqual(plan.planned_leg_entry_prices, (4300.4, 4299.4, 4298.4))
+    self.assertEqual(plan.planned_leg_volume_ratios, (0.6, 0.2, 0.2))
 
   def test_price_already_through_the_zone_is_refused_not_turned_into_market_legs(self):
     plan = self.route("BUY", 4299.0, 4300.0, 4303.0)
     self.assertFalse(plan.valid)
     self.assertEqual(plan.reject_code, "ladder_geometry_unavailable")
 
-  def test_a_thin_zone_is_not_stretched_toward_the_stop_to_make_room(self):
+  def test_a_thin_zone_still_gets_three_legs_from_its_shallow_edge(self):
+    # Owner 30 Nov 2026: the zone is not widened (its edges are the published ones) but it no longer limits the ladder: three legs one step apart from the
+    # shallow edge toward the stop.
     plan = self.route("BUY", 4302.0, 4300.0, 4300.4)
-    self.assertFalse(plan.valid)
-    self.assertEqual(plan.reject_code, "ladder_geometry_unavailable")
+    self.assertTrue(plan.valid)
+    self.assertEqual(plan.planned_leg_entry_prices, (4300.4, 4299.4, 4298.4))
 
   def test_an_m1_scalp_still_enters_at_one_price(self):
     plan = resolve_execution_route_plan(

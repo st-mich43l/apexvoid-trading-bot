@@ -2629,7 +2629,11 @@ public sealed partial class TradePlanRuntime(
         );
         return;
       }
+      // Owner 30 Nov 2026: an XAU entry ladder (the plan declares its leg spacing) is always all of its legs, one step apart from where L1 actually
+      // entered. After a market L1 fill the later entry legs are re-anchored on that fill (L2 one step, L3 two steps toward the stop); the stop never moves.
+      declared = ReanchorOnMarketFill(plan, declared, index, declaredLegs, runtimeLegs, direction, absoluteStop, symbol, log);
       var useMarket = ResolveLegUsesMarket(declared, direction, quote);
+      var fullVolumeLadderLeg = IsFullVolumeLadderLeg(plan, declared);
       if (IsGuardedLimitLeg(plan, declared, index))
       {
         var siblingPrices = runtimeLegs
@@ -2655,6 +2659,22 @@ public sealed partial class TradePlanRuntime(
           plan.Entry.MinLegSpacing,
           siblingPrices
         );
+        if (skipReason is not null && fullVolumeLadderLeg)
+        {
+          // Owner 30 Nov 2026: an XAU entry leg is never dropped. A leg the price has already passed fills at market (at the better price); one that sits
+          // near a sibling is still placed at its declared price.
+          log(
+            $"v8 ladder leg kept id={plan.PlanId} leg={declared.LegId} guard={skipReason} "
+            + $"price={declared.Price.ToString(CultureInfo.InvariantCulture)} "
+            + $"bid={quote.Bid.ToString(CultureInfo.InvariantCulture)} ask={quote.Ask.ToString(CultureInfo.InvariantCulture)} "
+            + $"order={(skipReason == TradePlanExecutionEngine.LegSkippedMarketable ? "market" : "limit")}"
+          );
+          if (skipReason == TradePlanExecutionEngine.LegSkippedMarketable)
+          {
+            useMarket = true;
+          }
+          skipReason = null;
+        }
         if (skipReason is not null)
         {
           // The price moved through this leg, or it would sit on a sibling:
@@ -5196,6 +5216,69 @@ public sealed partial class TradePlanRuntime(
     return index > 0
       && plan.Entry.Type == TradePlanContract.EntryTypeLimitLadder
       && string.IsNullOrWhiteSpace(declared.OrderType);
+  }
+
+  /// <summary>
+  /// Owner 30 Nov 2026: the entry legs of a ladder that declares its leg spacing (the XAU non-scalp ladder) are always placed: never skipped by the resting
+  /// guard. The planner's risk leg is not an entry leg and keeps the guard.
+  /// </summary>
+  private static bool IsFullVolumeLadderLeg(TradePlan plan, DeclaredLeg declared) =>
+    plan.Entry.MinLegSpacing is decimal spacing
+    && spacing > 0m
+    && plan.Entry.Type
+      is TradePlanContract.EntryTypeLimitLadder
+        or TradePlanContract.EntryTypeMarketWithLimitScale
+    && !IsReactionRiskLeg(declared.LegId);
+
+  /// <summary>
+  /// Owner 30 Nov 2026: when L1 of a full-volume ladder entered at market, the later entry legs keep their declared distance from L1's REAL fill (on a
+  /// live XAU ladder one and two steps toward the stop), not from the planned L1 price: a market fill a few cents off the plan otherwise left L2 under the
+  /// minimum spacing from L1 and the guard dropped it with its volume (production 30 Nov: L1 filled 3663.98, L2 3663.00 skipped). The stop never moves,
+  /// and a re-anchored price at or beyond it keeps the declared price.
+  /// </summary>
+  private static DeclaredLeg ReanchorOnMarketFill(
+    TradePlan plan,
+    DeclaredLeg declared,
+    int index,
+    IReadOnlyList<DeclaredLeg> declaredLegs,
+    IReadOnlyList<TradePlanLegRuntimeState> runtimeLegs,
+    TradeDirection direction,
+    decimal absoluteStop,
+    SymbolInfo symbol,
+    Action<string> log
+  )
+  {
+    if (index <= 0 || !IsFullVolumeLadderLeg(plan, declared) || declaredLegs.Count == 0)
+    {
+      return declared;
+    }
+    // L1 already has a fill when the later legs are submitted only when it entered at market (a declared market L1, or a limit L1 the live price was
+    // already through). A resting L1 has none yet and the declared prices stand.
+    var first = runtimeLegs.FirstOrDefault(leg => leg.LegId == declaredLegs[0].LegId);
+    if (first?.FillPrice is not decimal fill || fill <= 0m)
+    {
+      return declared;
+    }
+    // Shift the later entry legs by L1's slippage: their declared distances from L1 (one and two steps on a live XAU ladder) are kept from the real fill.
+    var buy = direction == TradeDirection.Buy;
+    var price = decimal.Round(
+      declared.Price + (fill - declaredLegs[0].Price),
+      symbol.Digits,
+      MidpointRounding.AwayFromZero
+    );
+    if (buy ? price <= absoluteStop : price >= absoluteStop)
+    {
+      return declared;
+    }
+    if (price != declared.Price)
+    {
+      log(
+        $"v8 ladder leg re-anchored id={plan.PlanId} leg={declared.LegId} "
+        + $"planned={declared.Price.ToString(CultureInfo.InvariantCulture)} "
+        + $"l1_fill={fill.ToString(CultureInfo.InvariantCulture)} price={price.ToString(CultureInfo.InvariantCulture)}"
+      );
+    }
+    return declared with { Price = price };
   }
 
   private static bool ResolveLegUsesMarket(
