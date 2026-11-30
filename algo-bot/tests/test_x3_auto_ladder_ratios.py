@@ -140,11 +140,12 @@ class PriceLadderTests(unittest.TestCase):
 
 
 class RouteTests(unittest.TestCase):
-  def test_an_auto_three_price_ladder_is_20_20_60_and_two_prices_40_60(self):
+  def test_an_auto_ladder_is_always_three_prices_with_the_auto_split(self):
     three = route("BUY", 4310.0, 4300.0, 4303.0)
     self.assertEqual((three.planned_leg_entry_prices, three.planned_leg_volume_ratios), ((4303.0, 4302.0, 4301.0), (0.2, 0.2, 0.6)))
-    two = route("BUY", 4310.0, 4301.5, 4303.0)
-    self.assertEqual((two.planned_leg_entry_prices, two.planned_leg_volume_ratios), ((4303.0, 4302.0), (0.4, 0.6)))
+    # Owner 30 Nov 2026: a zone thinner than two steps no longer gives a two-price ladder; the third leg sits one step further toward the stop.
+    thin = route("BUY", 4310.0, 4301.5, 4303.0)
+    self.assertEqual((thin.planned_leg_entry_prices, thin.planned_leg_volume_ratios), ((4303.0, 4302.0, 4301.0), (0.2, 0.2, 0.6)))
     sell = route("SELL", 4290.0, 4300.0, 4303.0)
     self.assertEqual(sell.planned_leg_volume_ratios, (0.2, 0.2, 0.6))
 

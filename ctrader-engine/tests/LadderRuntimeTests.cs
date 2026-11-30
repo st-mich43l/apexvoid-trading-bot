@@ -180,41 +180,61 @@ public class LadderRuntimeTests
     Assert.Equal(new[] { 4301.50m, 4300.00m }, broker.Limits.Select(o => o.LimitPrice).ToArray());
   }
 
+  // Owner 30 Nov 2026: an XAU entry ladder always places all of its legs; after a market L1 the later legs keep their declared distance from L1's REAL fill
+  // (they were dropped as colliding or marketable before: production 30 Nov, L1 filled 3663.98 and L2 3663.00 was skipped with 20% of the volume).
   [Fact]
-  public async Task AnL1FillBetterThanPlannedThatLeavesL2LessThanTheSpacingAwayIsNotDoubledUp()
+  public async Task AnL1FillBetterThanPlannedMovesTheDeeperLegsWithItInsteadOfDroppingL2()
   {
-    // L1 planned 4303.00 fills at 4302.20 (the market came to it): L2 at 4301.50 would sit 0.70 from the real fill, under the 1.00 spacing.
+    // L1 planned 4303.00 fills at 4302.20: L2 and L3 keep 1.50 and 3.00 below the real fill.
     var store = StoreWith(LadderPlan("BUY", Buy, Ratios, 1.0m));
     var broker = new FakeBroker { MarketFillPrice = 4302.20m };
     await Poll(NewRuntime(store), broker, Quote(4302.00m, 4302.20m));
     Assert.Single(broker.Market);
-    Assert.Equal(new[] { 4300.00m }, broker.Limits.Select(o => o.LimitPrice).ToArray());
-    Assert.Contains("skipped:leg_price_collides_with_sibling", store.Values[$"execution:plan_runtime:{PlanId}"]);
+    Assert.Equal(new[] { 4300.70m, 4299.20m }, broker.Limits.Select(o => o.LimitPrice).ToArray());
+    Assert.DoesNotContain("skipped:", store.Values[$"execution:plan_runtime:{PlanId}"]);
   }
 
   [Fact]
-  public async Task PriceThatAlreadyMovedThroughL2IsNotSubmittedAsAMarketSubstitute()
+  public async Task PriceAlreadyThroughL2StillPlacesEveryLegFromTheRealFill()
   {
     var store = StoreWith(LadderPlan("BUY", Buy, Ratios, 1.0m));
     var broker = new FakeBroker { MarketFillPrice = 4301.60m };
     await Poll(NewRuntime(store), broker, Quote(4301.40m, 4301.60m));
-    // L1 chases at the quote; L2 (4301.50) is at/through the market: skipped, NOT a second market order. L3 still rests.
     Assert.Single(broker.Market);
-    Assert.Equal(new[] { 4300.00m }, broker.Limits.Select(o => o.LimitPrice).ToArray());
-    var state = JsonSerializer.Deserialize<JsonElement>(store.Values[$"execution:plan_runtime:{PlanId}"]);
-    Assert.Contains("skipped:limit_leg_marketable", state.GetRawText());
-    Assert.Contains(store.Events, e => e.Type == "leg_skipped");
+    Assert.Equal(new[] { 4300.10m, 4298.60m }, broker.Limits.Select(o => o.LimitPrice).ToArray());
+    Assert.DoesNotContain(store.Events, e => e.Type == "leg_skipped");
   }
 
   [Fact]
-  public async Task AGapThroughEveryDeeperPriceSkipsAllOfThemAndNeverFillsThemTogether()
+  public async Task AGapThroughEveryDeeperPriceKeepsTheWholeLadderAboveTheStop()
   {
     var store = StoreWith(LadderPlan("BUY", Buy, Ratios, 1.0m));
     var broker = new FakeBroker { MarketFillPrice = 4299.20m };
     await Poll(NewRuntime(store), broker, Quote(4299.00m, 4299.20m));
     Assert.Single(broker.Market);
-    Assert.Empty(broker.Limits);
-    Assert.Equal(2, store.Events.Count(e => e.Type == "leg_skipped"));
+    // stop 4295.00: both deeper legs stay above it
+    Assert.Equal(new[] { 4297.70m, 4296.20m }, broker.Limits.Select(o => o.LimitPrice).ToArray());
+    Assert.DoesNotContain(store.Events, e => e.Type == "leg_skipped");
+  }
+
+  [Fact]
+  public async Task ASellLadderMirrorsTheReanchor()
+  {
+    var store = StoreWith(LadderPlan("SELL", Sell, Ratios, 1.0m));
+    var broker = new FakeBroker { MarketFillPrice = 4300.80m };
+    await Poll(NewRuntime(store), broker, Quote(4300.80m, 4301.00m));
+    Assert.Single(broker.Market);
+    Assert.Equal(new[] { 4302.30m, 4303.80m }, broker.Limits.Select(o => o.LimitPrice).ToArray());
+  }
+
+  [Fact]
+  public async Task ALadderWithoutDeclaredSpacingKeepsTheOldGuard()
+  {
+    // Only the XAU non-scalp ladder declares its spacing; anything else keeps ZL-1's skip.
+    var store = StoreWith(LadderPlan("BUY", Buy, Ratios, null));
+    var broker = new FakeBroker { MarketFillPrice = 4301.60m };
+    await Poll(NewRuntime(store), broker, Quote(4301.40m, 4301.60m));
+    Assert.Contains(store.Events, e => e.Type == "leg_skipped");
   }
 
   [Fact]

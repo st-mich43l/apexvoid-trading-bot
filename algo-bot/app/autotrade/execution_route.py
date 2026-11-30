@@ -254,9 +254,16 @@ def _xau_price_ladder(
   """Entry prices and volume ratios of the XAU ladder inside [low, high] (see xau_ladder.price_ladder), or None when no valid ladder (two or more distinct prices at
   least the minimum spacing apart, all inside the zone) fits."""
   far = low if side == "BUY" else high
+  anchor = min(high, max(low, start))
+  if auto_ratios and not settings.spread_across_zone:
+    # Owner 30 Nov 2026: a non-scalp XAU Auto ladder is ALWAYS three legs, 60% / 20% / 20%, one price step apart from L1 toward the stop. The published
+    # zone never limits the legs (a zone, or what is left of it beyond the live quote, thinner than two steps used to give a 60/40 two-leg ladder or none),
+    # and the stop is never moved for them.
+    step = float(settings.min_spacing_price(pip_size))
+    far = anchor - 2 * step if side == "BUY" else anchor + 2 * step
   try:
     return xau_ladder.price_ladder(
-      side, min(high, max(low, start)), far, digits=digits, pip_size=pip_size, settings=settings, strict=True,
+      side, anchor, far, digits=digits, pip_size=pip_size, settings=settings, strict=True,
       ratios=settings.auto_ratio_table() if auto_ratios else None,  # X3: only a non-scalp Auto ladder asks for the Auto split
     )
   except xau_ladder.LadderGeometryUnavailable:
