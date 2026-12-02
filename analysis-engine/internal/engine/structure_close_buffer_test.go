@@ -38,7 +38,7 @@ func TestTheShippedConfigurationDeclaresTheStructureCloseRuleOnlyWhereTheStrateg
 			on[cfg.ID] = true
 		}
 	}
-	if len(on) != 6 || !on["order_block"] || !on["key_level"] || !on["flip_zone"] || !on["break_retest"] || !on["crt"] || !on["ifvg"] {
-		t.Fatalf("only order_block, key_level, flip_zone (Q3), break_retest (Q4), crt (CRT4: candle 2's close) and ifvg (S3: setups found on M15 or H1) carry a structure-close rule today, got %v", on)
+	if len(on) != 10 || !on["order_block"] || !on["key_level"] || !on["flip_zone"] || !on["break_retest"] || !on["crt"] || !on["supply"] || !on["demand"] || !on["fvg"] || !on["shock_retest"] || !on["ifvg"] {
+		t.Fatalf("only order_block, key_level, flip_zone (Q3), break_retest (Q4), crt (CRT4: candle 2's close), supply, demand and fvg (S1), shock_retest (S5) and ifvg (S3: setups found on M15 or H1) carry a structure-close rule today, got %v", on)
 	}
 }

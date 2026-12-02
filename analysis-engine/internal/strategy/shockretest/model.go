@@ -12,6 +12,8 @@ const (
 // Setup is one fully confirmed Shock Retest episode with its technical geometry. Every timestamp is a candle OPEN time in Unix seconds.
 type Setup struct {
 	Direction market.Direction
+	// Frame is the structure frame the shock and its leg were found on (the retest was read on M5).
+	Frame market.Timeframe
 
 	// The shock leg: from the first candle's open to the extreme, completed at ShockTime (the last candle that made or extended it).
 	OriginTime, ShockTime int64
@@ -22,12 +24,18 @@ type Setup struct {
 	ConfirmationAge       int
 
 	EntryLow, EntryHigh float64
-	Stop, Target        float64
-	TargetKind          string // TargetShockExtreme or TargetShockExtension1272
-	M5ATR               float64
-	RiskPips            float64
-	RewardPips          float64
-	TechnicalRR         float64
+	// RetracementLow and RetracementHigh are the 50 to 61.8 percent band itself, the structure the setup stands on; they equal the entry band unless it was widened to
+	// the instrument minimum (WidenedToMinimum) or cut by a deeper entry (BudgetCode stop_budget_deep_entry).
+	RetracementLow, RetracementHigh float64
+	WidenedToMinimum                bool
+	// BudgetCode is the stop budget evidence of a widened setup (strategyutil.StopBudget*Evidence); empty when the band was not widened.
+	BudgetCode   string
+	Stop, Target float64
+	TargetKind   string // TargetShockExtreme or TargetShockExtension1272
+	M5ATR        float64
+	RiskPips     float64
+	RewardPips   float64
+	TechnicalRR  float64
 
 	// Measured facts.
 	WickRejection bool
@@ -42,6 +50,8 @@ type Rejection struct {
 	Reason    string
 	Direction market.Direction
 	At        int64
+	// Frame is the structure frame the refused episode was read on (empty: M5).
+	Frame market.Timeframe
 }
 
 // Analysis is the complete outcome of one evaluation.
@@ -68,4 +78,7 @@ const (
 	ReasonRiskExceedsEnvelope     = "risk_exceeds_execution_envelope"
 	ReasonConfluenceBelowFloor    = "confluence_below_floor"
 	ReasonATRUnavailable          = "atr_unavailable"
+	ReasonInsufficientFrame       = "insufficient_frame_history"
+	// ReasonDuplicateThesis: the same shock and retest found on a lower frame as well as on a higher one; the higher frame publishes.
+	ReasonDuplicateThesis = "duplicate_thesis"
 )

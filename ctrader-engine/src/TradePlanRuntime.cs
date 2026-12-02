@@ -2634,7 +2634,17 @@ public sealed partial class TradePlanRuntime(
       declared = ReanchorOnMarketFill(plan, declared, index, declaredLegs, runtimeLegs, direction, absoluteStop, symbol, log);
       var useMarket = ResolveLegUsesMarket(declared, direction, quote);
       var fullVolumeLadderLeg = IsFullVolumeLadderLeg(plan, declared);
-      if (IsGuardedLimitLeg(plan, declared, index))
+      // RC-1: a leg that fills at the market is judged on the live executable price against the declared execution ceiling, immediately before it is submitted. L1 is gated
+      // by EvaluateEntry on the same quote; a later leg that would fill past the ceiling is skipped like any other leg the market has made invalid (never moved, never resized).
+      var ceilingSkip = useMarket && index > 0
+        && TradePlanExecutionEngine.ExceedsRiskCeiling(
+          plan,
+          direction == TradeDirection.Buy,
+          direction == TradeDirection.Buy ? quote.Ask : quote.Bid
+        )
+        ? TradePlanExecutionEngine.RiskCeilingExceededAtSubmission
+        : null;
+      if (ceilingSkip is not null || IsGuardedLimitLeg(plan, declared, index))
       {
         var siblingPrices = runtimeLegs
           .Where(leg =>
@@ -2650,7 +2660,7 @@ public sealed partial class TradePlanRuntime(
           )
           .Select(leg => leg.FillPrice ?? leg.IntendedPrice)
           .ToArray();
-        var skipReason = TradePlanExecutionEngine.GuardRestingLeg(
+        var skipReason = ceilingSkip ?? TradePlanExecutionEngine.GuardRestingLeg(
           direction == TradeDirection.Buy,
           declared.Price,
           quote.Bid,
@@ -2659,7 +2669,7 @@ public sealed partial class TradePlanRuntime(
           plan.Entry.MinLegSpacing,
           siblingPrices
         );
-        if (skipReason is not null && fullVolumeLadderLeg)
+        if (skipReason is not null && fullVolumeLadderLeg && ceilingSkip is null)
         {
           // Owner 30 Nov 2026: an XAU entry leg is never dropped. A leg the price has already passed fills at market (at the better price); one that sits
           // near a sibling is still placed at its declared price.
@@ -5261,12 +5271,29 @@ public sealed partial class TradePlanRuntime(
     }
     // Shift the later entry legs by L1's slippage: their declared distances from L1 (one and two steps on a live XAU ladder) are kept from the real fill.
     var buy = direction == TradeDirection.Buy;
+    // RC-1: when L1 itself filled beyond the declared execution ceiling (broker slippage the pre-submission gate cannot see), the later legs keep their declared prices: shifting
+    // them with a fill that is already past the ceiling would only invert or bunch the ladder.
+    if (
+      plan.Entry.MaxStopDistance is decimal fillCeiling
+      && (buy ? fill - absoluteStop : absoluteStop - fill) > fillCeiling
+    )
+    {
+      return declared;
+    }
     var price = decimal.Round(
       declared.Price + (fill - declaredLegs[0].Price),
       symbol.Digits,
       MidpointRounding.AwayFromZero
     );
     if (buy ? price <= absoluteStop : price >= absoluteStop)
+    {
+      return declared;
+    }
+    // RC-1: re-anchoring never carries a later leg past the declared execution ceiling (L1 filled worse than planned); the declared price then stands.
+    if (
+      plan.Entry.MaxStopDistance is decimal ceiling
+      && (buy ? price - absoluteStop : absoluteStop - price) > ceiling
+    )
     {
       return declared;
     }

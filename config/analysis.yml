@@ -302,9 +302,16 @@ analysis:
       # v10 (docs/strategies/supply.md): self-contained, SELL only. A zone is found on M15/H1 (the range of the candles before a strong downward departure), M5
       # confirms and executes, and an entry with no room to the nearest opposing structure is refused (counted as strategy_refused{strategy="supply"}). Nothing
       # else is read: the instrument scale (pip_size, entry_max_width_price, the stop envelope) and the shared confluence rubric are injected by the engine.
-      version: v14
+      # v15 (S1, owner rules 23 Nov and 2 Dec 2026): setups are found on M5, M15 and H1 (M1 only executes) and publish on a CONFIRMED reaction only. require_confirmation: true
+      # means a bare touch of the band never publishes (no candle_confirmation_optional), overriding the global analysis.require_candle_confirmation (stays false). An M5 zone is
+      # judged on M5's own bars and ATR; one nested inside this strategy's own qualifying zone on M15 or H1 is the same thesis and the higher frame publishes (duplicate_thesis).
+      # A published zone is withdrawn by a close of ITS OWN frame beyond its far edge by more than structure_close_buffer_atr ATRs of that frame.
+      # Rollback: require_confirmation: false and structure_timeframes: [M15, H1] restore v14's behaviour.
+      version: v15
       enabled: true
-      structure_timeframes: [M15, H1]
+      structure_timeframes: [M5, M15, H1]
+      require_confirmation: true
+      structure_close_buffer_atr: 0.1
       # The departure: a leg of same-direction candles that moved at least displacement_atr_mult x ATR, most of them with a body of at least
       # momentum_body_fraction of their range.
       displacement_atr_mult: 1.5
@@ -329,6 +336,9 @@ analysis:
       swing_departure_bars: 8
       swing_external_bars: 20
       swing_relevance_bars: 150
+      # An M5 zone's relevance horizon is the window fit: the M5 frame's window is 150 bars (analysis.legacy_read.window_bars.M5) and a swing is relevant for no longer
+      # than the window can still show swing_external_bars to its left, so 150 - 20. It is not a tuned threshold; M15 and H1 keep swing_relevance_bars.
+      swing_relevance_bars_m5: 130
       base_departure_gap_bars: 3
       base_max_candles: 6
       base_max_candle_atr: 1.5
@@ -364,9 +374,16 @@ analysis:
       # confirms and executes, and an entry with no room to the nearest opposing structure is refused (counted as strategy_refused{strategy="demand"}). The
       # zone score is owned here too. Nothing else is read: the instrument scale (pip_size, round_step, entry_max_width_price, the stop envelope) and the shared
       # confluence rubric are injected by the engine.
-      version: v12
+      # v13 (S1, owner rules 23 Nov and 2 Dec 2026): setups are found on M5, M15 and H1 (M1 only executes) and publish on a CONFIRMED reaction only. require_confirmation: true
+      # means a bare touch of the band never publishes (no candle_confirmation_optional), overriding the global analysis.require_candle_confirmation (stays false). An M5 zone is
+      # judged on M5's own bars and ATR; one nested inside this strategy's own qualifying zone on M15 or H1 is the same thesis and the higher frame publishes (duplicate_thesis).
+      # A published zone is withdrawn by a close of ITS OWN frame beyond its far edge by more than structure_close_buffer_atr ATRs of that frame.
+      # Rollback: require_confirmation: false and structure_timeframes: [M15, H1] restore v12's behaviour.
+      version: v13
       enabled: true
-      structure_timeframes: [M15, H1]
+      structure_timeframes: [M5, M15, H1]
+      require_confirmation: true
+      structure_close_buffer_atr: 0.1
       # The departure: a leg of same-direction candles that moved at least displacement_atr_mult x ATR, most of them with a body of at least
       # momentum_body_fraction of their range.
       displacement_atr_mult: 1.5
@@ -391,6 +408,9 @@ analysis:
       swing_departure_bars: 8
       swing_external_bars: 20
       swing_relevance_bars: 150
+      # An M5 zone's relevance horizon is the window fit: the M5 frame's window is 150 bars (analysis.legacy_read.window_bars.M5) and a swing is relevant for no longer
+      # than the window can still show swing_external_bars to its left, so 150 - 20. It is not a tuned threshold; M15 and H1 keep swing_relevance_bars.
+      swing_relevance_bars_m5: 130
       base_departure_gap_bars: 3
       base_max_candles: 6
       base_max_candle_atr: 1.5
@@ -427,9 +447,15 @@ analysis:
       # strategy_refused{strategy="order_block"}). Nothing else is read: the instrument scale (pip_size, entry_max_width_price, the stop envelope) and the shared
       # confluence rubric are injected by the engine.
       # v12 (FX2): room is judged against the EFFECTIVE risk (the structural stop, or the instrument floor when that is tighter: execution widens to the floor and places the 1R/2R targets on the widened risk); room_r_structural is published beside room_r. 32 of the 34 FX FVG/Order Block trades since 4 Nov were widened (median 1.83x).
-      version: v12
+      # v13 (S1, owner rules 23 Nov and 2 Dec 2026): setups are found on M5, M15 and H1 (M1 only executes) and publish on a CONFIRMED reaction only. require_confirmation: true
+      # means a bare touch of the band never publishes (no candle_confirmation_optional), overriding the global analysis.require_candle_confirmation (stays false). An M5 zone is
+      # judged on M5's own bars and ATR; one nested inside this strategy's own qualifying zone on M15 or H1 is the same thesis and the higher frame publishes (duplicate_thesis).
+      # The structure-close withdrawal is this block's confirmed_break_buffer_atr (unchanged).
+      # Rollback: require_confirmation: false and structure_timeframes: [M15, H1] restore v12's behaviour.
+      version: v13
       enabled: true
-      structure_timeframes: [M15, H1]
+      structure_timeframes: [M5, M15, H1]
+      require_confirmation: true
       # v9: the block's structure break is computed by the strategy itself, causally (a swing joins the reference set when it is confirmed, BOS against CHoCH
       # is the structure as of the breaking bar); the break kind and the sweep before the leg are measured evidence, never a gate
       # (docs/strategies/liquidity-sweep-and-structure.md). The sweep test: a bar of the lookback before the leg's first candle traded through a swing low
@@ -470,9 +496,16 @@ analysis:
       # strategy_refused{strategy="fvg"}). Nothing else is read: the instrument scale (pip_size, entry_max_width_price, the stop envelope) and the shared
       # confluence rubric are injected by the engine.
       # v12 (FX2): room is judged against the EFFECTIVE risk (the structural stop, or the instrument floor when that is tighter: execution widens to the floor and places the 1R/2R targets on the widened risk); room_r_structural is published beside room_r. 32 of the 34 FX FVG/Order Block trades since 4 Nov were widened (median 1.83x).
-      version: v12
+      # v13 (S1, owner rules 23 Nov and 2 Dec 2026): setups are found on M5, M15 and H1 (M1 only executes) and publish on a CONFIRMED reaction only. require_confirmation: true
+      # means a bare touch of the band never publishes (no candle_confirmation_optional), overriding the global analysis.require_candle_confirmation (stays false). An M5 zone is
+      # judged on M5's own bars and ATR; one nested inside this strategy's own qualifying zone on M15 or H1 is the same thesis and the higher frame publishes (duplicate_thesis).
+      # A published zone is withdrawn by a close of ITS OWN frame beyond its far edge by more than structure_close_buffer_atr ATRs of that frame.
+      # Rollback: require_confirmation: false and structure_timeframes: [M15, H1] restore v12's behaviour.
+      version: v13
       enabled: true
-      structure_timeframes: [M15, H1]
+      structure_timeframes: [M5, M15, H1]
+      require_confirmation: true
+      structure_close_buffer_atr: 0.1
       # The prior-sweep test: a gap is traded only when the impulse that made it followed a sweep of resting liquidity in its favour (no_prior_sweep otherwise). The
       # test: a bar from sweep_lookback_bars before the impulse's first candle up to it traded through a swing low (fractal of sweep_pivot_bars, confirmed, not
       # older than sweep_level_max_age_bars, unswept), the previous day's low or an Asia/London low (SELL: highs). false still measures the sweep and publishes it
@@ -732,7 +765,7 @@ analysis:
           expiry_hours: 12.0
           reaction_lookback_bars: 3
     break_retest:
-      version: v4
+      version: v5
       enabled: true
       # Break & Retest v4 technical contract (docs/strategies/break_retest.md).
       # Every value is a tunable default validated against captures, not a claimed
@@ -747,6 +780,13 @@ analysis:
       structure_timeframes: [M5, M15, H1]
       require_confirmation: true
       structure_close_buffer_atr: 0.1
+      # v5 (S4, owner rules 23 Nov and 2 Dec 2026): every non-scalp XAU entry zone is at least 30 pips and the stop is never compressed. The retest band (the broken reference
+      # +/- entry_tolerance) is 10-18 pips on XAU, which the planner and the engine refuse below the minimum. With widen_to_minimum_zone: true its DISTAL edge is moved out to the
+      # instrument's minimum entry zone (strategyutil.WidenBandToMinimum; the proximal edge stays, the stop stays beyond the protected structure and the widened band, only ever
+      # outward), the result is fitted with the instrument stop budget (a stop beyond the cap is cut by a deeper entry or refused risk_exceeds_execution_envelope), the target
+      # room is judged on the final entry, and the candidate carries entry_band_widened_to_minimum. The setup's structure stays the retest band. An instrument with no
+      # minimum entry zone (FX) widens nothing. ROLLBACK: widen_to_minimum_zone: false (v4 behaviour; the version may stay).
+      widen_to_minimum_zone: true
       atr_length: 14
       atr_window_bars: 140
       # Reference structures: fractal pivots, key levels (>= 2 same-side touches
@@ -936,7 +976,10 @@ analysis:
     asia_range:
       # v2 (docs/strategies/asia_range.md): London raids the finalized Asia range and reverses, or breaks it and is accepted. A complete thesis with its
       # own anchor, confirmation and stop; the session is the structure it is about, never a clock gate. Scoped to XAU.
-      version: v2
+      # v3 (S5, owner rule 2 Dec 2026): every non-scalp XAU entry zone is at least 30 pips. The entry band is centred on the level (+/- half), so entry_band_pips IS the zone
+      # width: 20 was refused by the engine as entry_zone_below_minimum_width. The loader now fails a configured entry_band_pips below the injected instrument minimum
+      # (entry_band_minimum_check, default true). ROLLBACK: entry_band_pips: 20, version: v2 and entry_band_minimum_check: false (the candidate id carries the code's v3).
+      version: v3
       enabled: true
       symbols: [XAU]
       atr_length: 14
@@ -957,7 +1000,8 @@ analysis:
       minimum_mss_displacement_atr: 0.5
       minimum_mss_close_strength: 0.6
       confirmation_max_age_bars: 2
-      entry_band_pips: 20.0
+      entry_band_pips: 30.0
+      entry_band_minimum_check: true
       break_buffer_atr: 0.15
       acceptance_closes: 2
       retest_max_bars: 24
@@ -973,9 +1017,20 @@ analysis:
       # v2 (docs/strategies/shock_retest.md): the first pullback into the 50 to 61.8 percent retracement of a price-defined volatility shock, rejected in the
       # shock direction (Awartani, Hussain and Virk 2024; Cai, Cheung and Wong 2001). The stop sits behind the retest's own rejection extreme (v1 put it behind the
       # leg origin, which made the reward:risk below 1 by construction); the target is the shock extreme, else the 1.272 extension of the leg. Scoped to XAU.
-      version: v2
+      # v3 (S5, owner rules 23 Nov and 2 Dec 2026): (1) structure_timeframes: a shock and its leg are found on M5, M15 or H1, each judged on its own bars and ATR; the first
+      # pullback, its rejection, the stop and the entry are read on M5. settle_bars and retest_max_bars count bars of the structure frame, confirmation_max_age_bars counts
+      # M5 bars. The same retest seen on two frames is one thesis (duplicate_thesis; the higher frame publishes). A setup found on M15 or H1 stands on that frame's
+      # retracement band and is withdrawn by a close of the frame beyond its far edge by structure_close_buffer_atr x that frame's ATR; an M5 setup keeps v2's lifetime.
+      # (2) widen_to_minimum_zone: the 50 to 61.8 percent band is narrower than the 30-pip XAU minimum entry zone; its distal edge is moved out to the minimum
+      # (strategyutil.WidenBandToMinimum), the stop kept beyond the retest extreme and the widened band (only outward), the result fitted with the instrument stop budget
+      # (a deeper entry, or risk_exceeds_execution_envelope; never a compressed stop), the target judged on the final entry. ROLLBACK: widen_to_minimum_zone: false and
+      # structure_timeframes: [M5] (the candidate id carries the code's v3).
+      version: v3
       enabled: true
       symbols: [XAU]
+      structure_timeframes: [M5, M15, H1]
+      structure_close_buffer_atr: 0.1
+      widen_to_minimum_zone: true
       atr_length: 14
       atr_window_bars: 140
       # RUN-1 (docs/strategies/shock_retest.md): a shock is a 2.0 ATR bar inside a 3.0 ATR leg (was 3.0 / 4.0). At 3.0 / 4.0 the strategy never saw a shock in 3 months (0 published,

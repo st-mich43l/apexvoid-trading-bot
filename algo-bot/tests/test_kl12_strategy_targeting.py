@@ -58,7 +58,7 @@ def kl_match():
   raw = copy.deepcopy(TEMPLATES["kl"])
   payload = raw["payload"]
   worst = payload["entry"]["high"]
-  payload["invalidation"]["price"] = round(worst - 6.5, 2)  # a 65-pip structural stop, inside XAU's 50-70 envelope
+  payload["invalidation"]["price"] = round(worst - 5.0, 2)  # a 50-pip structural stop: the RC-1 execution ceiling (AE's own 50-70 envelope is wider)
   payload["targets"] = [{"price": {"price": round(worst + 19.5, 2), "label": "nearest_opposing_liquidity"}}]
   event = parse_analysis_event("analysis.opportunity.v1", json.dumps(raw))
   match = go.build_strategy_match(event, profile=go.REVIEWED_SCOPES["key_level"], now=payload["created_at"] + 30)

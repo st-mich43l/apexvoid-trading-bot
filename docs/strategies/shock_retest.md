@@ -1,4 +1,4 @@
-# Shock Retest Strategy V2
+# Shock Retest Strategy V3
 
 `shock_retest` trades the **first pullback after a volatility shock**. It is a Go-native XAU strategy (`symbols: [XAU]`), enabled in the live Go opportunity stream;
 Algo Bot applies execution policy before any TradePlan is published. It has no frozen Python predecessor.
@@ -9,6 +9,22 @@ Gold keeps adjusting for longer than five minutes after macro shocks: Awartani, 
 Cheung and Wong (2001), *Journal of Futures Markets*. After a shock leg, the first pullback into the 50 to 61.8 percent retracement of the leg, rejected in the
 shock direction, continues toward the shock extreme. The shock is **price-defined**: the engine has no economic calendar, and the strategy must behave identically
 live and in replay. Calendar alignment is deferred (it needs a cross-service contract). A published hypothesis; nothing here claims the rule earns.
+
+## v3: M5/M15/H1 shocks and a retest band widened to the minimum entry zone (S5, owner rules 23 Nov and 2 Dec 2026)
+
+Two corrections, each with its own config key; version v3 (ids change once).
+
+**1. Structure frames (`structure_timeframes: [M5, M15, H1]`).** A shock and its leg are found on M5, M15 or H1, each judged on **its own closed bars and ATR** (`shock_range_atr` and `shock_leg_atr` are in that frame's ATR). The first pullback, its rejection, the stop and the entry are read on **M5**; `settle_bars` and `retest_max_bars` count bars of the structure frame, `confirmation_max_age_bars` counts M5 bars. A frame's bars count as closed only at their close (no look-ahead). A frame shock older than the M5 window (150 bars) cannot be followed and is skipped, not refused. The same retest read on two frames is one thesis: the higher frame publishes and the other is counted `duplicate_thesis`. A setup found on M15 or H1 stands on that frame's retracement band (`Candidate.Structure`) and the engine withdraws it when that frame closes beyond the band's far edge by `structure_close_buffer_atr` (0.1) x the frame's ATR; an M5 setup keeps v2's lifetime (expiry). The parser refuses M1, an empty list and any frame above H1. A frame with too little history is counted `insufficient_frame_history`.
+
+**2. The band is widened to the minimum entry zone (`widen_to_minimum_zone: true`).** The 50 to 61.8 percent retracement band is 12-30 pips on XAU, usually under the 30-pip minimum (`entry_zone_minimum_width_pips`, injected; FX has none). `strategyutil.WidenBandToMinimum` moves the DISTAL edge out (BUY: the low goes down; SELL: the high goes up) to exactly the minimum; the proximal edge, where the retest is, does not move. The stop stays behind the retest extreme and moves only outward, beyond the widened band. `StopBudget.Fit` fits the result to the envelope: within the cap it publishes, beyond it a deeper entry cuts it, and if no deeper entry fits it is refused `risk_exceeds_execution_envelope` (never compressed). The target room, the reward:risk and the entry-too-far test are judged on the final entry. The candidate carries `entry_band_widened_to_minimum`; its structure stays the unwidened retracement band.
+
+**Refusals counted** (`strategy_refused{strategy="shock_retest", reason, timeframe=frame}`, one per distinct refused episode): every v2 rejection reason, now with the frame, plus `duplicate_thesis`, `insufficient_frame_history` and `risk_exceeds_execution_envelope`. v2 counted only the engine's `entry_zone_below_minimum_width`.
+
+**Rollback.** `widen_to_minimum_zone: false` and `structure_timeframes: [M5]` is v2: `TestS5DetectDump` (S5_DUMP_ROLLBACK=1) runs Detect as of every M5 bar of the production XAU capture on master and on this tree: 39 setups and 12 581 rejections, identical apart from the new frame label. The candidate id carries the code's v3.
+
+**Evidence (real bars).** `internal/replaycapture/s5_shock_retest_test.go` on production XAU bars of 30 Nov - 1 Dec (fixture `shock_retest_xau_2026-12-01.json`): the SELL of 30 Nov 21:10 UTC is published with a 30-pip band 3628.73-3631.73 (the retracement band was 12 pips) and stop 3632.23 (35 pips from the proximal edge, marked `stop_budget_floor`, which execution widens to the 50-pip floor); v2 publishes nothing there, the engine refuses the 12-pip zone. The mirrored market gives the mirrored BUY, cutting the history at the setup's bar changes nothing, and the rollback publishes nothing and counts `entry_zone_below_minimum_width`. `internal/strategy/shockretest/s5_test.go` covers an M15 BUY (1 Dec 03:25, widened to 3609.35-3612.35), the duplicate across frames, the rollback and look-ahead at Detect level.
+
+**Replay limits.** Production bars hold only about 11.5 days of M5 (XAU from 20 Nov, FX not run: the strategy is XAU-only), so 22 Oct - 1 Dec is not replayable. In the replay XAU 0 -> 1 published; M15 and H1 shocks are mostly refused by the confluence floor (`confluence_below_floor` M15 11, H1 4) and `counter_shock`. Production has no Shock Retest trade history, so no closed trade can be re-checked.
 
 ## Rules
 

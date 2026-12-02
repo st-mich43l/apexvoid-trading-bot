@@ -24,6 +24,9 @@ const (
 // Refusal reason of this strategy, counted by the engine as strategy_refused{strategy="demand", reason}.
 const refusedNoTargetRoom = "no_target_room" // the nearest obstacle is closer than minimum_target_r x the risk
 
+// refusedDuplicateThesis counts a qualifying zone nested inside this strategy's own qualifying zone on a longer frame: one candidate per thesis, the higher frame publishes.
+const refusedDuplicateThesis = "duplicate_thesis"
+
 // refusedZoneStrength counts a zone in play (its entry is valid) that is below minimum_zone_strength: a weak zone is context, never a trade.
 const refusedZoneStrength = "zone_strength_below_minimum"
 
@@ -169,9 +172,9 @@ func (s *Strategy) displacement(bars []market.Candle, atr []float64) []leg {
 
 // detectZones builds the demand zones of a frame: for every strong upward departure, the range (wicks included) of the baseCandles candles before it. A zone
 // price already closed through (below its low) is dead for good and carries at least one touch.
-func (s *Strategy) detectZones(bars []market.Candle, atr []float64) []zone {
+func (s *Strategy) detectZones(bars []market.Candle, atr []float64, tf market.Timeframe) []zone {
 	if s.cfg.Formation.Swing() {
-		return s.detectSwingZones(bars, atr)
+		return s.detectSwingZones(bars, atr, tf)
 	}
 	return s.detectLegacyZones(bars, atr)
 }
@@ -202,7 +205,7 @@ func (s *Strategy) detectLegacyZones(bars []market.Candle, atr []float64) []zone
 
 // detectSwingZones anchors every zone on a classified swing and its departure (structure.FormSwingZones): the zone is the base the swing was made in, the departure is
 // this strategy's own displacement leg. A zone price already closed through its far edge is mitigated and carries at least one touch, as before.
-func (s *Strategy) detectSwingZones(bars []market.Candle, atr []float64) []zone {
+func (s *Strategy) detectSwingZones(bars []market.Candle, atr []float64, tf market.Timeframe) []zone {
 	var legs []structure.Leg
 	for _, l := range s.displacement(bars, atr) {
 		if l.Direction == "up" {
@@ -210,7 +213,7 @@ func (s *Strategy) detectSwingZones(bars []market.Candle, atr []float64) []zone 
 		}
 	}
 	var zones []zone
-	for _, formed := range structure.FormSwingZones(false, bars, atr, legs, s.cfg.Formation.Zone) {
+	for _, formed := range structure.FormSwingZones(false, bars, atr, legs, s.cfg.Formation.ZoneFor(tf)) {
 		formation := formed
 		z := zone{Low: formed.Low, High: formed.High, Origin: formed.BaseEnd, LegStart: formed.LegStart, BreakIndex: formed.ConfirmedIndex, Formation: &formation}
 		if closedBelow(z, bars) {
@@ -359,7 +362,7 @@ func (s *Strategy) structureInstances(frame *analysiscontext.LegacyFrame, tf mar
 	}
 	verdict.Frame(tf)
 	atr := medianATR(frame.ATR)
-	zones := s.detectZones(bars, frame.ATR)
+	zones := s.detectZones(bars, frame.ATR, tf)
 	markTouches(zones, bars)
 	inputs := s.inputsFor(frame, tf, execBars, higher)
 	for k := range zones {

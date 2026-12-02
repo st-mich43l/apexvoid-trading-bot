@@ -190,7 +190,7 @@ class PlanTests(unittest.TestCase):
     for key in ("stop", "targets", "risk"):
       self.assertEqual(vc[key], default[key], key)
     self.assertEqual(vc["entry"]["min_leg_spacing"], default["entry"]["min_leg_spacing"])
-    self.assertEqual(vc["entry"]["risk_leg"], default["entry"]["risk_leg"])
+    self.assertEqual(vc["entry"].get("risk_leg"), default["entry"].get("risk_leg"))  # RC-1: a 50-pip stop can leave no room for the risk leg (it is then dropped, in both)
     self.assertEqual([leg["volume_ratio"] for leg in default["entry"]["legs"]], ["0.6", "0.2", "0.2"])
 
   def test_fx_plans_are_byte_identical(self):

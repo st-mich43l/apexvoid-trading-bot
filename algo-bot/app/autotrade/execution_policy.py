@@ -19,7 +19,7 @@ from app.analysis_client.provenance import (
 )
 from app.autotrade.go_containment import STRUCTURE_TIMEFRAME_TAG
 from app.autotrade.execution_route import SCALP_MICRO_CLIPS, resolve_execution_route_plan, resolve_single_price_route
-from app.autotrade.xau_ladder import LADDER_RATIOS, XAU_DIGITS, ladder_settings, round_price as round_xau_price
+from app.autotrade.xau_ladder import LADDER_RATIOS, LADDER_UNAVAILABLE, XAU_DIGITS, ladder_settings, round_price as round_xau_price
 from app.autotrade.protective_stop import (
   ProtectiveStopError,
   approximate_structural_stop_price,
@@ -33,6 +33,10 @@ from app.autotrade.protective_stop import (
   scalp_stop_limits,
   stop_bounds_for_reaction_room,
   stop_bounds_from_go_envelope,
+)
+from app.autotrade.risk_capped_entry import (
+  RISK_CAP_EXCEEDED, RISK_EXCEEDED_AFTER_ROUNDING, RISK_LADDER_UNAVAILABLE, RISK_WAITING_RETEST, RISK_ZONE_UNAVAILABLE, RefinedZone, entry_risk_settings, first_leg_violation,
+  leg_risks, refine_entry_zone,
 )
 from app.autotrade.strategy_match import is_single_price_match
 from app.autotrade.strategy_taxonomy import (
@@ -570,18 +574,21 @@ def evaluate_execution_policy(
   # TL-LIVE-2: a match that declares the typed one-price execution (Trendline) has no zone: the entry is its projected price, entry_low == entry_high. It is not trimmed,
   # widened or laddered, and the 30-pip XAU minimum does not apply to it (it is not a scalp, and every other rule still does).
   single_price = is_single_price_match(match)
+  zone_band_trim = (
+    not single_price
+    and symbol.upper() in {"XAU", "XAUUSD"}
+    and not is_m1_scalp_strategy(str(getattr(match, "strategy", "") or ""))
+    and not is_scalp_strategy(str(getattr(match, "strategy", "") or ""))
+    and (policy.entry_distribution == "zone_scale" or retest_ladder)
+  )
   low, high, execution_zone_expanded = _execution_entry_zone(
     match,
     instrument_cfg=instrument_cfg,
     pip_size=pip,
-    zone_band=(
-      not single_price
-      and symbol.upper() in {"XAU", "XAUUSD"}
-      and not is_m1_scalp_strategy(str(getattr(match, "strategy", "") or ""))
-      and not is_scalp_strategy(str(getattr(match, "strategy", "") or ""))
-      and (policy.entry_distribution == "zone_scale" or retest_ladder)
-    ),
+    zone_band=zone_band_trim,
   )
+  # _execution_entry_zone leaves the FVG / iFVG / break-retest kinds untrimmed; the RC-1 refinement below honours the same rule.
+  zone_band_trim = zone_band_trim and str(getattr(match, "structural_kind", "") or "").lower() not in {"fvg", "ifvg", "break_retest"}
   xau_non_scalp = (
     symbol.upper() in {"XAU", "XAUUSD"}
     and not is_m1_scalp_strategy(str(getattr(match, "strategy", "") or ""))
@@ -610,6 +617,52 @@ def evaluate_execution_policy(
         },
         policy,
       )
+  # RC-1: the Algo Bot's execution risk ceiling (standard XAU: 50 pips, execution.entry_risk). AE keeps publishing against its own envelope; the executable zone is the part
+  # of Go's ORIGINAL technical zone (not the proximal-only band trim above) within the ceiling of Go's structural invalidation, and the 50-pip band trim, where it applies,
+  # then keeps the part nearest the refined proximal edge. The stop is never tightened and the zone is never stretched.
+  entry_risk = entry_risk_settings(instrument_cfg)
+  risk_capped = go_origin and xau_non_scalp and entry_risk.enforced
+  risk_cap_pips: float | None = None
+  refined_zone: RefinedZone | None = None
+  go_envelope_cap = getattr(match, "go_stop_envelope_cap_pips", None)
+  if risk_capped:
+    risk_cap_pips = float(entry_risk.cap_pips(go_envelope_cap))
+    raw_low = float(getattr(match, "entry_low", low))
+    raw_high = float(getattr(match, "entry_high", high))
+    risk_dims = {"strategy": _catalog_id(match), "timeframe": _structure_timeframe(match)}
+    go_invalidation = getattr(match, "go_invalidation_price", None)
+    if go_invalidation is None:
+      return ExecutionPolicyEvaluation(
+        False, RISK_ZONE_UNAVAILABLE, "the opportunity carries no structural invalidation to measure the execution risk ceiling from", True,
+        {"original_entry_zone_low": raw_low, "original_entry_zone_high": raw_high, "risk_cap_pips": risk_cap_pips}, policy,
+      )
+    try:
+      refined_zone = refine_entry_zone(
+        direction=direction, low=raw_low, high=raw_high, invalidation=go_invalidation, pip_size=pip, digits=_instrument_digits("", instrument_cfg),
+        settings=entry_risk, maximum_stop_pips=go_envelope_cap, single_price=single_price,
+      )
+    except (ValueError, ArithmeticError, TypeError) as exc:
+      return ExecutionPolicyEvaluation(
+        False, RISK_ZONE_UNAVAILABLE, str(exc), True,
+        {"original_entry_zone_low": raw_low, "original_entry_zone_high": raw_high, "risk_cap_pips": risk_cap_pips}, policy,
+      )
+    if not refined_zone.ok or (not entry_risk.refinement_enabled and refined_zone.changed):
+      _emit_metric(metric_sink, "risk_capped_entry_rejected", symbol, {**risk_dims, "reason": refined_zone.reason})
+      return ExecutionPolicyEvaluation(
+        False,
+        refined_zone.reason if not refined_zone.ok else RISK_CAP_EXCEEDED,
+        refined_zone.detail or f"the zone is {refined_zone.original_max_risk_pips:f} pips from the invalidation, above the {risk_cap_pips:g}-pip ceiling, and refinement is disabled",
+        True,
+        {**refined_zone.measured(), "risk_cap_pips": risk_cap_pips, "strategy": _catalog_id(match)},
+        policy,
+      )
+    if not single_price:
+      low, high = float(refined_zone.low), float(refined_zone.high)
+      band_max = XAU_ZONE_BAND_MAX_PIPS * pip
+      if zone_band_trim and high - low > band_max + 1e-12:
+        low, high = (high - band_max, high) if direction == "BUY" else (low, low + band_max)
+      execution_zone_expanded = (low, high) != (raw_low, raw_high)
+    _emit_metric(metric_sink, "risk_capped_entry_refined" if refined_zone.changed else "risk_capped_entry_unchanged", symbol, risk_dims)
   confluence = int(getattr(match, "confluence", 0) or 0)
   # The width gate judges the structure Go found; the XAU retest ladder widens the
   # traded band on purpose, so measure it on Go's own band.
@@ -751,9 +804,10 @@ def evaluate_execution_policy(
     ladder_settings=ladder_settings(instrument_cfg),
   )
   if not route_plan.valid:
+    risk_ladder_refused = risk_capped and route_plan.reject_code == LADDER_UNAVAILABLE
     return ExecutionPolicyEvaluation(
       False,
-      route_plan.reject_code or "execution_route_unresolved",
+      RISK_LADDER_UNAVAILABLE if risk_ladder_refused else route_plan.reject_code or "execution_route_unresolved",
       route_plan.reject_reason or "execution route could not be resolved",
       True,
       {
@@ -763,6 +817,7 @@ def evaluate_execution_policy(
         "planned_zone_low": low,
         "planned_zone_high": high,
         "executable_quote": quote,
+        **({**refined_zone.measured(), "risk_cap_pips": risk_cap_pips, "risk_capped_entry_reason": RISK_LADDER_UNAVAILABLE, "route_reject_code": route_plan.reject_code} if refined_zone is not None else {}),
       },
       policy,
     )
@@ -899,6 +954,18 @@ def evaluate_execution_policy(
         maximum_stop_pips = reaction_cap
       if minimum_stop_pips > maximum_stop_pips:
         minimum_stop_pips = maximum_stop_pips
+    if risk_cap_pips is not None:
+      # RC-1: the execution ceiling narrows every other envelope (Go's, the reaction hard cap); it never widens one.
+      risk_cap_int = int(math.floor(risk_cap_pips + 1e-9))
+      if maximum_stop_pips > risk_cap_int:
+        stop_bounds_measured = {
+          **stop_bounds_measured,
+          "stop_bounds_risk_capped_pips": risk_cap_int,
+          "stop_bounds_pre_hard_cap_pips": maximum_stop_pips,
+        }
+        maximum_stop_pips = risk_cap_int
+      if minimum_stop_pips > maximum_stop_pips:
+        minimum_stop_pips = maximum_stop_pips
     sweep_extreme = (
       trigger_wick_extreme
       if trigger_wick_extreme is not None
@@ -956,7 +1023,7 @@ def evaluate_execution_policy(
         entry_zone_high=high,
         planned_leg_prices=leg_prices or [planned_entry],
         resolved_leg_volumes=leg_ratios or [1.0],
-        invalidation_price=match.go_invalidation_price,
+        invalidation_price=refined_zone.stop if refined_zone is not None else match.go_invalidation_price,
         minimum_stop_pips=minimum_stop_pips,
         maximum_stop_pips=maximum_stop_pips,
         pip_size=pip,
@@ -967,8 +1034,10 @@ def evaluate_execution_policy(
         # recreated the live 3-pip/14-pip-stop failure this path is meant to
         # prevent.  The helper still enforces the configured maximum.
         enforce_minimum_stop=False,
-        widen_to_minimum=True,
-        enforce_rounded_maximum=scalp_hard_cap is not None,
+        # RC-1: the ceiling is a ceiling, not a target: a valid structural stop is never widened merely to reach the envelope floor (that floor was the 50-pip minimum the
+        # ceiling now equals), and the ceiling is re-checked on the stop as rounded to the broker's tick.
+        widen_to_minimum=not risk_capped,
+        enforce_rounded_maximum=scalp_hard_cap is not None or risk_capped,
         band_extension_pips=_band_extension_pips(
           match, low=low, high=high, pip_size=pip,
           max_stop_pips=(
@@ -1026,6 +1095,17 @@ def evaluate_execution_policy(
   except ProtectiveStopError as exc:
     stop_plan_error = str(exc)
     stop_plan_error_measured = dict(getattr(exc, "measured", None) or {})
+    if risk_capped and stop_plan_error in {"go_invalidation_not_beyond_buy_entries", "go_invalidation_not_beyond_sell_entries"}:
+      # RC-1: a planned leg at or beyond the structural stop means the ladder does not fit between the entry and the stop: the ladder is unavailable, never completed with that leg.
+      stop_plan_error_measured = {**stop_plan_error_measured, "stop_reject_detail": "risk_capped_leg_beyond_stop", "risk_cap_pips": risk_cap_pips, "route_stop_error": stop_plan_error}
+      stop_plan_error = RISK_LADDER_UNAVAILABLE
+    if risk_capped and stop_plan_error == "stop_exceeds_go_invalidation_envelope":
+      # RC-1 names the stage: a ceiling exceeded only once the stop is rounded to the broker's tick, or by the geometry itself.
+      stop_plan_error = (
+        RISK_EXCEEDED_AFTER_ROUNDING
+        if stop_plan_error_measured.get("stop_reject_detail") == "go_invalidation_over_max_after_rounding"
+        else RISK_CAP_EXCEEDED
+      )
     if reaction_anchored and stop_plan_error == "stop_exceeds_go_invalidation_envelope":
       _emit_metric(metric_sink, "go_invalidation_reaction_anchored_too_wide", symbol, reaction_anchored_dims)
   if (
@@ -1077,6 +1157,24 @@ def evaluate_execution_policy(
         "final_stop_pips": float(stop_plan.final_stop_pips),
         "furthest_leg_stop_pips": furthest,
         "planned_leg_stop_pips": scalp_leg_pips,
+        "planned_stop_price": float(stop_plan.final_stop_price),
+      }
+      stop_plan = None
+  if stop_plan is not None and risk_cap_pips is not None:
+    # RC-1: the ceiling holds on EVERY executable leg against the absolute stop that will be sent (never on the average): the planned ladder, or the single entry.
+    # A ladder is refused whole rather than completed with a leg past the ceiling or on the wrong side of the stop.
+    violation = first_leg_violation(
+      direction=direction, stop=stop_plan.final_stop_price, prices=leg_prices or [planned_entry], pip_size=pip, cap_pips=risk_cap_pips,
+    )
+    if violation is not None:
+      beyond_stop = violation.stop_pips <= 0
+      stop_plan_error = RISK_LADDER_UNAVAILABLE if beyond_stop else RISK_CAP_EXCEEDED
+      stop_plan_error_measured = {
+        "stop_reject_detail": "risk_capped_leg_beyond_stop" if beyond_stop else "risk_capped_leg_over_ceiling",
+        "risk_cap_pips": risk_cap_pips,
+        "offending_leg": violation.index + 1,
+        "offending_leg_price": float(violation.price),
+        "offending_leg_stop_pips": float(violation.stop_pips),
         "planned_stop_price": float(stop_plan.final_stop_price),
       }
       stop_plan = None
@@ -1185,6 +1283,7 @@ def evaluate_execution_policy(
     "planned_entry_zone_low": _planned_entry_price(symbol, low),
     "planned_entry_zone_high": _planned_entry_price(symbol, high),
     "execution_zone_expanded": execution_zone_expanded,
+    "risk_capped_entry": risk_capped,
     "execution_model": "single_price" if single_price else "zone",
     "execution_valid_until": getattr(match, "execution_valid_until", None) if single_price else None,
     "execution_proximity": getattr(match, "execution_proximity", None) if single_price else None,
@@ -1199,6 +1298,28 @@ def evaluate_execution_policy(
   }
   if stop_plan is not None:
     measured.update(stop_plan.candidate_fields(entry_price=stop_plan.entry_price))
+  if refined_zone is not None:
+    waiting_retest = (
+      not single_price and not route_plan.immediate_market and (quote > high if direction == "BUY" else quote < low)
+    )
+    final_leg_prices = measured.get("planned_leg_entry_prices") or []
+    stop_for_legs = stop_plan.final_stop_price if stop_plan is not None else refined_zone.stop
+    # Target room before and after the refinement: the same absolute objective measured from Go's original proximal edge and from the entry actually planned (a fill-relative
+    # ladder has no price objective: its room does not depend on the entry).
+    original_proximal = float(refined_zone.original_high if direction == "BUY" else refined_zone.original_low)
+    if absolute_target is not None and math.isfinite(float(absolute_target)):
+      room_before = ((float(absolute_target) - original_proximal) if direction == "BUY" else (original_proximal - float(absolute_target))) / pip
+    else:
+      room_before = remaining_pips
+    measured["target_room_before_refinement_pips"] = round(max(0.0, room_before), 3)
+    measured.update({
+      **refined_zone.measured(),
+      "risk_cap_pips": risk_cap_pips,
+      "risk_capped_entry_reason": RISK_WAITING_RETEST if waiting_retest else refined_zone.reason,
+      "risk_capped_leg_stop_pips": [
+        float(leg.stop_pips) for leg in leg_risks(direction=direction, stop=stop_for_legs, prices=final_leg_prices, pip_size=pip)
+      ] if final_leg_prices else [],
+    })
   if (
     direction not in {"BUY", "SELL"}
     or not all(math.isfinite(value) for value in (spot_price, low, high))
@@ -1222,6 +1343,9 @@ def evaluate_execution_policy(
       "stop_below_go_invalidation_envelope",
       "stop_exceeds_go_invalidation_envelope",
       "scalp_stop_exceeds_hard_cap",
+      RISK_CAP_EXCEEDED,
+      RISK_EXCEEDED_AFTER_ROUNDING,
+      RISK_LADDER_UNAVAILABLE,
       "stop_floor_widening_exceeded",
       "go_invalidation_not_beyond_buy_entries",
       "go_invalidation_not_beyond_sell_entries",

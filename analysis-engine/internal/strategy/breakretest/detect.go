@@ -7,6 +7,7 @@ import (
 
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/indicator"
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/market"
+	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/strategyutil"
 )
 
 // Detect analyses the whole series as of its last candle.
@@ -147,6 +148,7 @@ func toOriginal(ep Episode, side market.Direction) Episode {
 	c.Direction, c.Reference = side, ep.Reference
 	if side == market.Sell {
 		c.EntryLow, c.EntryHigh = -ep.Setup.EntryHigh, -ep.Setup.EntryLow
+		c.RetestBandLow, c.RetestBandHigh = -ep.Setup.RetestBandHigh, -ep.Setup.RetestBandLow
 		c.Stop, c.Target, c.ProtectedStructure = -ep.Setup.Stop, -ep.Setup.Target, -ep.Setup.ProtectedStructure
 		c.Retest.Low = -ep.Setup.Retest.Low
 	}
@@ -538,6 +540,29 @@ func (d *detector) finish(ep Episode, r ref, brk Break, protected float64, b, a,
 	if !(stop < entryLow) || !(entryHigh > entryLow) {
 		return reject(ReasonDegenerateStop)
 	}
+	// v5 (S4): the band the retest defines (the reference +/- the entry tolerance) is 10-18 pips on XAU, under the 30-pip minimum entry zone the planner and the engine
+	// refuse below. Its distal edge is moved out to the minimum (the proximal edge, where the market arrives, stays), the stop stays beyond the protected structure and
+	// beyond the widened band, and the result is fitted with the instrument stop budget: a stop beyond the cap is cut by a deeper entry or refused, never compressed.
+	// The retest band itself stays the setup's structure. With widen_to_minimum_zone false none of this runs and the setup is v4's.
+	bandLow, bandHigh := entryLow, entryHigh
+	widened, budgetCode := false, ""
+	if cfg.WidenToMinimumZone {
+		buffer := math.Max(d.pip, cfg.InvalidationBufferATR*atrC)
+		wLow, wHigh, wStop := strategyutil.WidenBandToMinimum(market.Buy, entryLow, entryHigh, stop, cfg.EntryMinimumWidthPips, d.pip, buffer)
+		widened = wLow != entryLow || wHigh != entryHigh
+		entryLow, entryHigh, stop = wLow, wHigh, wStop
+		if cfg.StopBudget.Active() {
+			fLow, fHigh, code, ok := cfg.StopBudget.Fit(market.Buy, entryLow, entryHigh, stop)
+			if !ok {
+				return reject(ReasonRiskEnvelope)
+			}
+			if cfg.EntryMinimumWidthPips > 0 && (fHigh-fLow)/d.pip < cfg.EntryMinimumWidthPips-1e-6 {
+				// A deeper entry that leaves less than the minimum zone is not a zone: refused, the band is not stretched back.
+				return reject(ReasonRiskEnvelope)
+			}
+			entryLow, entryHigh, budgetCode = fLow, fHigh, code
+		}
+	}
 	risk := entryHigh - stop
 	riskPips := risk / d.pip
 
@@ -587,6 +612,7 @@ func (d *detector) finish(ep Episode, r ref, brk Break, protected float64, b, a,
 			WickRatio: lowerWickRatio(cb), CloseStrength: closeStrength(cb), BarsAfterAcceptance: int((cb.Time - bars[a].Time) / d.period),
 		},
 		EntryLow: entryLow, EntryHigh: entryHigh, Stop: stop, Target: target, ProtectedStructure: protected,
+		RetestBandLow: bandLow, RetestBandHigh: bandHigh, WidenedToMinimum: widened, BudgetCode: budgetCode,
 		ATR: atrC, StructureATR: atrS, ThesisBand: math.Max(cfg.LevelClusterPips*d.pip, cfg.LevelClusterATR*atrB),
 		RiskPips: riskPips, RewardRisk: reward / risk, TargetRoomATR: reward / atrC,
 		Rejected:      d.rejects(cb, r.at(cb.Time)),

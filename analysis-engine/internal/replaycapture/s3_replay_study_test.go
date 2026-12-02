@@ -71,9 +71,9 @@ func TestS3ReplayStudy(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", capture.Symbol, err)
 		}
-		var candidates []studyCandidate
+		var candidates []s3StudyCandidate
 		for _, c := range result.Discovered {
-			s := studyCandidate{
+			s := s3StudyCandidate{
 				ID: c.ID, Strategy: string(c.Strategy), Version: c.StrategyVersion, Direction: string(c.Direction), CreatedAt: c.CreatedAt, ExpiresAt: c.ExpiresAt,
 				EntryLow: c.Entry.Low, EntryHigh: c.Entry.High, Stop: float64(c.Invalidation.Price), Structure: string(c.StructureTimeframe),
 			}
@@ -88,11 +88,11 @@ func TestS3ReplayStudy(t *testing.T) {
 			}
 			candidates = append(candidates, s)
 		}
-		var refusals []studyRefusal
+		var refusals []s3StudyRefusal
 		_, counts := rec.Snapshot()
 		for _, c := range counts {
 			if c.Counter == string(telemetry.CounterStrategyRefused) {
-				refusals = append(refusals, studyRefusal{Strategy: c.Strategy, Frame: c.Timeframe, Reason: c.Reason, Count: c.Count})
+				refusals = append(refusals, s3StudyRefusal{Strategy: c.Strategy, Frame: c.Timeframe, Reason: c.Reason, Count: c.Count})
 			}
 		}
 		raw, err := json.Marshal(map[string]any{"symbol": string(capture.Symbol), "variant": variant, "candidates": candidates, "refusals": refusals})
@@ -106,7 +106,7 @@ func TestS3ReplayStudy(t *testing.T) {
 	}
 }
 
-type studyCandidate struct {
+type s3StudyCandidate struct {
 	ID        string   `json:"id"`
 	Strategy  string   `json:"strategy"`
 	Version   string   `json:"version"`
@@ -123,7 +123,7 @@ type studyCandidate struct {
 	Evidence  []string `json:"evidence"`
 }
 
-type studyRefusal struct {
+type s3StudyRefusal struct {
 	Strategy string `json:"strategy"`
 	Frame    string `json:"frame"`
 	Reason   string `json:"reason"`

@@ -32,8 +32,8 @@ const ID strategy.StrategyID = "break_retest"
 
 // Version is the technical contract version. v3 replaced the Python-parity v2
 // (a break by any close, the first retest ever, a fixed 0.75 quality); v4 reads the
-// broken structure on M5, M15 or H1 and the retest on M5.
-const Version = "v4"
+// broken structure on M5, M15 or H1 and the retest on M5; v5 (S4) widens a retest band narrower than the instrument's minimum entry zone on its distal edge.
+const Version = "v5"
 
 // Refusals of Break & Retest (v4), by reason (strategy_refused{strategy="break_retest", structure_timeframe, reason}), counted once per episode: the retest was touched
 // and no M5 rejection confirmed it within the window ("no_m5_reaction"), the reason a confirmed retest was not published (the Reason* constants), or the same broken
@@ -267,6 +267,12 @@ func (s *Strategy) candidate(ctx *analysiscontext.MarketContext, m5 *analysiscon
 	} else {
 		evidence = append(evidence, strategyutil.CandleConfirmationOptionalEvidence)
 	}
+	if setup.WidenedToMinimum {
+		evidence = append(evidence, strategyutil.EntryBandWidenedEvidence)
+	}
+	if setup.BudgetCode != "" {
+		evidence = append(evidence, setup.BudgetCode)
+	}
 	if factors.DisplacementGrade {
 		evidence = append(evidence, "displacement_grade")
 	}
@@ -328,7 +334,7 @@ func (s *Strategy) candidate(ctx *analysiscontext.MarketContext, m5 *analysiscon
 	// The structure behind the setup is the broken reference's retest band on its own frame: a close of THAT frame beyond its far edge withdraws the opportunity
 	// (the engine's structure-close rule, structure_close_buffer_atr).
 	candidate.StructureTimeframe = tf
-	candidate.Structure = &opportunity.StructureZone{Timeframe: tf, Low: setup.EntryLow, High: setup.EntryHigh, FormedAt: setup.Break.AcceptedAt}
+	candidate.Structure = &opportunity.StructureZone{Timeframe: tf, Low: setup.RetestBandLow, High: setup.RetestBandHigh, FormedAt: setup.Break.AcceptedAt}
 	candidate.DetectorConfluence = confluenceContext(score)
 	return candidate, true
 }

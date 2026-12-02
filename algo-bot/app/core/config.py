@@ -136,6 +136,13 @@ def load_runtime_config(path: str | os.PathLike[str] | None = None) -> ConfigNod
     parse_auto_ratios(getattr(getattr(getattr(config, "execution", None), "xau_ladder", None), "auto_ratios", None))
   except LadderConfigError as exc:
     raise ConfigurationError(str(exc)) from exc
+  # RC-1: an invalid execution.entry_risk (unknown key, a ceiling of zero, a refused invariant) fails loading, never a silent fallback to a different ceiling.
+  from app.autotrade.risk_capped_entry import EntryRiskConfigError, parse_entry_risk
+
+  try:
+    parse_entry_risk(getattr(getattr(config, "execution", None), "entry_risk", None))
+  except EntryRiskConfigError as exc:
+    raise ConfigurationError(str(exc)) from exc
   return config
 
 
