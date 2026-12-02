@@ -447,9 +447,15 @@ analysis:
       # strategy_refused{strategy="order_block"}). Nothing else is read: the instrument scale (pip_size, entry_max_width_price, the stop envelope) and the shared
       # confluence rubric are injected by the engine.
       # v12 (FX2): room is judged against the EFFECTIVE risk (the structural stop, or the instrument floor when that is tighter: execution widens to the floor and places the 1R/2R targets on the widened risk); room_r_structural is published beside room_r. 32 of the 34 FX FVG/Order Block trades since 4 Nov were widened (median 1.83x).
-      version: v12
+      # v13 (S1, owner rules 23 Nov and 2 Dec 2026): setups are found on M5, M15 and H1 (M1 only executes) and publish on a CONFIRMED reaction only. require_confirmation: true
+      # means a bare touch of the band never publishes (no candle_confirmation_optional), overriding the global analysis.require_candle_confirmation (stays false). An M5 zone is
+      # judged on M5's own bars and ATR; one nested inside this strategy's own qualifying zone on M15 or H1 is the same thesis and the higher frame publishes (duplicate_thesis).
+      # The structure-close withdrawal is this block's confirmed_break_buffer_atr (unchanged).
+      # Rollback: require_confirmation: false and structure_timeframes: [M15, H1] restore v12's behaviour.
+      version: v13
       enabled: true
-      structure_timeframes: [M15, H1]
+      structure_timeframes: [M5, M15, H1]
+      require_confirmation: true
       # v9: the block's structure break is computed by the strategy itself, causally (a swing joins the reference set when it is confirmed, BOS against CHoCH
       # is the structure as of the breaking bar); the break kind and the sweep before the leg are measured evidence, never a gate
       # (docs/strategies/liquidity-sweep-and-structure.md). The sweep test: a bar of the lookback before the leg's first candle traded through a swing low
