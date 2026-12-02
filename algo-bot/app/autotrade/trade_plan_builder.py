@@ -28,11 +28,16 @@ from dataclasses import replace
 from decimal import Decimal, ROUND_FLOOR, ROUND_HALF_UP
 from typing import Any, Mapping, Sequence
 
-from app.autotrade.execution_policy import ENTRY_ZONE_BELOW_MINIMUM_WIDTH, evaluate_execution_policy
+from app.autotrade.execution_policy import (
+  ENTRY_ZONE_BELOW_MINIMUM_WIDTH, _default_runtime_cfg, _instrument_context, evaluate_execution_policy,
+)
 from app.autotrade.execution_route import ENTRY_BEYOND_PROJECTED_LINE, PROJECTION_STALE
 from app.analysis_client.provenance import GO_ORIGIN_TAG
 from app.autotrade.card_prices import snap_measured_to_card_prices
 from app.autotrade.risk_leg import plan_risk_leg
+from app.autotrade.risk_capped_entry import (
+  RISK_CAP_EXCEEDED, RISK_LADDER_UNAVAILABLE, RISK_REJECTION_CODES, adverse_slippage_headroom_ticks, entry_risk_settings, first_leg_violation, max_stop_distance,
+)
 from app.autotrade.xau_ladder import LADDER_UNAVAILABLE, ladder_geometry_problem, ladder_settings
 from app.autotrade.strategy_catalog import exposure_lane
 from app.autotrade.strategy_match import StrategyMatch, is_single_price_match
@@ -61,7 +66,7 @@ from app.autotrade.trade_plan import (
 )
 
 
-PLANNING_REJECTIONS = frozenset({ENTRY_ZONE_BELOW_MINIMUM_WIDTH, LADDER_UNAVAILABLE, PROJECTION_STALE, ENTRY_BEYOND_PROJECTED_LINE})
+PLANNING_REJECTIONS = frozenset({ENTRY_ZONE_BELOW_MINIMUM_WIDTH, LADDER_UNAVAILABLE, PROJECTION_STALE, ENTRY_BEYOND_PROJECTED_LINE}) | RISK_REJECTION_CODES
 
 
 class TradePlanBuildRejected(Exception):
@@ -356,6 +361,53 @@ def _reaction_stop_max_pips(cfg: Any | None) -> float | None:
     return float(value) if value else None
   except (AttributeError, TypeError, ValueError):
     return None
+
+
+def _enforce_entry_risk(
+  entry: TradePlanEntry,
+  *,
+  stop: TradePlanStop,
+  match: StrategyMatch,
+  direction: str,
+  pip_size: Any,
+  cap_pips: Any,
+  settings: Any,
+  measured: dict[str, Any],
+) -> TradePlanEntry:
+  """RC-1: refuse a plan whose executable prices, judged one by one against the plan's own stop, break the ceiling; otherwise stamp the ceiling on the entry.
+
+  The structural invalidation is also re-checked: a stop between price and Go's invalidation would be a tightened stop, which RC-1 never allows (the ceiling is met by
+  refining the entry, never by moving the stop).
+  """
+  invalidation = getattr(match, "go_invalidation_price", None)
+  if invalidation is not None:
+    structural = Decimal(str(invalidation))
+    if (direction == "BUY" and stop.price > structural) or (direction == "SELL" and stop.price < structural):
+      raise TradePlanBuildRejected(
+        RISK_CAP_EXCEEDED, f"the plan's stop {stop.price} is inside the structural invalidation {structural}: a stop is never tightened to meet the ceiling",
+        {**measured, "risk_cap_pips": float(cap_pips), "structural_invalidation": float(structural), "planned_stop_price": float(stop.price)},
+      )
+  prices = list(entry.entry_prices())
+  if entry.risk_leg is not None:
+    prices.append(entry.risk_leg.price)
+  violation = first_leg_violation(direction=direction, stop=stop.price, prices=prices, pip_size=pip_size, cap_pips=cap_pips)
+  if violation is not None:
+    beyond_stop = violation.stop_pips <= 0
+    raise TradePlanBuildRejected(
+      RISK_LADDER_UNAVAILABLE if beyond_stop else RISK_CAP_EXCEEDED,
+      f"final plan price {violation.price} is {violation.stop_pips:f} pips from the stop {stop.price} (ceiling {float(cap_pips):g}, entry price {violation.index + 1} of {len(prices)})",
+      {
+        **measured,
+        "risk_cap_pips": float(cap_pips),
+        "stop_reject_detail": "risk_capped_final_plan_leg_beyond_stop" if beyond_stop else "risk_capped_final_plan_over_ceiling",
+        "offending_leg_price": float(violation.price),
+        "offending_leg_stop_pips": float(violation.stop_pips),
+        "planned_stop_price": float(stop.price),
+      },
+    )
+  if not settings.enforce_before_submission:
+    return entry
+  return replace(entry, max_stop_distance=max_stop_distance(cap_pips, pip_size))
 
 
 def scalp_slippage_ceiling_ticks(
@@ -689,6 +741,7 @@ def build_trade_plan_from_strategy_match(
       "stop_exceeds_envelope_furthest_leg",
       "stop_exceeds_go_invalidation_envelope",
       "scalp_stop_exceeds_hard_cap",
+      *RISK_REJECTION_CODES,
       "go_invalidation_not_beyond_buy_entries",
       "go_invalidation_not_beyond_sell_entries",
       "stop_inside_opposing_zone",
@@ -713,17 +766,32 @@ def build_trade_plan_from_strategy_match(
       measured,
     )
 
-  # The card price is the order price: on gold the planner decides the final numbers
-  # the card prints, and the executor places exactly them (see card_prices).
-  measured = snap_measured_to_card_prices(
-    measured,
-    direction=direction,
-    symbol=match.symbol,
-    strategy=match.strategy,
-    pip_size=pip,
-    targets_pips=tuple(int(value) for value in match.targets_pips or ()),
-    reaction_stop_max_pips=_reaction_stop_max_pips(cfg),
+  # RC-1: the execution risk ceiling of a standard XAU plan. Derived here from the configuration and the match (not trusted from an approved measurement, which may predate
+  # the configuration or the quote it was measured on): the final plan is judged against it below whatever produced the geometry.
+  entry_risk = entry_risk_settings(_instrument_context(str(match.symbol), cfg if cfg is not None else _default_runtime_cfg()))
+  risk_capped_plan = (
+    entry_risk.enforced
+    and str(match.symbol).upper() in {"XAU", "XAUUSD"}
+    and GO_ORIGIN_TAG in tuple(match.tags or ())
+    and not is_scalp_strategy(str(match.strategy or ""), strategy_mode=str(match.strategy_mode or "") or None)
+    and not is_m1_scalp_strategy(str(match.strategy or ""))
   )
+  risk_cap_pips = entry_risk.cap_pips(getattr(match, "go_stop_envelope_cap_pips", None)) if risk_capped_plan else None
+
+  # The card price is the order price: on gold the planner decides the final numbers
+  # the card prints, and the executor places exactly them (see card_prices). A risk-capped
+  # plan is NOT snapped: rounding the entry toward the stop or the stop away from it would
+  # move the ceiling (or tighten the structural stop to recover it); the card prints its exact prices.
+  if not risk_capped_plan:
+    measured = snap_measured_to_card_prices(
+      measured,
+      direction=direction,
+      symbol=match.symbol,
+      strategy=match.strategy,
+      pip_size=pip,
+      targets_pips=tuple(int(value) for value in match.targets_pips or ()),
+      reaction_stop_max_pips=_reaction_stop_max_pips(cfg),
+    )
 
   policy_target_prices = tuple(
     Decimal(str(price))
@@ -934,7 +1002,22 @@ def build_trade_plan_from_strategy_match(
     resolved_max_spread_ticks = int(max_spread_ticks)
 
   slippage_ceiling_ticks: int | None = None
-  if is_m1_scalp_strategy(str(getattr(match, "strategy", "") or "")):
+  if risk_capped_plan and entry_risk.enforce_before_submission:
+    # RC-1: the fill budget of a risk-capped market leg is what the ceiling leaves above the planned legs; a leg planned AT the ceiling gets 0 ticks (no adverse movement).
+    risk_leg_prices = measured.get("planned_leg_entry_prices") or [measured["planned_entry_price"]]
+    slippage_ceiling_ticks = adverse_slippage_headroom_ticks(
+      direction=direction,
+      stop=measured["planned_stop_price"],
+      prices=risk_leg_prices,
+      pip_size=pip_size,
+      digits=int(
+        getattr(getattr(cfg_resolved, "units", None), "price_digits", None)
+        or getattr(getattr(getattr(cfg_resolved, "contract", None), "instrument", None), "price_digits", None)
+        or 2
+      ),
+      cap_pips=risk_cap_pips,
+    )
+  elif is_m1_scalp_strategy(str(getattr(match, "strategy", "") or "")):
     # An M1 scalp's stop cap is a hard limit on the order actually sent: the fill budget is what the cap leaves above the
     # planned legs, not the generic 10 ticks (100 for a chase), which could add up to 10 pips to a 40-pip stop.
     scalp_leg_prices = measured.get("planned_leg_entry_prices") or [measured["planned_entry_price"]]
@@ -1110,6 +1193,13 @@ def build_trade_plan_from_strategy_match(
     risk_sized=pack_risk_sized, main_risk_percent=pack_main_percent, risk_multiplier=risk.risk_multiplier, risk_percent=risk.risk_percent,
     pip_value_per_lot=pip_value_per_lot, deep_legs_first=measured.get("planned_ladder_ratio_profile") == "auto_vc",
   )
+
+  if risk_capped_plan:
+    # Last line of defence before publication, over what actually reaches the broker: the legs after rounding, volume-fit rewrites, a market-watch zone's far edge, the risk
+    # leg, and an approved measurement that predates the quote or the configuration.
+    entry = _enforce_entry_risk(
+      entry, stop=stop, match=match, direction=direction, pip_size=pip_size, cap_pips=risk_cap_pips, settings=entry_risk, measured=measured,
+    )
 
   if cfg is None:
     cfg_for_fraction = cfg_resolved

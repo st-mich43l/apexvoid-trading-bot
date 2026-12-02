@@ -10,6 +10,7 @@ import (
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/fib"
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/market"
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/opportunity"
+	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/strategyutil"
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/structure"
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/techniquezone"
 )
@@ -301,13 +302,34 @@ func zoneID(side string, timeframe market.Timeframe, origin int64) string {
 	return fmt.Sprintf("technique:fvg:%s:%d", side, origin)
 }
 
+// nestedDecisions marks the qualifying decisions whose structural zone lies inside this strategy's own qualifying zone on a longer frame (the duplicate-thesis rule).
+func nestedDecisions(found []*decision, pip float64) []bool {
+	refs := make([]strategyutil.ZoneRef, len(found))
+	for i, d := range found {
+		low, high := d.inst.structural()
+		refs[i] = strategyutil.ZoneRef{Timeframe: d.inst.Timeframe, Low: low, High: high}
+	}
+	return strategyutil.NestedInHigherFrame(refs, pip, market.M5)
+}
+
 // best is the single best confirmed reaction among instances: highest stars, nearest entry on a tie.
 func (s *Strategy) best(base *view, instances []instance, refuse func(in instance, reason string)) *decision {
+	var found []*decision
+	for _, in := range instances {
+		in := in
+		if d := s.publish(base, in, func(reason string) { refuse(in, reason) }); d != nil {
+			found = append(found, d)
+		}
+	}
+	// One candidate per thesis (S1): a zone nested inside this strategy's own qualifying zone on a longer frame is the same structure at a smaller scale; the higher
+	// frame publishes and the nested one is counted duplicate_thesis (strategyutil.NestedInHigherFrame, the order of PreferHigherTimeframe). Only an M5 zone is
+	// ever the nested one: M15 and H1 zones keep the previous version's behaviour, which is what makes the rollback exact.
+	nested := nestedDecisions(found, s.cfg.PipSize)
 	var best *decision
 	bestDistance := math.Inf(1)
-	for _, in := range instances {
-		d := s.publish(base, in, func(reason string) { refuse(in, reason) })
-		if d == nil {
+	for i, d := range found {
+		if nested[i] {
+			refuse(d.inst, refusedDuplicateThesis)
 			continue
 		}
 		distance := d.v.zoneDistance(d.res.zone)

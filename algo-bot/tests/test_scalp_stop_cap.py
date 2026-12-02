@@ -225,19 +225,31 @@ class PlanPipelineTests(unittest.TestCase):
 
 
 class NormalStrategiesAreUntouchedTests(unittest.TestCase):
-  def test_xau_key_level_keeps_its_own_50_to_70_envelope(self):
+  """The scalp 40-pip cap never reaches a normal strategy. RC-1 (standard XAU execution ceiling 50) is the cap that governs a standard XAU plan; AE's own 50-70 envelope still
+  reaches Python unchanged (go_stop_envelope_*), the ceiling only narrows it."""
+
+  def evaluate_kl(self, stop_pips):
     raw = copy.deepcopy(TEMPLATES["kl"])
     payload = raw["payload"]
     worst = payload["entry"]["high"]
-    payload["invalidation"]["price"] = round(worst - 6.5, 2)  # 65 pips: far above the scalp cap
+    payload["invalidation"]["price"] = round(worst - stop_pips / 10, 2)
     payload["targets"] = [{"price": {"price": round(worst + 19.5, 2), "label": "nearest_opposing_liquidity"}}]
     event = parse_analysis_event("analysis.opportunity.v1", json.dumps(raw))
     match = go.build_strategy_match(event, profile=go.REVIEWED_SCOPES["key_level"], now=payload["created_at"] + 30)
     spot = payload["technical_context"]["reference_price"]
-    policy = evaluate_execution_policy(match, spot_price=spot, regime="trend", pip_size=0.1, cfg=XAU, executable_quote=spot)
+    return evaluate_execution_policy(match, spot_price=spot, regime="trend", pip_size=0.1, cfg=XAU, executable_quote=spot)
+
+  def test_a_standard_xau_key_level_at_the_ceiling_is_untouched_by_the_scalp_cap(self):
+    policy = self.evaluate_kl(50)
     self.assertTrue(policy.allowed, policy.reason_code)
     self.assertIsNone(policy.measured.get("planned_stop_error"))
     self.assertEqual((policy.measured["go_stop_envelope_floor_pips"], policy.measured["go_stop_envelope_cap_pips"]), (50.0, 70.0))
+    self.assertNotIn("stop_bounds_scalp_hard_capped_pips", policy.measured)
+
+  def test_a_65_pip_key_level_is_governed_by_the_risk_ceiling_not_the_scalp_cap(self):
+    policy = self.evaluate_kl(65)  # AE's 50-70 envelope allows it; the 34-pip zone cut to the 50-pip ceiling is 19 pips: below the 30-pip minimum, nothing is stretched
+    self.assertFalse(policy.allowed)
+    self.assertEqual(policy.reason_code, "risk_capped_entry_below_minimum_width")
     self.assertNotIn("stop_bounds_scalp_hard_capped_pips", policy.measured)
 
 

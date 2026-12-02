@@ -274,7 +274,13 @@ public sealed record TradePlanEntry(
   // TL-LIVE-2: on a single_limit entry, how far (price units) the live quote may be beyond the order price, against the trade, before the plan is NOT submitted
   // (the line was left behind: a one-price entry is never chased). null = no guard (every older plan).
   [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
-  decimal? Proximity = null
+  decimal? Proximity = null,
+  // RC-1: the execution risk ceiling as a price distance. Declared only on a plan whose planner enforced it (standard XAU): every price this entry can fill at (each ladder
+  // leg, the order price, the risk leg, a market-watch zone's far edge) is at most this far from stop.price. The executor refuses a plan that breaks it on receipt
+  // (ValidateMaxStopDistance) and, just before any order that fills at the market, compares the live executable quote with it (TradePlanExecutionEngine.RiskCeilingGuard): a
+  // quote beyond it waits, it never fills past the ceiling and never moves the stop. null = not declared (an older plan, FX, scalps).
+  [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
+  decimal? MaxStopDistance = null
 )
 {
   // Every price at which this entry could actually fill. Used only to
@@ -560,6 +566,7 @@ public static class TradePlanValidator
     }
 
     ValidateEntryShape(plan.Entry);
+    ValidateMaxStopDistance(plan);
     ValidateLadderGeometry(plan.Entry, direction == "BUY");
     if (plan.Entry.Proximity is decimal proximity)
     {
@@ -567,6 +574,38 @@ public static class TradePlanValidator
       {
         throw new TradePlanContractException(
           "entry.proximity must be >= 0 and is only valid on a single_limit entry"
+        );
+      }
+    }
+  }
+
+  // RC-1: a planner that declared the execution ceiling guarantees it on every price the entry can fill at, the risk leg included. The plan is refused whole when its own
+  // prices break the guarantee; nothing here re-derives a price or moves the stop.
+  private static void ValidateMaxStopDistance(TradePlan plan)
+  {
+    if (plan.Entry.MaxStopDistance is not decimal ceiling)
+    {
+      return;
+    }
+    if (ceiling <= 0m)
+    {
+      throw new TradePlanContractException(
+        $"entry.max_stop_distance must be positive: {ceiling}"
+      );
+    }
+    var buy = plan.Analysis.Direction == "BUY";
+    var prices = plan.Entry.EntryPrices().ToList();
+    if (plan.Entry.RiskLeg is { } riskLeg)
+    {
+      prices.Add(riskLeg.Price);
+    }
+    foreach (var price in prices)
+    {
+      var distance = buy ? price - plan.Stop.Price : plan.Stop.Price - price;
+      if (distance > ceiling)
+      {
+        throw new TradePlanContractException(
+          $"entry price {price} is {distance} from stop.price, above the declared entry.max_stop_distance {ceiling} (risk_cap_exceeded_at_submission)"
         );
       }
     }

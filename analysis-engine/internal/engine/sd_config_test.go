@@ -84,9 +84,17 @@ func TestSwingRelevanceFitsTheStructureFrameWindows(t *testing.T) {
 	for _, id := range []strategy.StrategyID{"supply", "demand"} {
 		settings := settingsFor(t, copyConfig(t, "false"))
 		p := strategyParams(t, settings, id)
-		relevance, external := p["swing_relevance_bars"].(int), p["swing_external_bars"].(int)
+		external := p["swing_external_bars"].(int)
 		frames, _ := p["structure_timeframes"].([]any)
 		for _, f := range frames {
+			relevance := p["swing_relevance_bars"].(int)
+			if f.(string) == "M5" { // S1: an M5 zone reads its own horizon (the window fit), the other frames the shared one
+				m5, ok := p["swing_relevance_bars_m5"].(int)
+				if !ok {
+					t.Fatalf("%s lists M5 as a structure frame and needs swing_relevance_bars_m5: the shared %d-bar horizon does not fit the M5 window", id, relevance)
+				}
+				relevance = m5
+			}
 			window, err := getInt(doc, "analysis.legacy_read.window_bars."+f.(string))
 			if err != nil {
 				t.Fatal(err)
