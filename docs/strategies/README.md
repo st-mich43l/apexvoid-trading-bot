@@ -17,10 +17,10 @@ opportunities trades: Algo Bot correlates them per thesis afterwards
 | Strategy | Version | Structure | Thesis | Spec |
 |---|---|---|---|---|
 | `key_level` | v14 | M5, M15, H1 levels; M5 reaction | reaction at a clustered key level (found on M5, M15 or H1) in the direction its role implies, confirmed on M5; on XAU only at a MAJOR level (session, $50/$100 handle, repeated large reactions, held flip), swept or not (v14 `major_sweep_mode: optional`) | [key_level](key_level.md), sweep first |
-| `supply` | v9 | M5 (confirms, executes), M15, H1 (structure) | confirmed rejection of a supply zone with room below; zones touched more than 2 times are spent | [supply](supply.md) |
-| `demand` | v7 | M5 (confirms, executes), M15, H1 (structure) | confirmed bounce from a demand zone with room above; same touch cap; owns its zone score and dealing range | [demand](demand.md), [premium/discount](premium-discount.md) |
-| `order_block` | v9 | M5 (confirms, executes), M15, H1 (structure) | confirmed reaction at the last opposite candle before a displacement that broke structure, with room to the next opposing structure; dead once a close of its own frame goes through its far edge; its structure breaks are computed causally and its break kind and prior sweep are measured evidence | [order_block](order_block.md) |
-| `fvg` | v9 | M5 (confirms, executes), M15, H1 (structure) | confirmed reaction at a real fair value gap whose impulse followed a liquidity sweep (gate), with room and no leg-extreme entry | [fvg](fvg.md) |
+| `supply` | v15 | M5, M15, H1 (structure, each on its own bars; M5 confirms and executes) | confirmed rejection (never a bare touch) of a supply zone with room below; zones touched more than 2 times are spent | [supply](supply.md) |
+| `demand` | v13 | M5, M15, H1 (structure, each on its own bars; M5 confirms and executes) | confirmed bounce (never a bare touch) from a demand zone with room above; same touch cap; owns its zone score and dealing range | [demand](demand.md), [premium/discount](premium-discount.md) |
+| `order_block` | v13 | M5, M15, H1 (structure, each on its own bars; M5 confirms and executes) | confirmed reaction at the last opposite candle before a displacement that broke structure, with room to the next opposing structure; dead once a close of its own frame goes through its far edge; its structure breaks are computed causally and its break kind and prior sweep are measured evidence | [order_block](order_block.md) |
+| `fvg` | v13 | M5, M15, H1 (structure, each on its own bars; M5 confirms and executes) | confirmed reaction at a real fair value gap whose impulse followed a liquidity sweep (gate), with room and no leg-extreme entry | [fvg](fvg.md) |
 | `ifvg` | v3 | M5 | retest of a fair value gap that lost its role on a measured closing inversion | [ifvg](ifvg.md) |
 | `crt` | v4 | M15 / H1 range, M5 | M15 or H1 range (candle 1), M5 sweep of one edge in candle 2, reclaim, M5 structure shift; entry on the reclaim leg, objective the opposite edge, withdrawn when the anchor frame closes beyond the swept edge | [crt](crt.md) |
 | `break_retest` | v4 | M5, M15, H1 structure; M5 retest | accepted break of its own key level or trendline (found on M5, M15 or H1), fresh retest, confirmed by an M5 rejection | [break_retest](break_retest.md) |
@@ -75,7 +75,7 @@ not one strategy × direction cell. The zone part of it is drawn in full in
 |---|---|---|
 | Stop beyond the structure and the reaction extreme, plus the ATR buffer | key_level, supply, demand, order_block, fvg, flip_zone, trendline | |
 | Stop wider than the instrument cap is refused, never tightened | the same seven; CRT, Break & Retest, iFVG and Confluence Zone own their equivalent | |
-| Setup found on M15/H1 structure, confirmed and executed on M5 | supply, demand, order_block, fvg | |
+| Setup found on M5, M15 or H1 structure (each on its own bars), confirmed and executed on M5; a setup publishes on a confirmed reaction, never a bare touch | supply, demand, order_block, fvg | [supply](supply.md) |
 | Sessions, ranges and sweeps are evidence, never strategies | every strategy that cites them | |
 | The London session's net move in M15 ATR is evidence (`session_momentum_aligned` / `_opposed`), never a gate or a confluence factor | round_number, asia_range, shock_retest, when confirmed in New York | |
 | Stop wider than the instrument cap is refused, never tightened | round_number, asia_range, shock_retest as well | |

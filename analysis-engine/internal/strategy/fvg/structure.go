@@ -25,6 +25,7 @@ const (
 	refusedNoRejection           = "no_rejection"
 	refusedStaleConfirmation     = "stale_confirmation"
 	refusedNoTargetRoom          = "no_target_room"
+	refusedDuplicateThesis       = "duplicate_thesis" // nested inside this strategy's own qualifying zone on a longer frame: the higher frame publishes
 	refusedEntryAtLegExtreme     = "entry_at_leg_extreme"
 	// refusedNoPriorSweep: the impulse that made the gap was not preceded by a liquidity sweep in its favour (require_prior_sweep, sweep.go).
 	refusedNoPriorSweep = "no_prior_sweep"
