@@ -962,7 +962,10 @@ analysis:
     asia_range:
       # v2 (docs/strategies/asia_range.md): London raids the finalized Asia range and reverses, or breaks it and is accepted. A complete thesis with its
       # own anchor, confirmation and stop; the session is the structure it is about, never a clock gate. Scoped to XAU.
-      version: v2
+      # v3 (S5, owner rule 2 Dec 2026): every non-scalp XAU entry zone is at least 30 pips. The entry band is centred on the level (+/- half), so entry_band_pips IS the zone
+      # width: 20 was refused by the engine as entry_zone_below_minimum_width. The loader now fails a configured entry_band_pips below the injected instrument minimum
+      # (entry_band_minimum_check, default true). ROLLBACK: entry_band_pips: 20, version: v2 and entry_band_minimum_check: false (the candidate id carries the code's v3).
+      version: v3
       enabled: true
       symbols: [XAU]
       atr_length: 14
@@ -983,7 +986,8 @@ analysis:
       minimum_mss_displacement_atr: 0.5
       minimum_mss_close_strength: 0.6
       confirmation_max_age_bars: 2
-      entry_band_pips: 20.0
+      entry_band_pips: 30.0
+      entry_band_minimum_check: true
       break_buffer_atr: 0.15
       acceptance_closes: 2
       retest_max_bars: 24
@@ -999,9 +1003,20 @@ analysis:
       # v2 (docs/strategies/shock_retest.md): the first pullback into the 50 to 61.8 percent retracement of a price-defined volatility shock, rejected in the
       # shock direction (Awartani, Hussain and Virk 2024; Cai, Cheung and Wong 2001). The stop sits behind the retest's own rejection extreme (v1 put it behind the
       # leg origin, which made the reward:risk below 1 by construction); the target is the shock extreme, else the 1.272 extension of the leg. Scoped to XAU.
-      version: v2
+      # v3 (S5, owner rules 23 Nov and 2 Dec 2026): (1) structure_timeframes: a shock and its leg are found on M5, M15 or H1, each judged on its own bars and ATR; the first
+      # pullback, its rejection, the stop and the entry are read on M5. settle_bars and retest_max_bars count bars of the structure frame, confirmation_max_age_bars counts
+      # M5 bars. The same retest seen on two frames is one thesis (duplicate_thesis; the higher frame publishes). A setup found on M15 or H1 stands on that frame's
+      # retracement band and is withdrawn by a close of the frame beyond its far edge by structure_close_buffer_atr x that frame's ATR; an M5 setup keeps v2's lifetime.
+      # (2) widen_to_minimum_zone: the 50 to 61.8 percent band is narrower than the 30-pip XAU minimum entry zone; its distal edge is moved out to the minimum
+      # (strategyutil.WidenBandToMinimum), the stop kept beyond the retest extreme and the widened band (only outward), the result fitted with the instrument stop budget
+      # (a deeper entry, or risk_exceeds_execution_envelope; never a compressed stop), the target judged on the final entry. ROLLBACK: widen_to_minimum_zone: false and
+      # structure_timeframes: [M5] (the candidate id carries the code's v3).
+      version: v3
       enabled: true
       symbols: [XAU]
+      structure_timeframes: [M5, M15, H1]
+      structure_close_buffer_atr: 0.1
+      widen_to_minimum_zone: true
       atr_length: 14
       atr_window_bars: 140
       # RUN-1 (docs/strategies/shock_retest.md): a shock is a 2.0 ATR bar inside a 3.0 ATR leg (was 3.0 / 4.0). At 3.0 / 4.0 the strategy never saw a shock in 3 months (0 published,

@@ -8,7 +8,9 @@ package shockretest
 
 import (
 	"fmt"
+	"math"
 	"strings"
+	"sync"
 
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/confluence"
 	analysiscontext "github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/context"
@@ -22,7 +24,7 @@ import (
 const ID strategy.StrategyID = "shock_retest"
 
 // Version is the Shock Retest technical contract version.
-const Version = "v2"
+const Version = "v3"
 
 type Strategy struct {
 	strategyutil.RefusalCounter
@@ -31,7 +33,14 @@ type Strategy struct {
 	budget      strategyutil.StopBudget
 	barrier     strategyutil.BarrierPolicy
 	fingerprint string
+
+	mu       sync.Mutex
+	refusals map[strategy.Refusal]int64
+	counted  map[string]struct{}
 }
+
+// maxCountedRefusals bounds the dedupe memory: a refusal is only re-read for a few hours, so older identities are never seen again.
+const maxCountedRefusals = 4096
 
 func New(c strategy.Config) (strategy.Strategy, error) {
 	if c.ID != ID {
@@ -55,6 +64,7 @@ func New(c strategy.Config) (strategy.Strategy, error) {
 	}
 	s := &Strategy{cfg: cfg, detector: detector, budget: budget, barrier: barrier, fingerprint: strategyutil.Fingerprint(string(c.ID), c.Version, c.Parameters)}
 	s.budget.Refusals = &s.RefusalCounter
+	s.cfg.StopBudget.Refusals = &s.RefusalCounter
 	return s, nil
 }
 
@@ -64,8 +74,47 @@ func (s *Strategy) ID() strategy.StrategyID { return ID }
 func (s *Strategy) RequiredTimeframes() []market.Timeframe { return []market.Timeframe{market.M5} }
 
 func (s *Strategy) Evaluate(ctx *analysiscontext.MarketContext) []opportunity.Candidate {
-	_, candidates := s.Analyze(ctx)
+	analysis, candidates := s.Analyze(ctx)
+	s.countRefusals(analysis.Rejections)
 	return candidates
+}
+
+// countRefusals records each distinct refused episode once under its reason and the frame it was read on, so strategy_refused{strategy="shock_retest",
+// structure_timeframe, reason} says why a real shock did not become an opportunity (no retest, retest too deep or not rejected, stop over the cap, no target room,
+// duplicate thesis, ...).
+func (s *Strategy) countRefusals(rejections []Rejection) {
+	if len(rejections) == 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.refusals == nil {
+		s.refusals = map[strategy.Refusal]int64{}
+	}
+	if s.counted == nil || len(s.counted) > maxCountedRefusals {
+		s.counted = map[string]struct{}{}
+	}
+	for _, r := range rejections {
+		frame := r.Frame
+		if frame == "" {
+			frame = market.M5
+		}
+		id := fmt.Sprintf("%s|%s|%s|%d", r.Reason, frame, r.Direction, r.At)
+		if _, seen := s.counted[id]; seen {
+			continue
+		}
+		s.counted[id] = struct{}{}
+		s.refusals[strategy.Refusal{Reason: r.Reason, Timeframe: frame}]++
+	}
+}
+
+// TakeRefusals returns the refusals counted since the last call and resets them (strategy.RefusalReporter).
+func (s *Strategy) TakeRefusals() map[strategy.Refusal]int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := s.refusals
+	s.refusals = nil
+	return out
 }
 
 // Analyze is Evaluate plus the full technical account: every setup, and every real episode that a rule refused, with its exact reason.
@@ -77,20 +126,69 @@ func (s *Strategy) Analyze(ctx *analysiscontext.MarketContext) (Analysis, []oppo
 	if m5 == nil || len(m5.Candles) == 0 {
 		return Analysis{}, nil
 	}
-	analysis := Detect(s.cfg, Input{M5: m5.Candles})
+	in := Input{M5: m5.Candles, Frames: map[market.Timeframe][]market.Candle{}}
+	for _, tf := range s.cfg.StructureTimeframes {
+		if tf == market.M5 {
+			continue
+		}
+		if frame := ctx.Timeframes[tf]; frame != nil {
+			in.Frames[tf] = frame.Candles
+		}
+	}
+	analysis := Detect(s.cfg, in)
 	var candidates []opportunity.Candidate
 	kept := analysis.Setups[:0:0]
+	built := make([]opportunity.Candidate, 0, len(analysis.Setups))
 	for _, setup := range analysis.Setups {
 		candidate, reason := s.candidate(ctx, setup)
 		if reason != "" {
-			analysis.Rejections = append(analysis.Rejections, Rejection{Reason: reason, Direction: setup.Direction, At: setup.ConfirmedAt})
+			analysis.Rejections = append(analysis.Rejections, Rejection{Reason: reason, Direction: setup.Direction, At: setup.ConfirmedAt, Frame: setup.Frame})
 			continue
 		}
 		kept = append(kept, setup)
-		candidates = append(candidates, candidate)
+		built = append(built, candidate)
 	}
-	analysis.Setups = kept
+	// One candidate per thesis: the same shock retest found on more than one frame (the same direction, overlapping retracement bands, confirmed within three M5 bars)
+	// is one thesis and the higher frame publishes; the others are counted duplicate_thesis on their own frames.
+	dropped := make([]bool, len(kept))
+	for i := range kept {
+		for j := range kept {
+			if i == j || dropped[j] || !sameThesis(kept[i], kept[j]) {
+				continue
+			}
+			if mi, _ := kept[i].Frame.Minutes(); mi < minutesOf(kept[j].Frame) {
+				dropped[i] = true
+				analysis.Rejections = append(analysis.Rejections, Rejection{Reason: ReasonDuplicateThesis, Direction: kept[i].Direction, At: kept[i].ConfirmedAt, Frame: kept[i].Frame})
+				break
+			}
+		}
+	}
+	final := kept[:0:0]
+	for i, setup := range kept {
+		if dropped[i] {
+			continue
+		}
+		final = append(final, setup)
+		candidates = append(candidates, built[i])
+	}
+	analysis.Setups = final
 	return analysis, candidates
+}
+
+func minutesOf(tf market.Timeframe) int {
+	m, _ := tf.Minutes()
+	return m
+}
+
+// sameThesis: a different frame, the same direction, retracement bands that overlap and confirmations at most three M5 bars apart.
+func sameThesis(a, b Setup) bool {
+	if a.Frame == b.Frame || a.Direction != b.Direction {
+		return false
+	}
+	if math.Abs(float64(a.ConfirmedAt-b.ConfirmedAt)) > 3*float64(m5Seconds) {
+		return false
+	}
+	return a.RetracementLow <= b.RetracementHigh && b.RetracementLow <= a.RetracementHigh
 }
 
 // factors scores the shared confluence rubric from MEASURED facts only: the shock leg's displacement, the rejection wick actually observed and the
@@ -135,6 +233,15 @@ func (s *Strategy) candidate(ctx *analysiscontext.MarketContext, setup Setup) (o
 	if budgetCode != "" {
 		evidence = append(evidence, budgetCode)
 	}
+	if setup.WidenedToMinimum {
+		evidence = append(evidence, strategyutil.EntryBandWidenedEvidence)
+	}
+	if setup.BudgetCode != "" {
+		evidence = append(evidence, setup.BudgetCode)
+	}
+	if setup.Frame != "" && setup.Frame != market.M5 {
+		evidence = append(evidence, "structure_tf_"+strings.ToLower(string(setup.Frame)))
+	}
 	model := quality.New(QualityModel)
 	model.Measure("technical_rr", setup.TechnicalRR)
 	model.Measure("technical_risk_pips", setup.RiskPips)
@@ -178,6 +285,12 @@ func (s *Strategy) candidate(ctx *analysiscontext.MarketContext, setup Setup) (o
 	}
 	// The persistent identity of the thesis is the shock: its first candle and side. A later confirmation of the same shock is the same thesis.
 	candidate.StructuralID = structuralID
+	// A setup found on M15 or H1 stands on that frame's retracement band: a close of THAT frame beyond its far edge withdraws it (the engine's structure-close rule,
+	// structure_close_buffer_atr). An M5 setup keeps v2's lifetime (expiry only), so the rollback is exact.
+	if setup.Frame != "" && setup.Frame != market.M5 {
+		candidate.StructureTimeframe = setup.Frame
+		candidate.Structure = &opportunity.StructureZone{Timeframe: setup.Frame, Low: setup.RetracementLow, High: setup.RetracementHigh, FormedAt: setup.ShockTime}
+	}
 	if rejected {
 		candidate.Reaction = &opportunity.ReactionConfirmation{
 			ZoneID: structuralID, TouchBarTime: setup.RetestTime, ConfirmationBarTime: setup.ConfirmedAt,
