@@ -146,6 +146,40 @@ public static class TradePlanExecutionEngine
     };
   }
 
+  /// <summary>
+  /// RC-1: the execution risk ceiling (<c>entry.max_stop_distance</c>) as a gate on an order that fills at the market. A plan that declares it guarantees every PLANNED price is
+  /// within it (the contract refuses the plan otherwise); this judges the LIVE executable price (the ask for a BUY, the bid for a SELL) at the moment of submission, so a
+  /// quote that has run past the ceiling waits instead of filling past it. The stop is never moved and the price never accepted: a plan planned exactly at the ceiling permits no
+  /// adverse movement at all. null ceiling = not declared (an older plan, FX, scalps): no judgement. Broker slippage between this check and the fill can still exceed it.
+  /// </summary>
+  public const string RiskCeilingExceededAtSubmission = "risk_cap_exceeded_at_submission";
+
+  public static bool ExceedsRiskCeiling(TradePlan plan, bool buy, decimal executablePrice) =>
+    plan.Entry.MaxStopDistance is decimal ceiling
+    && (buy ? executablePrice - plan.Stop.Price : plan.Stop.Price - executablePrice) > ceiling;
+
+  private static TradePlanEntryDecision? RiskCeilingGuard(TradePlan plan, decimal bid, decimal ask)
+  {
+    if (plan.Entry.MaxStopDistance is null)
+    {
+      return null;
+    }
+    var buy = string.Equals(plan.Analysis.Direction, "BUY", StringComparison.OrdinalIgnoreCase);
+    var live = buy ? ask : bid;
+    var fillsAtMarket = plan.Entry.Type switch
+    {
+      TradePlanContract.EntryTypeMarket or TradePlanContract.EntryTypeMarketWatch => true,
+      TradePlanContract.EntryTypeLimitLadder or TradePlanContract.EntryTypeMarketWithLimitScale =>
+        (plan.Entry.Legs ?? Array.Empty<TradePlanEntryLeg>()).Any(leg =>
+          TradePlanContract.LegUsesMarketOrder(leg.OrderType, leg.Price, buy, bid, ask)
+        ),
+      _ => false,
+    };
+    return fillsAtMarket && ExceedsRiskCeiling(plan, buy, live)
+      ? new TradePlanEntryDecision(TradePlanEntryAction.Wait, RiskCeilingExceededAtSubmission)
+      : null;
+  }
+
   public static TradePlanEntryDecision EvaluateEntry(
     TradePlan plan,
     decimal bid,
@@ -158,6 +192,10 @@ public static class TradePlanExecutionEngine
     if (nowUnixSeconds >= plan.Entry.ExpiresAt)
     {
       return new TradePlanEntryDecision(TradePlanEntryAction.Wait, "plan_expired");
+    }
+    if (RiskCeilingGuard(plan, bid, ask) is { } ceilingDecision)
+    {
+      return ceilingDecision;
     }
     return plan.Entry.Type switch
     {
