@@ -751,7 +751,7 @@ analysis:
           expiry_hours: 12.0
           reaction_lookback_bars: 3
     break_retest:
-      version: v4
+      version: v5
       enabled: true
       # Break & Retest v4 technical contract (docs/strategies/break_retest.md).
       # Every value is a tunable default validated against captures, not a claimed
@@ -766,6 +766,13 @@ analysis:
       structure_timeframes: [M5, M15, H1]
       require_confirmation: true
       structure_close_buffer_atr: 0.1
+      # v5 (S4, owner rules 23 Nov and 2 Dec 2026): every non-scalp XAU entry zone is at least 30 pips and the stop is never compressed. The retest band (the broken reference
+      # +/- entry_tolerance) is 10-18 pips on XAU, which the planner and the engine refuse below the minimum. With widen_to_minimum_zone: true its DISTAL edge is moved out to the
+      # instrument's minimum entry zone (strategyutil.WidenBandToMinimum; the proximal edge stays, the stop stays beyond the protected structure and the widened band, only ever
+      # outward), the result is fitted with the instrument stop budget (a stop beyond the cap is cut by a deeper entry or refused risk_exceeds_execution_envelope), the target
+      # room is judged on the final entry, and the candidate carries entry_band_widened_to_minimum. The setup's structure stays the retest band. An instrument with no
+      # minimum entry zone (FX) widens nothing. ROLLBACK: widen_to_minimum_zone: false (v4 behaviour; the version may stay).
+      widen_to_minimum_zone: true
       atr_length: 14
       atr_window_bars: 140
       # Reference structures: fractal pivots, key levels (>= 2 same-side touches

@@ -89,6 +89,14 @@ type Config struct {
 	MinimumTargetRoomATR    float64
 	MinimumRewardRisk       float64
 	ExecutionStopMaxPips    float64 // 0 disables the pre-check
+	// WidenToMinimumZone (S4, v5): a retest band narrower than the instrument's minimum entry zone is widened to it on the distal edge (strategyutil.WidenBandToMinimum), the
+	// stop kept beyond the protected structure and the widened band, and the result fitted with StopBudget.Fit (a deeper entry, or refused risk_exceeds_execution_envelope,
+	// never a compressed stop). false is v4's behaviour exactly. Optional; absent means false.
+	WidenToMinimumZone bool
+	// EntryMinimumWidthPips is the instrument's narrowest published entry zone (injected entry_zone_minimum_width_pips; 0 = none, so nothing is widened).
+	EntryMinimumWidthPips float64
+	// StopBudget is the instrument stop envelope the widened band is fitted with; inactive unless the engine injected execution_pip_size.
+	StopBudget strategyutil.StopBudget
 	// ExecutionStopMinPips is the instrument's execution stop floor, read by the quality room only (execution widens a tighter stop to it); 0 is none.
 	ExecutionStopMinPips float64
 	// Barrier is the opposing-barrier policy the quality room is limited with.
@@ -179,6 +187,31 @@ func parseConfig(params map[string]any) (Config, error) {
 			return c, fmt.Errorf("break_retest: execution_stop_min_pips must be > 0 when set")
 		}
 		c.ExecutionStopMinPips = v
+	}
+	if raw, present := params["widen_to_minimum_zone"]; present {
+		value, isBool := raw.(bool)
+		if !isBool {
+			return c, fmt.Errorf("break_retest: parameter %q must be a boolean, got %T", "widen_to_minimum_zone", raw)
+		}
+		c.WidenToMinimumZone = value
+	}
+	if _, present := params["entry_zone_minimum_width_pips"]; present {
+		v, err := strategyutil.Float(params, "entry_zone_minimum_width_pips")
+		if err != nil {
+			return c, fmt.Errorf("break_retest: %w", err)
+		}
+		if !(v > 0) || math.IsInf(v, 0) {
+			return c, fmt.Errorf("break_retest: entry_zone_minimum_width_pips must be > 0 when set")
+		}
+		c.EntryMinimumWidthPips = v
+	}
+	// The stop budget needs the pip size it measures in (execution_pip_size, injected with the instrument envelope); without it the strategy keeps the pre-check above.
+	if _, present := params["execution_pip_size"]; present {
+		budget, err := strategyutil.ParseStopBudget(params)
+		if err != nil {
+			return c, fmt.Errorf("break_retest: %w", err)
+		}
+		c.StopBudget = budget
 	}
 	var err error
 	if c.Barrier, err = strategyutil.ParseBarrierPolicy(params); err != nil {

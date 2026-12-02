@@ -1,4 +1,4 @@
-# Break & Retest (v4)
+# Break & Retest (v5)
 
 
 `break_retest` trades the retest of a structure price has just broken. v3 replaces
@@ -16,6 +16,23 @@ intentional difference from the Python detector.
   structure bias and confluence rubric as *measured evidence*.
 - **Contract version**: `v4`. `Quality.Overall` is **unchanged** (0.75, see
   [Quality and arbitration](#quality-and-arbitration)).
+
+## v5: the retest band is widened to the minimum entry zone (S4, owner rules 23 Nov and 2 Dec 2026)
+
+**The defect.** The retest band is the broken reference +/- the entry tolerance (`entry_tolerance_pips` 1.0 / `entry_tolerance_atr` 0.15): 5-12 pips on XAU. Every non-scalp XAU entry zone must be at least 30 pips (`stop_envelope.min_entry_zone_width_pips`), the planner and the engine refuse anything thinner (`entry_zone_below_minimum_width`), and the setup's stop was never the problem. Production: the 5 XAU Break & Retest opportunities since 22 Oct had bands of 5.3-11.5 pips and none was traded; in the S4 replay of 20 Nov - 2 Dec the engine refused 9 thin XAU zones.
+
+**The rule (`widen_to_minimum_zone: true`).** In the bullish (mirrored for SELL) frame the detector measures the band, the stop and the risk. When the band is narrower than the instrument minimum (`entry_zone_minimum_width_pips`, injected by the engine; none on FX, so FX is never widened):
+
+1. `strategyutil.WidenBandToMinimum` moves the DISTAL edge out (BUY: the low goes down; SELL: the high goes up) until the band is exactly the minimum. The proximal edge, where the retest is, does not move.
+2. The stop is recomputed only outward: it stays where structure put it (below `min(retest extreme, protected structure)` minus `invalidation_buffer_atr` x the M5 ATR) unless the widened distal edge reaches it, in which case it goes to distal edge minus that buffer. It is never moved inward.
+3. `StopBudget.Fit` fits the result to the instrument envelope: a stop within the cap publishes as it is; a stop beyond the cap is cut by a deeper entry (the proximal edge moves toward the stop, the stop does not); if the far edge is beyond the cap, or the cut band is narrower than the minimum zone, the setup is refused `risk_exceeds_execution_envelope`. The stop is never compressed and the band is never stretched after the cut.
+4. The target room, the reward:risk and the entry-too-far test are judged on the final entry; the candidate carries `entry_band_widened_to_minimum` (and the stop budget code). The structure the setup stands on (`Candidate.Structure`, the retest band on its frame, which the engine's structure-close rule retires on) stays the unwidened retest band.
+
+**Moved counters.** With the stop budget fitted before the target, a stop that cannot fit the cap is counted `risk_exceeds_execution_envelope` where v4 counted `no_opposing_structure` first (replay: GBPJPY 5 -> 14 envelope refusals, 36 -> 27 no-structure; published setups identical). No new reason code exists. The 9 thin XAU zones the engine refused in v4 (`entry_zone_below_minimum_width`) are gone.
+
+**Rollback.** `widen_to_minimum_zone: false` is v4 exactly (the band is published as it is, the engine refuses the thin XAU zone): replay on XAU, EURUSD, GBPUSD, USDJPY and GBPJPY is identical to master v4 (strategy, direction, time, entry, stop, target). Absent, the key means false.
+
+**Evidence (real bars).** `internal/replaycapture/s4_break_retest_widen_test.go` on production XAU bars of 22-23 Nov (SELL 23 Nov 17:00 UTC: retest band 3671.55-3673.88, published 3671.54-3674.55, stop 3677.99, 64.5 pips) and 30 Nov-1 Dec (BUY 1 Dec 20:20 UTC: retest band 3613.36-3614.35, published 3611.34-3614.35, stop 3609.26, 50.9 pips): the mirrored market gives the mirrored setup, cutting the history at the setup's bar changes nothing, and v4 publishes neither.
 
 ## v4: structure on M5, M15 and H1, retest on M5 (Q4, owner rule 23 Nov 2026)
 
