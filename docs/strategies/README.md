@@ -39,6 +39,8 @@ Whether a strategy also needs its own confirmation candle is one execution condi
 
 What a quality score measures from (the trade-aware entry location, the effective risk, the observed room) is shared geometry: [quality-geometry](quality-geometry.md).
 
+The execution risk ceiling every standard XAU plan is cut to (50 pips on the furthest leg, RC-1): [rc1-risk-capped-entry](rc1-risk-capped-entry.md).
+
 "Golden" means the decisions and entry reproduce the frozen Python publisher on
 committed real captures, generated from the oracle and never from Go. The stop,
 the stop budget and the higher-timeframe export differ from those publishers by

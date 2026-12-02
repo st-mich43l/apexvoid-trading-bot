@@ -34,6 +34,23 @@ from app.core.symbols import digits_for, pip_for
 from app.signals.fx_manual_algo import uses_entry_price_display
 
 
+def xau_exact_prices() -> bool:
+  """True when XAU cards print a price that is not a whole number exactly (two decimals) instead of rounding it to a whole number.
+
+  RC-1: while the standard-XAU execution risk ceiling is enforced (``execution.entry_risk``), the plan's entry legs, stop and targets are the exact prices that reach the
+  broker (they are no longer snapped to the whole numbers the card used to print, because a rounding could move the ceiling or tighten the structural stop), so the card
+  prints them as they are; a rounded card would misstate the real geometry and risk by up to half a price unit per side. ``mode: off`` restores the whole-number card.
+  """
+  try:
+    from app.autotrade.risk_capped_entry import entry_risk_settings
+    from app.core.config import runtime_config
+    from app.runtime.instruments import for_instrument
+
+    return entry_risk_settings(for_instrument(runtime_config, "XAU")).enforced
+  except Exception:  # noqa: BLE001 - presentation never fails a card: an unresolvable configuration keeps the whole-number card
+    return False
+
+
 def format_price(value: float, symbol: str, *, digits: int | None = None) -> str:
   """``digits`` lets a caller that already resolved its own instrument
   digit count (e.g. setup_card.card_price_digits, which callers/tests
@@ -52,6 +69,8 @@ def format_price(value: float, symbol: str, *, digits: int | None = None) -> str
   to advertise it, not rely on this function to hide that.
   """
   if str(symbol).upper() == "XAU":
+    if xau_exact_prices() and abs(value - round(value)) >= 0.005:
+      return f"{value:,.2f}"  # RC-1: a price that is not a whole number prints as it is sent; a whole price keeps the owner's whole-number card
     return f"{round(value):,d}"
   if digits is None:
     # setup_card.py's own card_price_digits() falls back to 2 on an
