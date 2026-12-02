@@ -211,10 +211,11 @@ class PlanningTests(unittest.TestCase):
     self.assert_one_price(plan, price, raw)
     self.assertEqual(plan.analysis.direction, "BUY")
     self.assertLess(plan.stop.price, plan.entry.order_price)
-    # The 12.9-pip corridor that the 30-pip rule refuses as a ZONE is not a zone here; the XAU stop envelope still applies as for every intraday setup.
+    # The 12.9-pip corridor that the 30-pip rule refuses as a ZONE is not a zone here. RC-1: the one price is held to the 50-pip execution ceiling and its stop stays where
+    # structure put it (AE's 14.5 pips): it is no longer widened to the old 50-pip envelope floor, and the price is neither moved nor rounded.
     stop_pips = float((plan.entry.order_price - plan.stop.price) / PIP["XAU"])
-    self.assertGreaterEqual(stop_pips, 50)
-    self.assertLessEqual(stop_pips, 70)
+    self.assertLessEqual(stop_pips, 50)
+    self.assertEqual(plan.stop.price, Decimal(str(raw["payload"]["invalidation"]["price"])))
 
   def test_xau_m15_resistance_sell(self):
     symbol, factory, price = XAU_M15_SELL

@@ -50,6 +50,23 @@ execution:
     stop_min_pips: 40
     risk_targeted_entry_enabled: true
 
+  # RC-1: the Algo Bot's EXECUTION risk ceiling, separate from the Analysis Engine's discovery envelope (stop_envelope, which AE publishes against and keeps). The default is
+  # off: an instrument keeps every existing limit. The XAU pack turns it on (config/instruments.yml, overrides.execution.entry_risk): a standard (non-scalp) XAU plan is
+  # refined before it is rejected - the executable entry zone is the part of AE's technical zone within maximum_stop_pips of AE's structural invalidation (never stretched,
+  # never narrower than minimum_entry_zone_width_pips, the invalidation never tightened) - and EVERY executable leg (ladder legs, the risk leg, a market fill) is held to the
+  # ceiling at planning, after rounding, in the published plan and again by the executor just before a market order. An M1 scalp keeps its own 40-pip hard cap and a
+  # one-price Trendline keeps its single price. mode: off is the whole rollback. preserve_structural_invalidation and enforce_per_leg must be true and
+  # allow_entry_zone_expansion false (the configuration refuses the other values). docs/strategies/rc1-risk-capped-entry.md.
+  entry_risk:
+    mode: "off"
+    refinement_enabled: true
+    maximum_stop_pips: 50
+    minimum_entry_zone_width_pips: 30
+    preserve_structural_invalidation: true
+    enforce_per_leg: true
+    enforce_before_submission: true
+    allow_entry_zone_expansion: false
+
   # The XAU "trade-off" risk leg: one extra resting limit order near the stop at a
   # fixed size. The planner declares it in the TradePlan (entry.risk_leg) and the
   # card prints it; the executor places exactly that leg. Pinned by

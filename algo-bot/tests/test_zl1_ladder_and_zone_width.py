@@ -254,7 +254,7 @@ class PlanningTests(unittest.TestCase):
     payload = raw["payload"]
     payload["direction"] = "SELL"
     payload["entry"] = {"low": 3910.00, "high": 3913.00}
-    payload["invalidation"] = {"price": 3916.00, "label": "trendline_close_violation"}
+    payload["invalidation"] = {"price": 3915.00, "label": "trendline_close_violation"}  # RC-1: 50 pips from the proximal edge (3910.00), the execution ceiling
     payload["targets"] = [{"price": {"price": 3880.0, "label": "nearest_opposing_liquidity"}}]
     payload["technical_context"]["reference_price"] = 3905.0
     payload["technical_context"]["confirmation"]["zone_id"] = "trendline:M5:resistance:1793616300:1793621100"
