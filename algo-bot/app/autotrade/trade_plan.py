@@ -732,6 +732,11 @@ class TradePlanEntry:
   # TL-LIVE-2: on a single_limit entry, how far (price units) the live quote may be beyond the order price, against the trade, before the executor refuses to submit
   # it (the line was left behind: never chased). None = no such guard (every older plan).
   proximity: Decimal | None = None
+  # RC-1: the execution risk ceiling as a price distance. Declared only on a plan whose planner enforced it (standard XAU): every entry price this plan can fill at (each ladder
+  # leg, the order price, the risk leg, the far edge of a market-watch zone) is at most this far from stop.price. The executor re-checks it on receipt and again against the live
+  # executable quote before any order that fills at the market is submitted (a quote beyond it waits; it never fills past the ceiling and never moves the stop). None = not
+  # declared (every older plan, FX, scalps).
+  max_stop_distance: Decimal | None = None
 
   def to_dict(self) -> dict:
     payload = {
@@ -752,6 +757,8 @@ class TradePlanEntry:
       payload["min_leg_spacing"] = str(self.min_leg_spacing)
     if self.proximity is not None:
       payload["proximity"] = str(self.proximity)
+    if self.max_stop_distance is not None:
+      payload["max_stop_distance"] = str(self.max_stop_distance)
     return payload
 
   @classmethod
@@ -838,6 +845,13 @@ class TradePlanEntry:
       if proximity < 0 or entry_type != ENTRY_TYPE_SINGLE_LIMIT:
         raise TradePlanError("entry.proximity must be >= 0 and is only valid on a single_limit entry")
 
+    raw_max_stop = data.get("max_stop_distance")
+    max_stop_distance = None
+    if raw_max_stop is not None:
+      max_stop_distance = _decimal(raw_max_stop, "entry.max_stop_distance")
+      if max_stop_distance <= 0:
+        raise TradePlanError(f"entry.max_stop_distance must be positive: {max_stop_distance}")
+
     return cls(
       type=entry_type,
       zone_low=zone_low_d,
@@ -852,6 +866,7 @@ class TradePlanEntry:
       risk_leg=risk_leg,
       min_leg_spacing=min_leg_spacing,
       proximity=proximity,
+      max_stop_distance=max_stop_distance,
     )
 
   def entry_prices(self) -> tuple[Decimal, ...]:
@@ -1206,6 +1221,19 @@ class TradePlan:
         raise TradePlanError("BUY stop.price must be below entry.risk_leg.price")
       if direction != "BUY" and self.stop.price <= risk_leg.price:
         raise TradePlanError("SELL stop.price must be above entry.risk_leg.price")
+
+    ceiling = self.entry.max_stop_distance
+    if ceiling is not None:
+      # RC-1: a planner that declared the execution ceiling guarantees it on every price this entry can fill at, the risk leg included. A plan that breaks it is refused whole.
+      risk_prices = list(entry_prices)
+      if risk_leg is not None:
+        risk_prices.append(risk_leg.price)
+      for price in risk_prices:
+        distance = price - self.stop.price if direction == "BUY" else self.stop.price - price
+        if distance > ceiling:
+          raise TradePlanError(
+            f"entry price {price} is {distance} from stop.price, above the declared entry.max_stop_distance {ceiling} (risk_cap_exceeded_at_submission)"
+          )
 
     spacing = self.entry.min_leg_spacing
     if spacing is not None and len(self.entry.legs) >= 2:

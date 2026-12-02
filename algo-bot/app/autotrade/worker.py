@@ -2201,6 +2201,20 @@ async def _publish_trade_plan_v8(
     except Exception:
       log.exception("policy metric failed name=%s symbol=%s", metric_name, metric_symbol)
   gate_measured = dict(gate_policy.measured)
+  if gate_measured.get("risk_capped_entry_reason"):
+    # RC-1 diagnostics: one structured line per evaluated opportunity (original and refined zone, invalidation, risk before and after, legs and their risk, route, room).
+    log.info(
+      "risk_capped_entry id=%s strategy=%s reason=%s allowed=%s original_zone=%s-%s refined_zone=%s-%s width_pips=%s invalidation=%s original_max_risk_pips=%s "
+      "refined_max_risk_pips=%s risk_reduction_pips=%s legs=%s leg_risk_pips=%s route=%s room_before_pips=%s room_after_pips=%s rejection=%s",
+      getattr(match_for_plan, "opportunity_id", None) or getattr(match_for_plan, "match_id", None), getattr(match_for_plan, "strategy", None),
+      gate_measured.get("risk_capped_entry_reason"), gate_policy.allowed,
+      gate_measured.get("original_entry_zone_low"), gate_measured.get("original_entry_zone_high"),
+      gate_measured.get("refined_entry_zone_low"), gate_measured.get("refined_entry_zone_high"), gate_measured.get("refined_entry_zone_width_pips"),
+      gate_measured.get("structural_invalidation"), gate_measured.get("original_max_risk_pips"), gate_measured.get("refined_max_risk_pips"),
+      gate_measured.get("risk_reduction_pips"), gate_measured.get("planned_leg_entry_prices"), gate_measured.get("risk_capped_leg_stop_pips"),
+      gate_measured.get("planned_execution_route"), gate_measured.get("target_room_before_refinement_pips"), gate_measured.get("remaining_target_room_pips"),
+      None if gate_policy.allowed else gate_policy.reason_code,
+    )
   if fixed_rr_target and not gate_policy.allowed:
     await _release_claims()
     await _record_v8_build_rejected(

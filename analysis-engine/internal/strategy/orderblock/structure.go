@@ -26,7 +26,8 @@ const (
 	// refusedClosedThrough: a close of the block's own frame went beyond its far edge by more than the buffer.
 	refusedClosedThrough = "ob_closed_through"
 	// refusedNoTargetRoom: the nearest obstacle is closer than minimum_target_r x the risk.
-	refusedNoTargetRoom = "no_target_room"
+	refusedNoTargetRoom    = "no_target_room"
+	refusedDuplicateThesis = "duplicate_thesis" // nested inside this strategy's own qualifying zone on a longer frame: the higher frame publishes
 )
 
 // zoneBand is a price band with the facts the qualification reads.

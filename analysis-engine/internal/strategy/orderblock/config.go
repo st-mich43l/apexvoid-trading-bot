@@ -34,7 +34,9 @@ type Config struct {
 	// CandleConfirmationOptional is analysis.require_candle_confirmation: false: a touch of the band with no confirming candle is enough for a decision. The zero value
 	// is the existing behaviour.
 	CandleConfirmationOptional bool
-	EngulfingMinimumRangeATR   float64
+	// RequireConfirmation is the strategy's own require_confirmation (default: the global analysis.require_candle_confirmation). CandleConfirmationOptional is its negation.
+	RequireConfirmation      bool
+	EngulfingMinimumRangeATR float64
 
 	// Stop and room.
 	InvalidationBufferATR float64
@@ -106,11 +108,8 @@ func parseConfig(params map[string]any) (Config, error) {
 	if c.FibonacciEnabled, ok = params["fibonacci_enabled"].(bool); !ok {
 		return Config{}, fmt.Errorf("parameter %q must be boolean", "fibonacci_enabled")
 	}
-	raw, present := params["structure_timeframes"]
-	if !present {
-		return Config{}, fmt.Errorf("missing required parameter %q", "structure_timeframes")
-	}
-	if c.StructureTimeframes, err = parseTimeframes(raw); err != nil {
+	// M5, M15 and H1 are structure frames (owner rule 23 Nov 2026: setups are found on M5, M15 and H1; M1 only executes). The shared parser refuses M1 and anything else.
+	if c.StructureTimeframes, err = strategyutil.ParseStructureTimeframes(params, []market.Timeframe{market.M5, market.M15, market.H1}); err != nil {
 		return Config{}, err
 	}
 	switch {
@@ -140,34 +139,10 @@ func parseConfig(params map[string]any) (Config, error) {
 	if c.StopBudget, err = strategyutil.ParseStopBudget(params); err != nil {
 		return Config{}, err
 	}
-	c.CandleConfirmationOptional = !strategyutil.RequireCandleConfirmation(params)
+	// require_confirmation (S1): the strategy's own key overrides the global analysis.require_candle_confirmation. True: a bare touch of the band never publishes.
+	if c.RequireConfirmation, err = strategyutil.ParseRequireConfirmation(params, strategyutil.RequireCandleConfirmation(params)); err != nil {
+		return Config{}, err
+	}
+	c.CandleConfirmationOptional = !c.RequireConfirmation
 	return c, nil
-}
-
-// parseTimeframes reads a list of distinct recognised timeframes strictly above the execution timeframe (M5).
-func parseTimeframes(raw any) ([]market.Timeframe, error) {
-	items, ok := raw.([]any)
-	if !ok {
-		typed, isStrings := raw.([]string)
-		if !isStrings {
-			return nil, fmt.Errorf("parameter %q must be a list of timeframes", "structure_timeframes")
-		}
-		items = make([]any, len(typed))
-		for i, item := range typed {
-			items[i] = item
-		}
-	}
-	seen := map[market.Timeframe]bool{}
-	var out []market.Timeframe
-	for _, item := range items {
-		name, isString := item.(string)
-		tf := market.Timeframe(name)
-		minutes, known := tf.Minutes()
-		if !isString || !known || minutes <= 5 || seen[tf] {
-			return nil, fmt.Errorf("parameter %q must list distinct timeframes above M5, got %v", "structure_timeframes", item)
-		}
-		seen[tf] = true
-		out = append(out, tf)
-	}
-	return out, nil
 }
