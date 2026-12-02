@@ -123,11 +123,18 @@ type Setup struct {
 	Retest    Retest
 
 	EntryLow, EntryHigh float64
-	Stop                float64
-	Target              float64
-	ProtectedStructure  float64
-	ATR                 float64 // M5 ATR at the confirmation bar
-	StructureATR        float64 // ATR of the structure frame at the acceptance bar
+	// RetestBandLow and RetestBandHigh are the retest band itself (the broken reference +/- the entry tolerance): the structure the setup stands on. They equal the entry
+	// band unless it was widened to the instrument minimum (WidenedToMinimum) or cut by a deeper entry (BudgetCode stop_budget_deep_entry).
+	RetestBandLow, RetestBandHigh float64
+	// WidenedToMinimum: the band was narrower than the instrument's minimum entry zone and its distal edge was moved out to it (v5).
+	WidenedToMinimum bool
+	// BudgetCode is the stop budget evidence of a v5 setup (strategyutil.StopBudget*Evidence); empty when the stop budget is not applied.
+	BudgetCode         string
+	Stop               float64
+	Target             float64
+	ProtectedStructure float64
+	ATR                float64 // M5 ATR at the confirmation bar
+	StructureATR       float64 // ATR of the structure frame at the acceptance bar
 	// ThesisBand is the price distance within which two references of the same direction found on different frames are one thesis: the level cluster tolerance of the
 	// structure frame at the break.
 	ThesisBand    float64

@@ -17,6 +17,7 @@ import (
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/opportunity"
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/replaycapture"
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/strategy"
+	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/strategyutil"
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/telemetry"
 )
 
@@ -104,8 +105,10 @@ func TestBreakRetestPublishesASetupFoundOnEachListedFrame(t *testing.T) {
 func TestBreakRetestReadsTheH1FrameAndCountsItsRefusals(t *testing.T) {
 	rec := telemetry.NewRecorder()
 	replayBreakRetest(t, loadFixture(t, xauFixtureForRetest), nil, rec)
-	if got := refusals(rec)["H1/no_opposing_structure"]; got == 0 {
-		t.Fatalf("an H1 break with no opposing H1 structure must be refused on H1: %v", refusals(rec))
+	// An H1 episode is refused on H1 for want of an opposing structure or, since v5 fits the stop budget before the target, because no deeper entry brings its stop
+	// inside the cap.
+	if got := refusals(rec); got["H1/no_opposing_structure"]+got["H1/risk_exceeds_execution_envelope"] == 0 {
+		t.Fatalf("an H1 break that does not publish must be refused on H1: %v", got)
 	}
 	rec = telemetry.NewRecorder()
 	replayBreakRetest(t, loadFixture(t, xauFixtureForRetest), structureFrames("M5", "M15"), rec)
@@ -239,16 +242,30 @@ func TestBreakRetestMirroredBuyAndSell(t *testing.T) {
 	}
 }
 
-// XAU regression: Break & Retest publishes nothing on the real XAU bars of 14-18 Nov, in v3 or v4. Its retests are refused by the instrument stop envelope (a
-// structural stop wider than the XAU cap) or for want of an opposing structure, and the refusals are counted on the frame that read them.
+// XAU regression on the real bars of 14-18 Nov. v4 (widen_to_minimum_zone false) publishes nothing: its retests are refused by the instrument stop envelope (a
+// structural stop wider than the XAU cap), for want of an opposing structure, or because the 10-pip retest band is under the 30-pip minimum entry zone, and the
+// refusals are counted on the frame that read them. v5 (S4) publishes the retests whose widened band and stop fit: every one carries the widened band.
 func TestBreakRetestXAUPublishesNothingAndCountsWhy(t *testing.T) {
 	rec := telemetry.NewRecorder()
-	list := replayBreakRetest(t, loadFixture(t, xauFixtureForRetest), nil, rec)
+	list := replayBreakRetest(t, loadFixture(t, xauFixtureForRetest), map[string]any{"widen_to_minimum_zone": false}, rec)
 	if len(list) != 0 {
-		t.Fatalf("no XAU setup: %d", len(list))
+		t.Fatalf("no XAU setup in v4: %d", len(list))
 	}
 	got := refusals(rec)
-	if got["M5/risk_exceeds_execution_envelope"] == 0 || got["M15/risk_exceeds_execution_envelope"] == 0 || got["M5/no_opposing_structure"] == 0 {
-		t.Fatalf("the refusals name the envelope and the missing opposing structure on their frames: %v", got)
+	if got["M5/risk_exceeds_execution_envelope"] == 0 || got["M15/risk_exceeds_execution_envelope"] == 0 || got["M5/no_opposing_structure"] == 0 || got["/entry_zone_below_minimum_width"] == 0 {
+		t.Fatalf("the refusals name the envelope, the missing opposing structure and the thin zone on their frames: %v", got)
+	}
+	rec = telemetry.NewRecorder()
+	list = replayBreakRetest(t, loadFixture(t, xauFixtureForRetest), nil, rec)
+	if len(list) == 0 {
+		t.Fatalf("v5 publishes the XAU retests whose widened band fits the envelope: %v", refusals(rec))
+	}
+	for _, c := range list {
+		if !evidenceHas(c, "entry_band_widened_to_minimum") || (c.Entry.High-c.Entry.Low)/xauPip < 30-1e-6 || stopPips(c) > 70+1e-6 || stopPips(c) < 50-1e-6 && !evidenceHas(c, strategyutil.StopBudgetFloorEvidence) {
+			t.Fatalf("a v5 XAU setup is a 30-pip band with a stop of at most 70 pips (under 50 it is marked floor and execution widens it): %+v stop %v", c.Entry, c.Invalidation.Price)
+		}
+	}
+	if got := refusals(rec); got["/entry_zone_below_minimum_width"] != 0 {
+		t.Fatalf("v5 leaves no thin XAU zone for the engine to refuse: %v", got)
 	}
 }

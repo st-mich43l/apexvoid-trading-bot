@@ -148,7 +148,7 @@ func applyBreakRetestGeometry(settings *Settings) {
 		if settings.Strategies[i].ID != "break_retest" {
 			continue
 		}
-		params := make(map[string]any, len(settings.Strategies[i].Parameters)+1)
+		params := make(map[string]any, len(settings.Strategies[i].Parameters)+4)
 		for k, v := range settings.Strategies[i].Parameters {
 			params[k] = v
 		}
@@ -156,6 +156,17 @@ func applyBreakRetestGeometry(settings *Settings) {
 		// The floor is read by the quality score only (room against the stop execution widens a tighter structural stop to).
 		if settings.InstrumentStopMinPips > 0 {
 			params["execution_stop_min_pips"] = settings.InstrumentStopMinPips
+		}
+		// S4 (v5 widen_to_minimum_zone): the retest band is widened to the instrument's minimum entry zone and fitted with the stop budget, which needs the pip size it
+		// measures in, the deep-entry minimum width and the minimum entry zone. Read only when widen_to_minimum_zone is true; v4 ignores them.
+		if settings.Geometry.PipSize > 0 {
+			params["execution_pip_size"] = settings.Geometry.PipSize
+		}
+		if settings.InstrumentDeepEntryMinimumWidthPips > 0 {
+			params["deep_entry_minimum_width_pips"] = settings.InstrumentDeepEntryMinimumWidthPips
+		}
+		if settings.InstrumentEntryZoneMinimumWidthPips > 0 {
+			params["entry_zone_minimum_width_pips"] = settings.InstrumentEntryZoneMinimumWidthPips
 		}
 		settings.Strategies[i].Parameters = params
 	}
