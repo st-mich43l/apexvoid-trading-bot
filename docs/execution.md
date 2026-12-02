@@ -248,12 +248,15 @@ otherwise the leg is written off as already gone.
     by the same distance). A zone wider than 50 pips is trimmed to its 50 pips nearest the near edge; a stop-budget cut band keeps 30 pips
     (`deep_entry_minimum_width_pips: 30`) or the strategy refuses. A scalp (`impulse_pullback`, `range_scalp`, `impulse_retrace`: the strategy's own declared kind) may
     enter at one price and is exempt; FX is unchanged.
-  - **The risk ceiling (RC-1, standard XAU, `execution.entry_risk`).** After the 30-pip check above, the Algo Bot cuts the zone to the part within **50 pips** of AE's invalidation
-    on the furthest executable leg (the proximal side is cut, the interval rounds inward, the stop never moves or rounds toward price), refuses `risk_capped_entry_zone_unavailable`
-    when none fits and `risk_capped_entry_below_minimum_width` when less than 30 pips remain (never stretched), never chases a quote outside the refined zone
-    (`risk_capped_entry_waiting_retest`), no longer widens the stop to the 50-pip floor, and checks every leg, the risk leg and the rounded stop at six more points up to the executor,
-    which re-checks the live quote before each market submission (`risk_cap_exceeded_at_submission`). The plan carries `entry.max_stop_distance`. Scalps and FX are untouched.
-    `docs/strategies/rc1-risk-capped-entry.md` has the flow, the reason codes, the replay evidence and the rollback (`entry_risk.mode: "off"`).
+  - **The risk ceiling (RC-1, standard XAU, `execution.entry_risk`; corrected 2 Dec 2026).** The stop is **exactly 50 pips from the shallow entry** and the plan is always the full
+    three-leg ladder with the risk leg 15 pips from the stop. After the 30-pip check above, the Algo Bot cuts the zone to the part within **50 pips** of AE's invalidation
+    (the proximal side is cut, the interval rounds inward, the stop never moves toward price), refuses `risk_capped_entry_zone_unavailable` only when no part of AE's zone fits,
+    never chases a quote outside the refined zone (`risk_capped_entry_waiting_retest`), lays three legs 10 pips apart from the shallow entry whatever width the cut leaves (50 / 40 / 30
+    pips from the stop), moves a nearer AE invalidation OUT to exactly 50 pips (the envelope floor; sizing follows risk, so a wider stop is a smaller volume) so the risk leg is never dropped,
+    and checks every leg, the risk leg and the rounded stop at six more points up to the executor, which re-checks the live quote before each market submission
+    (`risk_cap_exceeded_at_submission`). The plan carries `entry.max_stop_distance`. A one-price Trendline keeps AE's invalidation and its single price. Scalps and FX are untouched.
+    `entry_risk.minimum_entry_zone_width_pips` ships at 0 (the first merge's 30 refused 73% of plans). `docs/strategies/rc1-risk-capped-entry.md` has the flow, the reason codes,
+    the replay evidence and the rollback (`entry_risk.mode: "off"`).
   - **The ladder is price legs that are really different.** The legs start at the proximal edge, or at the live quote once price is inside the zone (never above the
     quote for a BUY: a leg priced through the market is not a resting order), and step one price unit (1.00) per leg toward the far edge, the original ladder (`xau_ladder.price_ladder`; 4300.00-4303.00 gives
     4303.00 / 4302.00 / 4301.00; `execution.xau_ladder.spread_across_zone: true` would spread the legs out to the far edge instead, off by default). Every neighbouring pair is at least `execution.xau_ladder.min_leg_spacing_pips` (10 pips = 1.00) apart, **judged after rounding** to

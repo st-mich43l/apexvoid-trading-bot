@@ -296,20 +296,20 @@ class PlanContractTests(unittest.TestCase):
         TradePlan.from_dict(self.plan(legs))
 
   def test_a_valid_ladder_round_trips_with_its_declared_spacing(self):
-    plan = TradePlan.from_dict(self.plan([("3903.00", "0.6"), ("3901.50", "0.2"), ("3900.00", "0.2")]))
+    plan = TradePlan.from_dict(self.plan([("3902.99", "0.6"), ("3901.49", "0.2"), ("3899.99", "0.2")]))
     self.assertEqual(plan.entry.min_leg_spacing, Decimal("1.0"))
     self.assertEqual(TradePlan.from_dict(plan.to_dict()).entry.min_leg_spacing, Decimal("1.0"))
 
   def test_a_buy_ladder_that_steps_up_is_refused(self):
     with self.assertRaises(TradePlanError):
-      TradePlan.from_dict(self.plan([("3900.00", "0.6"), ("3901.50", "0.2"), ("3903.00", "0.2")]))
+      TradePlan.from_dict(self.plan([("3899.99", "0.6"), ("3901.49", "0.2"), ("3902.99", "0.2")]))
 
   def test_a_risk_leg_on_an_entry_leg_price_is_refused(self):
     with self.assertRaises(TradePlanError):
-      TradePlan.from_dict(self.plan([("3903.00", "0.6"), ("3901.50", "0.2"), ("3900.00", "0.2")], risk_price="3900.40"))
+      TradePlan.from_dict(self.plan([("3902.99", "0.6"), ("3901.49", "0.2"), ("3899.99", "0.2")], risk_price="3900.39"))
 
   def test_an_older_plan_without_a_declared_spacing_still_loads(self):
-    data = self.plan([("3903.00", "0.6"), ("3901.50", "0.2"), ("3900.00", "0.2")])
+    data = self.plan([("3902.99", "0.6"), ("3901.49", "0.2"), ("3899.99", "0.2")])
     data["entry"].pop("min_leg_spacing")
     self.assertIsNone(TradePlan.from_dict(data).entry.min_leg_spacing)
 

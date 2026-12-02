@@ -8,7 +8,9 @@ technical zone, or invents a score; the only inputs are Go's zone, Go's invalida
 Everything is exact Decimal arithmetic (a 50.000000000001-pip float is not a 50-pip stop). The stop is rounded OUTWARD (away from price) to the broker's tick, the
 refined zone INWARD (toward the stop), so a rounding can never make a trade riskier than the ceiling allows.
 
-The ceiling is measured on the FURTHEST executable entry leg (every leg individually, the risk leg included), never on the volume-weighted average.
+The ceiling is measured on the FURTHEST executable entry leg (every leg individually, the risk leg included), never on the volume-weighted average. Corrected 2 Dec 2026
+(owner): the furthest leg is the shallow one, the stop is exactly the ceiling from it (a nearer structural invalidation is moved OUT by the planner, never in), the ladder is always
+three legs and the risk leg always sits 15 pips from the stop; the refined zone's width never refuses a plan unless ``minimum_entry_zone_width_pips`` is set above 0 (it ships at 0).
 """
 
 from __future__ import annotations
@@ -77,7 +79,7 @@ class EntryRiskSettings:
   mode: str = MODE_OFF
   refinement_enabled: bool = True
   maximum_stop_pips: Decimal = Decimal("50")
-  minimum_entry_zone_width_pips: Decimal = Decimal("30")
+  minimum_entry_zone_width_pips: Decimal = Decimal("0")
   enforce_before_submission: bool = True
 
   @property
@@ -136,7 +138,7 @@ def parse_entry_risk(section: Any) -> EntryRiskSettings:
     mode=mode,
     refinement_enabled=flag("refinement_enabled", True),
     maximum_stop_pips=number("maximum_stop_pips", "50", positive=True),
-    minimum_entry_zone_width_pips=number("minimum_entry_zone_width_pips", "30", positive=False),
+    minimum_entry_zone_width_pips=number("minimum_entry_zone_width_pips", "0", positive=False),
     enforce_before_submission=flag("enforce_before_submission", True),
   )
 
@@ -211,7 +213,7 @@ def refine_entry_zone(
   ``maximum_stop_pips`` is a stricter ceiling the caller already holds (the Go stop envelope's own cap); a wider one never loosens the configured ceiling.
 
   The refined zone may be narrower than the technical one and never wider; when no price of the technical zone is within the ceiling, or what is left is thinner
-  than ``minimum_entry_zone_width_pips``, ``ok`` is False and nothing is manufactured. A one-price entry (a Trendline) is checked, never moved or rounded.
+  than a configured ``minimum_entry_zone_width_pips`` (0 = off), ``ok`` is False and nothing is manufactured. A one-price entry (a Trendline) is checked, never moved or rounded.
   """
   side = str(direction).upper()
   lo, hi, stop, pip = _d(low), _d(high), _d(invalidation), _d(pip_size)

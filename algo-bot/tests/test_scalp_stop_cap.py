@@ -247,9 +247,10 @@ class NormalStrategiesAreUntouchedTests(unittest.TestCase):
     self.assertNotIn("stop_bounds_scalp_hard_capped_pips", policy.measured)
 
   def test_a_65_pip_key_level_is_governed_by_the_risk_ceiling_not_the_scalp_cap(self):
-    policy = self.evaluate_kl(65)  # AE's 50-70 envelope allows it; the 34-pip zone cut to the 50-pip ceiling is 19 pips: below the 30-pip minimum, nothing is stretched
-    self.assertFalse(policy.allowed)
-    self.assertEqual(policy.reason_code, "risk_capped_entry_below_minimum_width")
+    policy = self.evaluate_kl(65)  # AE's 50-70 envelope allows it; the 34-pip zone is cut to the 50-pip ceiling (19 pips left) and still planned: three legs, never refused for width
+    self.assertTrue(policy.allowed, policy.reason_code)
+    self.assertEqual((policy.measured["original_max_risk_pips"], policy.measured["refined_max_risk_pips"]), (65.0, 50.0))
+    self.assertEqual(policy.measured["risk_capped_leg_stop_pips"], [50.0, 40.0, 30.0])
     self.assertNotIn("stop_bounds_scalp_hard_capped_pips", policy.measured)
 
 
