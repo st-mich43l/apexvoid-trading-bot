@@ -37,14 +37,18 @@ type Config struct {
 	RetestMaxBars        int
 	DisplacementGradeATR float64 // M15 ATR units
 
-	EntryBandPips         float64
-	MinimumWickRatio      float64
-	MeasuredMoveFraction  float64
-	StopBufferPips        float64
-	StopBufferATR         float64
-	MinimumTargetR        float64
-	ExpiryHours           float64
-	SessionMomentumMinATR float64
+	EntryBandPips float64
+	// EntryZoneMinimumWidthPips is the instrument's narrowest published entry zone (injected entry_zone_minimum_width_pips; 0 = none). With EntryBandMinimumCheck
+	// (default true) a configured entry_band_pips below it fails the load: the engine would refuse every setup of such a band.
+	EntryZoneMinimumWidthPips float64
+	EntryBandMinimumCheck     bool
+	MinimumWickRatio          float64
+	MeasuredMoveFraction      float64
+	StopBufferPips            float64
+	StopBufferATR             float64
+	MinimumTargetR            float64
+	ExpiryHours               float64
+	SessionMomentumMinATR     float64
 
 	PipSize float64
 	Symbols []string
@@ -77,6 +81,24 @@ func parseConfig(params map[string]any) (Config, error) {
 		return c, fmt.Errorf("asia_range: %w", err)
 	}
 	c.CandleConfirmationOptional = !strategyutil.RequireCandleConfirmation(params)
+	c.EntryBandMinimumCheck = true
+	if raw, present := params["entry_band_minimum_check"]; present {
+		value, isBool := raw.(bool)
+		if !isBool {
+			return c, fmt.Errorf("asia_range: parameter %q must be a boolean, got %T", "entry_band_minimum_check", raw)
+		}
+		c.EntryBandMinimumCheck = value
+	}
+	if _, present := params["entry_zone_minimum_width_pips"]; present {
+		v, err := strategyutil.Float(params, "entry_zone_minimum_width_pips")
+		if err != nil {
+			return c, fmt.Errorf("asia_range: %w", err)
+		}
+		if !(v > 0) {
+			return c, fmt.Errorf("asia_range: entry_zone_minimum_width_pips must be > 0 when set")
+		}
+		c.EntryZoneMinimumWidthPips = v
+	}
 	return c, c.validate()
 }
 
@@ -102,6 +124,8 @@ func (c Config) validate() error {
 		return fmt.Errorf("asia_range: invalid break thresholds")
 	case c.EntryBandPips <= 0 || c.MinimumWickRatio < 0 || c.MinimumWickRatio > 1:
 		return fmt.Errorf("asia_range: entry_band_pips must be > 0 and minimum_wick_ratio in [0, 1]")
+	case c.EntryBandMinimumCheck && c.EntryZoneMinimumWidthPips > 0 && c.EntryBandPips < c.EntryZoneMinimumWidthPips-1e-9:
+		return fmt.Errorf("asia_range: entry_band_pips %v is narrower than the instrument's minimum entry zone %v pips: every setup would be refused by the engine (set entry_band_pips to at least the minimum; entry_band_minimum_check: false only for the documented rollback)", c.EntryBandPips, c.EntryZoneMinimumWidthPips)
 	case c.MeasuredMoveFraction <= 0:
 		return fmt.Errorf("asia_range: measured_move_fraction must be > 0")
 	case c.StopBufferPips < 0 || c.StopBufferATR < 0 || c.StopBufferPips == 0 && c.StopBufferATR == 0:

@@ -1,7 +1,17 @@
-# Asia Range Strategy V1
+# Asia Range Strategy V3
 
 `asia_range` trades **London's move on the finalized Asia range**. It is a Go-native XAU strategy (`symbols: [XAU]`), enabled in the live Go opportunity stream;
 Algo Bot applies execution policy before any TradePlan is published. It has no frozen Python predecessor.
+
+## v3: the entry band is the 30-pip minimum entry zone (S5, owner rules 23 Nov and 2 Dec 2026)
+
+**The defect.** The entry band is centred on the level (plus or minus half of `entry_band_pips`), so `entry_band_pips` IS the zone width. It was 20, and every non-scalp XAU entry zone must be at least 30 pips (`stop_envelope.min_entry_zone_width_pips`): the engine refused every setup the strategy could publish (`entry_zone_below_minimum_width`). Production has no Asia Range history (nothing was ever published).
+
+**The rule.** `entry_band_pips: 30`. The loader also fails a configured `entry_band_pips` below the injected instrument minimum (`entry_zone_minimum_width_pips`, `entry_band_minimum_check`, default true), so a future edit cannot silently re-create the refusal. FX has no minimum and no such check. Nothing else changes: the sweep, reclaim, structure shift, acceptance, retest, stop (the stop budget fits it and still refuses a stop beyond the cap), room and edge lock are v2's. The stop is not moved by the wider band: it stays behind the sweep extreme (or the broken edge) with its buffer.
+
+**Rollback.** `entry_band_pips: 20`, `entry_band_minimum_check: false` and `version: v2`. The candidate id carries the code's v3 (a code constant), so the rollback restores the v2 geometry, not the v2 id.
+
+**Evidence.** `internal/strategy/asiarange/s5_config_test.go` (the minimum check, the opt-out, the type error). Replay (production bars, XAU 20 Nov - 2 Dec): 0 setups before and after; the refusal reasons are the same list (`reclaim_lost` 9, `reclaim_window_expired` 5, `break_failed` 4, `mss_quality_insufficient` 2, and one each of `range_too_wide`, `no_retest`, `edge_locked`, `invalid_stop_geometry`, `confluence_below_floor`, `invalidated_after_confirmation`), so the replay window contains no episode the wider band would have published. The change is a precondition fix, not an edge claim.
 
 ## Thesis and evidence
 
@@ -27,7 +37,7 @@ minimum_sweep_atr x ATR)`; a close back inside by the reclaim buffer within `rec
 
 | | |
 |---|---|
-| Entry band | centred on the reclaimed edge, `entry_band_pips` (20) wide |
+| Entry band | centred on the reclaimed edge, `entry_band_pips` (30) wide |
 | Invalidation | beyond the sweep extreme, by `max(stop_buffer_pips x pip, stop_buffer_atr x ATR)` |
 | Target | the range mid if it is at least `minimum_target_r` x risk away, else the opposite edge, else refuse (`no_target_room`) |
 | Evidence | `m5_asia_range_sweep`, `m5_asia_range_reclaim`, `m5_asia_range_structure_shift` |

@@ -2,7 +2,9 @@ package shockretest
 
 import (
 	"fmt"
+	"math"
 
+	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/market"
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/strategyutil"
 )
 
@@ -38,6 +40,19 @@ type Config struct {
 
 	PipSize float64
 	Symbols []string
+
+	// StructureTimeframes (S5, v3) are the frames a shock and its leg are found on, each judged on its own bars and ATR; the retest, its rejection, the stop and the
+	// entry are always read on M5. settle_bars and retest_max_bars count bars of the structure frame (converted to time); confirmation_max_age_bars counts M5 bars.
+	// Optional: absent means [M5], v2's behaviour. M1 is never one.
+	StructureTimeframes []market.Timeframe
+	// WidenToMinimumZone (S5, v3): a retracement band narrower than the instrument's minimum entry zone is widened to it on the distal edge
+	// (strategyutil.WidenBandToMinimum), the stop kept beyond the retest extreme and the widened band, and the result fitted with StopBudget.Fit. false is v2's behaviour.
+	WidenToMinimumZone bool
+	// EntryMinimumWidthPips is the instrument's narrowest published entry zone (injected entry_zone_minimum_width_pips; 0 = none, so nothing is widened).
+	EntryMinimumWidthPips float64
+	// StopBudget is the instrument stop envelope the widened band is fitted with (inactive without the injected execution_pip_size). The strategy points its Refusals
+	// at its own counter.
+	StopBudget strategyutil.StopBudget
 }
 
 // ParseConfig reads the Shock Retest parameters; exported so replay and certification tooling configure exactly what production does.
@@ -61,6 +76,34 @@ func parseConfig(params map[string]any) (Config, error) {
 		return c, fmt.Errorf("shock_retest: %w", err)
 	}
 	c.CandleConfirmationOptional = !strategyutil.RequireCandleConfirmation(params)
+	c.StructureTimeframes = []market.Timeframe{market.M5}
+	if _, present := params[strategyutil.StructureTimeframesKey]; present {
+		if c.StructureTimeframes, err = strategyutil.ParseStructureTimeframes(params, []market.Timeframe{market.M5, market.M15, market.H1}); err != nil {
+			return c, fmt.Errorf("shock_retest: %w", err)
+		}
+	}
+	if raw, present := params["widen_to_minimum_zone"]; present {
+		value, isBool := raw.(bool)
+		if !isBool {
+			return c, fmt.Errorf("shock_retest: parameter %q must be a boolean, got %T", "widen_to_minimum_zone", raw)
+		}
+		c.WidenToMinimumZone = value
+	}
+	if _, present := params["entry_zone_minimum_width_pips"]; present {
+		v, ferr := strategyutil.Float(params, "entry_zone_minimum_width_pips")
+		if ferr != nil {
+			return c, fmt.Errorf("shock_retest: %w", ferr)
+		}
+		if !(v > 0) || math.IsInf(v, 0) {
+			return c, fmt.Errorf("shock_retest: entry_zone_minimum_width_pips must be > 0 when set")
+		}
+		c.EntryMinimumWidthPips = v
+	}
+	if _, present := params["execution_pip_size"]; present {
+		if c.StopBudget, err = strategyutil.ParseStopBudget(params); err != nil {
+			return c, fmt.Errorf("shock_retest: %w", err)
+		}
+	}
 	return c, c.validate()
 }
 
