@@ -966,6 +966,11 @@ def evaluate_execution_policy(
         maximum_stop_pips = risk_cap_int
       if minimum_stop_pips > maximum_stop_pips:
         minimum_stop_pips = maximum_stop_pips
+      # RC-1 correction (owner, 2 Dec 2026): the stop is exactly the ceiling from the shallow entry. A structural invalidation nearer than that is moved OUT to it (never in),
+      # so that the three-leg ladder (step one price unit, 10 pips) and the risk leg 15 pips from the stop always fit: 50 / 40 / 30 pips and 15.
+      if not single_price and minimum_stop_pips < maximum_stop_pips:
+        stop_bounds_measured = {**stop_bounds_measured, "stop_bounds_risk_capped_floor_pips": risk_cap_int, "stop_bounds_pre_floor_pips": minimum_stop_pips}
+        minimum_stop_pips = maximum_stop_pips
     sweep_extreme = (
       trigger_wick_extreme
       if trigger_wick_extreme is not None
@@ -1034,9 +1039,10 @@ def evaluate_execution_policy(
         # recreated the live 3-pip/14-pip-stop failure this path is meant to
         # prevent.  The helper still enforces the configured maximum.
         enforce_minimum_stop=False,
-        # RC-1: the ceiling is a ceiling, not a target: a valid structural stop is never widened merely to reach the envelope floor (that floor was the 50-pip minimum the
-        # ceiling now equals), and the ceiling is re-checked on the stop as rounded to the broker's tick.
-        widen_to_minimum=not risk_capped,
+        # RC-1 (corrected 2 Dec 2026): a structural stop nearer than the ceiling is moved out to exactly the ceiling from the shallow entry (the envelope floor, as before RC-1),
+        # so the full three-leg ladder and the risk leg 15 pips from the stop fit; the ceiling is re-checked on the stop as rounded to the broker's tick. A one-price entry (Trendline) has no
+        # ladder and no risk leg: its stop stays AE's invalidation, never widened.
+        widen_to_minimum=not (risk_capped and single_price),
         enforce_rounded_maximum=scalp_hard_cap is not None or risk_capped,
         band_extension_pips=_band_extension_pips(
           match, low=low, high=high, pip_size=pip,

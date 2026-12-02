@@ -1,8 +1,25 @@
 # RC-1: risk-capped entry zone (standard XAU)
 
-Owner rule: the Algo Bot never plans, publishes or submits a standard XAU entry whose stop distance, measured on the **furthest executable leg**, is above **50 pips**
-(5.00 price units, pip 0.1). The Analysis Engine (AE) keeps publishing technically valid opportunities, including ones whose stop is 70 pips from the proximal edge;
-the Algo Bot refines the entry zone to the part that fits, and refuses when no executable part fits. Nothing is widened, nothing is tightened.
+Owner rule (corrected 2 Dec 2026): a standard XAU plan has its stop **at most 50 pips (5.00 price units, pip 0.1) from the shallow entry**, is **always the full three-leg
+ladder** (60/20/20, one price step of 10 pips apart), and **always keeps the risk leg 15 pips from the stop**. The Analysis Engine (AE) keeps publishing technically valid
+opportunities, including ones whose stop is 70 pips from the proximal edge; the Algo Bot refines the entry zone to the part within 50 pips of the stop, and refuses only
+when no part of AE's zone is within 50 pips. The structural invalidation is never moved toward price (a nearer one is moved *out* to exactly 50 pips from the shallow entry,
+as the envelope floor always did).
+
+## Correction of the first merge (PR #926)
+
+PR #926 measured the ceiling correctly but broke the other two parts of the rule:
+
+1. **It refused instead of laying the ladder.** After cutting the zone to the ceiling it required the remainder to be 30 pips wide (`risk_capped_entry_below_minimum_width`, 410 of
+   the 413 plans lost in its own replay; 73% fewer plans than the baseline planner, 563 to 150), although the ladder is three prices 10 pips apart from the shallow entry whatever the zone left.
+2. **It dropped the risk leg.** It stopped widening the stop to the 50-pip floor, so an invalidation 45 pips or nearer put L3 within 10 pips of the risk leg (15 pips from the
+   stop) and the planner dropped the risk leg (a 40-pip stop planned 40 / 30 / 20 and no risk leg). It also refused (`risk_capped_ladder_unavailable`) where the third leg
+   passed the stop.
+3. It had logged single-leg plans (12 of 150) next to full ladders; those are the one-price Trendline (see below), the only entry that is not a ladder.
+
+Corrected (this change): the stop is **exactly 50 pips from the shallow entry** whatever AE's invalidation (cut the zone when it is farther, move the stop out when it is
+nearer), so every standard ladder is **50 / 40 / 30 pips with the risk leg at 15**. `entry_risk.minimum_entry_zone_width_pips` ships at **0** (off; the lever stays).
+A zone with no part within 50 pips of its invalidation is still refused (`risk_capped_entry_zone_unavailable`): there is no shallow entry in the structure.
 
 Scope: XAU, non-scalp lane (`xau_non_scalp`: not an M1 scalp, not `is_scalp_strategy`), Go-origin plans. Out of scope and byte-identical with RC-1 on: the scalp lane
 (its own 40-pip cap), every FX pair, manual signals. Trendline stays one price (checked against the ceiling, never moved or rounded).
@@ -21,11 +38,12 @@ AE opportunity (zone, invalidation)
   -> execution_policy: raw AE zone -> refine_entry_zone(): intersection with [invalidation + 50 pips] (BUY) / [invalidation - 50 pips] (SELL)
        unchanged   zone already inside the ceiling: AE's zone exactly (no rounding)
        refined     zone cut on the proximal side, interval rounded INWARD, stop rounded OUTWARD (never tighter than AE's invalidation)
-       refused     risk_capped_entry_zone_unavailable (no part of the zone fits) / risk_capped_entry_below_minimum_width (< 30 pips left; never stretched)
+       refused     risk_capped_entry_zone_unavailable (no part of the zone fits); risk_capped_entry_below_minimum_width only if minimum_entry_zone_width_pips is set above 0
   -> route (resting ladder in the refined zone; market only with the quote inside it - a quote outside is never chased: risk_capped_entry_waiting_retest)
-  -> ladder 60/20/20 one price step apart from L1 toward the stop; every leg checked (risk_capped_ladder_unavailable if a leg would pass the stop;
-     the whole plan is refused, a leg is never invented or dropped to "fit")
-  -> plan_go_invalidation_stop(invalidation=AE's, widen_to_minimum=False, enforce_rounded_maximum=True)  [risk_cap_exceeded_after_rounding]
+  -> ladder 60/20/20 one price step apart from L1 toward the stop, always three legs (the refined zone's width never limits it); every leg checked
+  -> plan_go_invalidation_stop(invalidation=AE's, floor = ceiling = 50, widen_to_minimum=True, enforce_rounded_maximum=True)  [risk_cap_exceeded_after_rounding]
+       stop = exactly 50 pips from the shallow leg (a nearer AE invalidation moves OUT, never in); legs 50 / 40 / 30; the risk leg is planned 15 pips from that stop
+       (a one-price Trendline keeps AE's invalidation: no ladder, no risk leg, no widening)
   -> trade_plan_builder: card snapping skipped for risk-capped plans; fit_entry_legs_to_volume; _enforce_entry_risk() on the FINAL plan; max_slippage_ticks =
      the headroom the ceiling leaves (a leg at exactly 50 pips gets 0); entry.max_stop_distance = 5.0 stamped on the plan
   -> TradePlan.validate (Python) / ValidateMaxStopDistance (C#) on receipt: every leg and the risk leg within the ceiling
@@ -33,8 +51,8 @@ AE opportunity (zone, invalidation)
      a later leg whose re-anchor on L1's real fill would pass the ceiling keeps its declared price; L1 filled past the ceiling leaves the later legs declared
 ```
 
-The 30 Nov "always three legs 60/20/20" and "a later leg re-anchors to L1's real fill" rules are kept. Where the ceiling and "always three legs" cannot both hold, the ceiling wins by
-refusing the plan (`risk_capped_ladder_unavailable`), never by shortening the ladder.
+The 30 Nov "always three legs 60/20/20" and "a later leg re-anchors to L1's real fill" rules are kept. Because the stop is exactly 50 pips from the shallow entry, the three legs
+(50 / 40 / 30) and the risk leg (15) always fit; `risk_capped_ladder_unavailable` remains only as a safety net for a leg that would pass the stop.
 
 ## Reason codes
 
@@ -48,19 +66,41 @@ XAU cards print exact two-decimal prices when the price is not whole (whole numb
 ## Configuration
 
 `config/execution.yml` `execution.entry_risk` (default **off**, documented) with the XAU override in `config/instruments.yml` (`mode: enforce`, `maximum_stop_pips: 50`,
-`minimum_entry_zone_width_pips: 30`). Keys: `mode` (`off` / `enforce`, quoted: YAML 1.1 reads bare `off` as false), `refinement_enabled`, `maximum_stop_pips`,
+`minimum_entry_zone_width_pips: 0` since the correction, 30 in the first merge). Keys: `mode` (`off` / `enforce`, quoted: YAML 1.1 reads bare `off` as false), `refinement_enabled`, `maximum_stop_pips`,
 `minimum_entry_zone_width_pips`, `preserve_structural_invalidation` / `enforce_per_leg` (must be true), `enforce_before_submission`, `allow_entry_zone_expansion` (must be false);
 an unknown key, a bad mode or a violated invariant stops startup (`ConfigurationError`). The AE's `go_stop_envelope` cap can only narrow the ceiling, never loosen it.
 **Rollback: `entry_risk.mode: "off"`** in the XAU pack (Algo Bot restart) restores the previous planner exactly; the executor ceiling then has nothing to enforce (older plans carry no `max_stop_distance`).
 
 ## Behaviour changes to know about
 
-1. Standard XAU stops are no longer widened to the 50-pip floor (`widen_to_minimum` is off when risk-capped): a stop that AE placed at 14.5 pips stays at 14.5.
+1. A standard XAU stop nearer than 50 pips from the shallow entry is moved out to exactly 50 (the envelope floor, as before RC-1; first RC-1 had switched this off, which cost the risk
+   leg). Sizing follows risk, so a wider stop means a smaller volume, not a larger loss. A one-price Trendline's stop is not widened.
 2. The whole-number card snap is skipped for risk-capped plans (a snapped price could break the ceiling); cards print exact prices where needed.
-3. **The 30-pip minimum width and the 50-pip ceiling together refuse most of what AE publishes today** (see the evidence): AE's zones are ~35 pips wide with the invalidation
-   ~70 pips from the proximal edge, so a 50-pip cut leaves ~15 pips. This is the specified behaviour; the lever is `minimum_entry_zone_width_pips`, or AE publishing a zone that fits 50.
+3. The refined zone is no longer re-gated by a 30-pip minimum width (it shipped at 30 in the first merge and refused 73%); `minimum_entry_zone_width_pips` ships at 0. The 30-pip minimum
+   on the zone **AE published** (`entry_zone_below_minimum_width`, 5,201 refusals in the replay window) is a separate, older rule and is unchanged.
 
-## Replay evidence (production, read-only, no look-ahead)
+## Replay evidence after the correction (production, read-only, no look-ahead)
+
+Same replay and window as below (30 days, 3 Nov - 2 Dec 2026, M15, 784 standard XAU opportunities), run on the corrected planner (`algo-bot/scripts/rc1_replay.py`, which now also
+reports the risk leg):
+
+| 30 days, M15, standard XAU | baseline (`off`) | first RC-1 (#926) | corrected |
+|---|---|---|---|
+| plans the planner admits | 580 | 150 | **577** (lost 3 one-price Trendlines farther than 50 pips) |
+| three-leg ladders | 565 | 138 | **565 of 565 ladders** |
+| risk leg 15 pips from the stop | - | dropped on narrow stops | **565 of 565** |
+| stop exactly 50 pips from the shallow leg | no (50-70) | no (median 40, at most 50) | **565 of 565**, every ladder 50 / 40 / 30 |
+| widest-leg stop above 50 pips | 439 | 0 | **0** |
+| the structural stop moved inward | 0 | 0 | **0** |
+| one-price plans | 15 | 12 | 12 (all Trendline) |
+| every admitted plan: net R / PF / max drawdown | -21.44 R / 0.93 / 85.3 R (n=554) | +37.72 R / 1.58 / 11.9 R (n=144) | **+8.03 R / 1.03 / 56.7 R** (n=542) |
+| paired difference on the 577 common (corrected - baseline) | | | +0.048 R, 95% bootstrap [-0.008, +0.103]: not significant |
+
+What it does and does not say: the mechanical results (no plan above 50 pips, no inward stop, every ladder full with the risk leg at 15, 3 refusals instead of 413) are exact. The outcome
+rows are the replay's forward model on M15 bars (a bar touching stop and target is a stop, planner only, no arbitration or exposure gates): expectancy +0.015 R against -0.039 R is not a
+demonstrated edge, and the corrected rule trades almost the same opportunities as the baseline, so the comparison is mostly a statement about the 50-pip stop.
+
+## Replay evidence of the first merge (superseded by the table above)
 
 `algo-bot/scripts/rc1_replay.py` runs the real Go adapter and the real `build_trade_plan_from_strategy_match` on every XAU opportunity from the production
 `analysis_opportunities.creation_envelope`, once with `entry_risk.mode` off (baseline) and once enforced, at each bar close from creation to expiry using only the quote known at that close
@@ -133,4 +173,4 @@ python algo-bot/scripts/rc1_replay.py --data D --out OUT --bars M15
 
 Algo Bot, the cTrader executor and the config (`execution.yml` + `instruments.yml`, including the host copy kept in `ansible-library`) go together: an executor without the Algo Bot change has nothing to
 enforce, an Algo Bot without the executor change enforces at planning only. Neither the Analysis Engine nor the schema contract is touched (`entry.max_stop_distance` is a new optional plan field; an older executor ignores it).
-Expect roughly a quarter of today's standard XAU plans (see the table); decide `minimum_entry_zone_width_pips` before deploying if that is not the intended volume.
+After the correction the planner admits about the same number of standard XAU plans as before RC-1 (577 against 580 in the 30-day replay), every one with a stop of exactly 50 pips from the shallow entry, the three legs and the risk leg; the volume per plan is smaller where the stop was 60-70 pips (sizing follows risk).

@@ -323,13 +323,14 @@ instrument_packs:
         actionability:
           target_room:
             barrier_buffer_atr: 0.15
-      # RC-1 (owner): a standard XAU plan never risks more than 50 pips on its furthest executable leg. AE keeps publishing against stop_envelope (50-70 above); the Algo Bot
-      # refines the entry zone to the part within the ceiling before it rejects anything (execution.yml entry_risk documents every key). Rollback: mode "off".
+      # RC-1 (owner, corrected 2 Dec 2026): a standard XAU plan has its stop exactly 50 pips from the shallow entry, always the full three-leg ladder (50/40/30) and the risk leg 15
+      # pips from the stop. AE keeps publishing against stop_envelope (50-70 above); the Algo Bot refines the entry zone to the part within the ceiling before it rejects anything
+      # (execution.yml entry_risk documents every key). minimum_entry_zone_width_pips 0 = no refusal for a thin remainder. Rollback: mode "off".
       execution:
         entry_risk:
           mode: enforce
           maximum_stop_pips: 50
-          minimum_entry_zone_width_pips: 30
+          minimum_entry_zone_width_pips: 0
 
 instruments:
   # Add a live FX pair by declaring `pack: <name>` (see `instrument_packs`
