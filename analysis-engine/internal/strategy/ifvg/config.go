@@ -3,6 +3,7 @@ package ifvg
 import (
 	"fmt"
 
+	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/market"
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/strategyutil"
 )
 
@@ -58,8 +59,23 @@ type Config struct {
 	PipSize              float64
 	EntryMaxWidthPrice   float64 // proximal slice of the inverted gap that may be entered; 0 = whole gap
 	ExecutionStopMaxPips float64 // 0 disables the pre-check
-	// CandleConfirmationOptional is analysis.require_candle_confirmation: false: the first touch of the inverted gap is enough, a rejecting candle is not required.
+	// CandleConfirmationOptional: the first touch of the inverted gap is enough, a rejecting candle is not required. It is the negation of RequireConfirmation.
 	CandleConfirmationOptional bool
+
+	// StructureTimeframes (v4) are the frames the gap and its inversion are found on, each judged on its own closed bars and ATR; the retest, its rejection, the stop and
+	// the entry are read on M5. [M5] is v3. Window lengths: episode_lookback_bars, maximum_inversion_bars and retest_max_bars count bars of the structure frame,
+	// confirmation_window_bars counts M5 bars, confirmation_max_age_bars counts structure-frame bars (converted to time).
+	StructureTimeframes []market.Timeframe
+	// RequireConfirmation (v4, the strategy's own switch "require_confirmation", overriding the global analysis.require_candle_confirmation): a rejecting M5 candle is
+	// required; a bare touch of the inverted gap never publishes.
+	RequireConfirmation bool
+	// WidenToMinimumZone (v4): an entry band narrower than the instrument's minimum entry zone is widened to it on the distal edge (strategyutil.WidenBandToMinimum),
+	// the stop kept beyond the widened band and fitted with StopBudget.Fit (a deeper entry or risk_exceeds_execution_envelope, never a compressed stop). false is v3.
+	WidenToMinimumZone bool
+	// EntryMinimumWidthPips is the instrument's narrowest published entry zone (injected entry_zone_minimum_width_pips; 0 = none, so nothing is widened).
+	EntryMinimumWidthPips float64
+	// StopBudget is the instrument stop envelope the widened band is fitted with (inactive without the injected execution_pip_size).
+	StopBudget strategyutil.StopBudget
 }
 
 func parseConfig(params map[string]any) (Config, error) {
@@ -120,6 +136,38 @@ func parseConfig(params map[string]any) (Config, error) {
 			return c, fmt.Errorf("ifvg: execution_stop_max_pips must be > 0 when set (omit it to disable the pre-check)")
 		}
 		c.ExecutionStopMaxPips = v
+	}
+	// v4. Every key is optional: absent means v3 (structure on M5, the global candle-confirmation switch, no widening).
+	var err error
+	c.StructureTimeframes = []market.Timeframe{market.M5}
+	if _, present := params[strategyutil.StructureTimeframesKey]; present {
+		if c.StructureTimeframes, err = strategyutil.ParseStructureTimeframes(params, []market.Timeframe{market.M5, market.M15, market.H1}); err != nil {
+			return c, fmt.Errorf("ifvg: %w", err)
+		}
+	}
+	if c.RequireConfirmation, err = strategyutil.ParseRequireConfirmation(params, strategyutil.RequireCandleConfirmation(params)); err != nil {
+		return c, fmt.Errorf("ifvg: %w", err)
+	}
+	c.CandleConfirmationOptional = !c.RequireConfirmation
+	if raw, present := params["widen_to_minimum_zone"]; present {
+		value, isBool := raw.(bool)
+		if !isBool {
+			return c, fmt.Errorf("ifvg: parameter %q must be a boolean, got %T", "widen_to_minimum_zone", raw)
+		}
+		c.WidenToMinimumZone = value
+	}
+	if _, present := params["entry_zone_minimum_width_pips"]; present {
+		v, err := strategyutil.Float(params, "entry_zone_minimum_width_pips")
+		if err != nil {
+			return c, fmt.Errorf("ifvg: %w", err)
+		}
+		if !(v > 0) {
+			return c, fmt.Errorf("ifvg: entry_zone_minimum_width_pips must be > 0 when set")
+		}
+		c.EntryMinimumWidthPips = v
+	}
+	if c.StopBudget, err = strategyutil.ParseStopBudget(params); err != nil {
+		return c, fmt.Errorf("ifvg: %w", err)
 	}
 	return c, c.validate()
 }
