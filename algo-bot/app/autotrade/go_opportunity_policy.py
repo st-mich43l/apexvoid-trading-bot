@@ -140,7 +140,8 @@ REVIEWED_SCOPES: dict[str, ScopeProfile] = {
   # their Go implementations consume their M5 structure and own the M1
   # confirmation before Candidate creation.  Python must not run a second M1
   # detector after receiving the event.
-  "impulse_pullback": ScopeProfile("impulse_pullback", "Impulse Pullback Scalp", "impulse_pullback", None, frozenset({"M1"}), "go_m5_m1_impulse_pullback", evidence_prefixes=("m5_qualified_impulse", "m1_bounded_pullback", "m1_continuation_trigger")),
+  # S6 (Impulse Pullback v6): the strategy is observed on closed M5 bars (setup and confirmation on M5, M1 only executes); M1 stays accepted for the v5 rollback.
+  "impulse_pullback": ScopeProfile("impulse_pullback", "Impulse Pullback Scalp", "impulse_pullback", None, frozenset({"M1", "M5"}), "go_m5_m1_impulse_pullback", evidence_prefixes=("m5_qualified_impulse", "m5_bounded_pullback", "m5_continuation_trigger", "m1_bounded_pullback", "m1_continuation_trigger")),
   # PR-S4: two Go-native XAU scalps observed on closed M5 bars. The Go candidate is already the confirmed thesis, so neither requires a reaction.
   "range_scalp": ScopeProfile("range_scalp", "Range Scalp", "range_scalp", None, frozenset({"M5"}), "go_m5_range_scalp", evidence_prefixes=("m5_range_",)),
   "impulse_retrace": ScopeProfile("impulse_retrace", "Impulse Retrace Scalp", "impulse_retrace", None, frozenset({"M5"}), "go_m5_impulse_retrace", evidence_prefixes=("m5_impulse_bar", "m5_retrace_limit")),
