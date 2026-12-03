@@ -1,4 +1,15 @@
-# Impulse Pullback Strategy V5
+# Impulse Pullback Strategy V6
+
+**v6 (S6, owner rules 23 Nov and 2 Dec 2026): M1 is execution only, so the setup and its confirmation are read on M5.** v5 was evaluated on every closed M1 bar, took its context from the first M1 bar after the M5 boundary and confirmed the reaction at the reference with an M1 candle (`ConfirmM1Execution`); the Q0 architecture test carried it as the last named exception. v6 reads no M1 bar:
+
+- **Evaluation:** on every closed M5 bar (`evaluation_timeframe: M5`). The context snapshot is the last closed M5 bar (price, M5 ATR); `context_max_age_seconds` is no longer read.
+- **Confirmation:** an M5 candle, the newest `confirmation_lookback_bars` closed M5 bars, that closes in the trade direction and interacted with the reference (`strategyutil.ConfirmReaction`; a bare touch is never published: `candle_confirmation_optional` is never emitted by this strategy). Evidence `m5_bounded_pullback`, `m5_continuation_trigger` (v5: `m1_*`).
+- **Scale:** the quantities v5 sized in M1 ATR (reference proximity, the zone-width cap, the entry band around a level) are read in M5 ATR times `reference_atr_scale: 0.4`, the measured median of M1 ATR over the M5 setup ATR on the production XAU bars (a unit conversion, not a fitted threshold). The stop is v4's, unchanged: behind the deeper of the reference and the M5 pullback extreme plus `buffer_m5_atr_multiple` x the M5 ATR, 30-40 pips (SCALP-R40), never compressed.
+- **Observed frame:** candidates are observed on M5, so the Algo Bot's scope accepts M5 as well as M1 (`go_opportunity_policy.py`; **deploy the Algo Bot first**, otherwise v6 opportunities are refused `confirmation_timeframe_unreviewed`). M1 stays accepted for the rollback.
+- **Rollback:** `evaluation_timeframe: M1` and `version: v5` restore the previous reading (candidate ids carry the code's v6). The M1 reading lives in `execution_rollback.go`, the one file of the package the architecture test lets name `market.M1` (config-gated, off by default); it and the key are to be deleted one release after v6 is live.
+- **Counters:** every refusal is on `strategy_refused{strategy="impulse_pullback",reason}`. v6 adds no reason: `no_m1_confirmation` keeps its name for dashboard continuity and now means "no M5 candle confirmed the reference", and `no_m1_or_m5_frames` is counted when the M5 frame is missing.
+
+**Replay** (production bars, XAU, M5 24 Nov - 3 Dec 2026; M1 is only about 33 h in Redis, so v5 can be replayed on 1-3 Dec only): v5 (master) published 1 setup in the window, a bare M1 touch (BUY 2 Dec 17:02 UTC); v6 publishes 5, all confirmed on M5 (bands 14-19 pips, stops 30-39 pips): BUY 26 Nov 16:55, SELL 27 Nov 19:25, SELL 30 Nov 10:15, SELL 30 Nov 19:50, BUY 2 Dec 17:20 (the same pullback as the v5 touch, 18 minutes later). The rollback replays identical to master on all five symbols (the FX symbols have no setup either way). The 3 closed production trades of the window (26 Nov SELL +1.01 R, 30 Nov SELL -1.00 R twice) predate the 33 h of M1 history, so v5 cannot be replayed there and none of the three is published by v6 at the same minute (the 30 Nov 10:34 SELL has a v6 sibling at 10:15); no conclusion about expectancy is possible from 5 setups.
 
 **v5 (SQ-1): the corridor room is measured from the worst planned entry and scored as room.** The corridor is the active M5 range (`active_range_bars`). v4 measured its room from the context snapshot's price (the first M1 close after the M5 boundary), which can sit anywhere in or beside the entry zone, and scored the *selected ladder rung* as room (`quality.Room(rewardPips, stop)`): a 2R rung was "2R of room" whether or not the corridor had it. Now `room = (corridor high - worst entry)` for a BUY (`worst entry - corridor low` for a SELL), in pips, and the `room` dimension is `Ramp(0.9 x room / stop; 1, 3)` (the usable 0.9 of the corridor, the same factor the target check uses). The rung is published as `scalp_reward_risk`, the corridor as `corridor_room_pips` and `corridor_room_r`. Detector, entry, stop, ladder and the 0.9 target fit are unchanged; a setup whose entry is at or beyond the corridor edge, or whose room cannot hold a rung from the entry, is now refused where v4 could pass it on the snapshot price. Quality model v2.
 
@@ -14,8 +25,8 @@
 - **Downstream:** the Algo Bot takes the M1 scalp stop verbatim from the invalidation price (`plan_scalp_invalidation_stop`, no clamp) and the Go stop envelope (kind `stopEnvelopeM1Scalp`) reads the same `scalping.stop` leaves, so 30/70 flows through; the only hard-coded scalp caps were the fallback defaults in `protective_stop.py` (12/45, now 30/70). The cTrader engine has no scalp stop cap.
 - **Judging it:** the daily M1 export in [operations](../operations.md#m1-capture-trail) keeps the M1 history Redis drops after about 33 hours.
 
-`impulse_pullback` qualifies a directional M5 impulse, then requires an M1
-correction within configured retracement bounds and a continuation close.
+`impulse_pullback` qualifies a directional M5 impulse, then requires a
+correction within configured retracement bounds and a continuation close (an M5 candle in v6, an M1 candle in v5).
 Entry is the continuation band, invalidation is behind the pullback extreme and
 target is configured R. Identity anchors the M5 impulse. Too-small impulses,
 shallow/deep corrections and absent continuation reject. It is enabled in the
