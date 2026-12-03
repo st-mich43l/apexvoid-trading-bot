@@ -31,6 +31,20 @@ The feed is not the limit: it keeps 2000 bars per symbol and timeframe (M1, M5, 
 2. **Session levels come from the frame's whole in-memory history.** `legacyread.Stage` used to compute `frame.Sessions` from the 150-bar slice. At 08:00 UTC that slice starts at 19:30 the evening before, so "yesterday's high and low" were the extremes of 19:30-21:00 only, and a closed Asia/London/NY extreme could be cut the same way. They feed the zone score (session-level points) and the session-context factor of key_level, flip_zone, trendline and iFVG. The weekly levels now read H1's 500 bars instead of 400. Only finalized levels that were available at the frame's last bar are kept.
 3. **History health is counted.** `analysis_history_short{symbol,timeframe}` counts evaluations in which a frame holds fewer bars than its window or than the largest lookback an enabled strategy declares (`*_window_bars`, `*_lookback_bars`); `analysis_history_gap{symbol,timeframe}` counts each hole inside the window once, outside the weekly closure (Friday 17:00 to Sunday 17:00 New York; no instrument declares a daily maintenance break). Both are Go counters in the engine's telemetry recorder; neither ever blocks an evaluation, and a holiday that closes the market longer than the weekend shows up as a gap.
 
+## S7: does Key Level's major book read more history if `analysis.history.depth` grows? (3 Dec 2026)
+
+**No.** The XAU major book (`key_level` v14, `level_model: major`) reads the frames `LegacyDetector` exposes, which are capped by `analysis.legacy_read.window_bars` (H1 400, M15 250), not by `analysis.history.depth` (H1 500, M15 1000). Raising the depth only keeps more bars in memory. Replayed on the five production bar sets (M5 24 Nov - 3 Dec 2026, Key Level only, `TestS7DepthStudy`):
+
+| Configuration | XAU candidates | XAU major levels in the book by source (round / session / swing H1 / swing M15) | Analysis time per M5 event (XAU, otherwise idle machine) |
+|---|---:|---|---:|
+| depth M15 1000, H1 500 (shipped) | 35 | 501 / 3959 / 845 / 492 | 18 ms |
+| depth M15 2000, H1 2000 | 35 | 501 / 3959 / 845 / 492 | 22 ms (+20%) |
+| + `window_bars` M15 1500, H1 1500 (study only) | 22 | 263 / 3502 / 477 / 458 | 83 ms (4x) |
+
+With the depth raised, **every candidate (entry, stop, time, direction) and every counter is identical on XAU, EURUSD, GBPJPY, GBPUSD and USDJPY**, so the raise costs about 20% more analysis time and buys nothing for Key Level. Memory is not the constraint: 1,500 more H1 and 1,000 more M15 bars are about 120 KB per symbol (48 bytes a candle); the replay's post-run heap (2-4 MB) is not a per-symbol figure. Raising the **windows** does change the result (XAU 35 -> 22 setups, FX candidates move both ways) and quadruples the time, because every frame detector then reads that many bars: that is a different decision (it changes every strategy, not only Key Level) and is not made here.
+
+So `analysis.history.depth` is **left at M15 1000, H1 500**. If the owner wants the major book to see more H1 history, the key is `legacy_read.window_bars.H1` (and `M15`), to be judged with the study (`S7_DEPTH_H1`, `S7_WINDOW_H1`, `S7_WINDOW_M15` environment variables).
+
 ## Frozen windows (parity)
 
 The frozen-Python parity replays reproduce the old behaviour: `engine.WithFrozenWindows` (implied by `replaycapture.Options.WithoutStopBudget`) makes every frame take its session levels from its detection window (`WithFrozenSessionWindows`) and makes `fvg`, `order_block` and `supply` drop a structure older than the M5 window (`WithFrozenBinding`, the optional strategy parameter `bind_within_execution_window`, never set in `config/`). The four parity suites pass without regenerating any golden.
