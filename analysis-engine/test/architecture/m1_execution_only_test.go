@@ -20,10 +20,8 @@ import (
 // Owner rule (23 Nov 2026): every strategy finds its setup on M5, M15 and H1; M1 is EXECUTION ONLY. It may time a fill after a setup is published, it never finds or
 // confirms one. This test holds the rule for every strategy.
 //
-// m1Exceptions are the strategies that still break it, named so the debt is visible and bounded. Impulse Pullback confirms on M1 until PR-Q11 moves it to M5; Q11
-// deletes its entry here, and the test fails if an entry outlives its violation, so an exception can never be forgotten.
-// TODO(PR-Q11): remove "impulse_pullback" from m1Exceptions.
-var m1Exceptions = map[string]bool{"impulse_pullback": true}
+// There is no exception left (Impulse Pullback, the last one, moved to M5 in v6, S6). The only file of a strategy package that may name market.M1 is an execution*.go file;
+// Impulse Pullback's is the config-gated v5 rollback (evaluation_timeframe: M1), off by default.
 
 const configRoot = "../../../config/apexvoid.yml"
 
@@ -59,17 +57,10 @@ func TestNoStrategyRequiresM1(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", id, err)
 		}
-		requiresM1 := false
 		for _, tf := range instance.RequiredTimeframes() {
 			if tf == market.M1 {
-				requiresM1 = true
+				t.Errorf("%s RequiredTimeframes contains M1: M1 is execution only (owner rule 23 Nov 2026)", id)
 			}
-		}
-		switch {
-		case requiresM1 && !m1Exceptions[id]:
-			t.Errorf("%s RequiredTimeframes contains M1: M1 is execution only (owner rule 23 Nov 2026)", id)
-		case !requiresM1 && m1Exceptions[id]:
-			t.Errorf("%s no longer requires M1: delete it from m1Exceptions (the Q11 exception is over)", id)
 		}
 	}
 }
@@ -77,7 +68,6 @@ func TestNoStrategyRequiresM1(t *testing.T) {
 func TestNoStrategyPackageReadsM1OutsideExecutionFiles(t *testing.T) {
 	root := "../../internal/strategy"
 	fset := token.NewFileSet()
-	found := map[string]bool{} // package directory -> reads market.M1
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return err
@@ -96,10 +86,7 @@ func TestNoStrategyPackageReadsM1OutsideExecutionFiles(t *testing.T) {
 			}
 			if pkg, ok := sel.X.(*ast.Ident); ok && pkg.Name == "market" {
 				rel, _ := filepath.Rel(root, filepath.Dir(path))
-				found[rel] = true
-				if !m1Exceptions[strings.ReplaceAll(rel, "impulsepullback", "impulse_pullback")] {
-					t.Errorf("%s reads market.M1 outside an execution*.go file (M1 is execution only): %s", rel, fset.Position(sel.Pos()))
-				}
+				t.Errorf("%s reads market.M1 outside an execution*.go file (M1 is execution only): %s", rel, fset.Position(sel.Pos()))
 			}
 			return true
 		})
@@ -107,10 +94,5 @@ func TestNoStrategyPackageReadsM1OutsideExecutionFiles(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
-	}
-	for id := range m1Exceptions {
-		if !found[strings.ReplaceAll(id, "_", "")] {
-			t.Errorf("%s no longer reads market.M1: delete it from m1Exceptions (the Q11 exception is over)", id)
-		}
 	}
 }
