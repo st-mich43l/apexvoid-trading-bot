@@ -212,6 +212,7 @@ def evaluate(args):
         "at": res["at"], "route": plan.entry.type, "stop": float(plan.stop.price), "stop_pips": round(worst, 2), "risk_unit_pips": round(risk_unit, 2),
         "legs": [[p, r, o] for p, r, o in legs], "widened": abs(float(plan.stop.price) - stop) > 1e-9 and ((float(plan.stop.price) < stop) if buy else (float(plan.stop.price) > stop)),
         "max_stop_distance": str(getattr(plan.entry, "max_stop_distance", None)),
+        "risk_leg_pips": None if plan.entry.risk_leg is None else round((float(plan.entry.risk_leg.price) - float(plan.stop.price)) * sign / PIP, 2),
         "r": sim["r"], "outcome": sim["outcome"], "fills": sim["fills"], "missed": sim["missed"], "flags": sim["flags"],
       })
     out[mode] = entry
@@ -304,7 +305,7 @@ def report(rows, snaps, results, window, tf, out_path):
     w(f"Refined zone width (where refined): {quantiles(refined_w)} pips.")
   w("")
   w("")
-  w("Sensitivity of the geometry to the minimum refined-zone width (a config value, `entry_risk.minimum_entry_zone_width_pips`; the default stays 30):")
+  w("Sensitivity of the geometry to the minimum refined-zone width (a config value, `entry_risk.minimum_entry_zone_width_pips`; ships at 0 = off; 30 was the first RC-1 default):")
   w("")
   w("| minimum width | zone usable (refined or unchanged) | share of standard opportunities |")
   w("|---|---|---|")
@@ -370,6 +371,13 @@ def report(rows, snaps, results, window, tf, out_path):
   w(f"Baseline plans above 50 pips: {sum(1 for x in off_rows if x['stop_pips'] > 50.0001)} of {len(off_rows)}. RC-1 plans above 50 pips: {sum(1 for x in rc_rows if x['stop_pips'] > 50.0001)} of {len(rc_rows)}.")
   w(f"Baseline stop moved outward from AE's invalidation (old floor widening): {sum(1 for x in off_rows if x['widened'])} of {len(off_rows)}. RC-1: {sum(1 for x in rc_rows if x['widened'])} of {len(rc_rows)}.")
   w(f"Baseline legs per plan: {Counter(len(x['legs']) for x in off_rows)}. RC-1: {Counter(len(x['legs']) for x in rc_rows)}.")
+  three = [x for x in rc_rows if len(x["legs"]) == 3]
+  w(
+    f"RC-1 three-leg plans: {len(three)} of {len(rc_rows)}; with the risk leg exactly 15 pips from the stop: {sum(1 for x in three if x.get('risk_leg_pips') == 15.0)}; "
+    f"stop exactly 50 pips from the shallow leg: {sum(1 for x in three if x['stop_pips'] == 50.0)}; every leg 50/40/30: "
+    f"{sum(1 for x in three if [round((x['legs'][i][0] - x['stop']) * (1 if x['legs'][0][0] > x['stop'] else -1) / PIP, 1) for i in range(3)] == [50.0, 40.0, 30.0])}. "
+    f"Single-leg plans (one price, not a ladder): {dict(Counter(r['strategy'] for r in std if r['enforce']['admitted'] and len(r['enforce']['legs']) == 1))}."
+  )
   w("")
   # performance
   w("## 4. Simulated outcomes (forward model, R of each plan's own weighted planned risk)")

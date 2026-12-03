@@ -1,4 +1,5 @@
-"""RC-1: the Algo Bot's execution risk ceiling (standard XAU: 50 pips on the furthest executable leg) and the entry-zone refinement that serves it.
+"""RC-1 (corrected 2 Dec 2026): the Algo Bot's execution risk ceiling (standard XAU: the stop is at most 50 pips from the shallow entry, always a full three-leg ladder, the
+risk leg 15 pips from the stop) and the entry-zone refinement that serves it.
 
 Run from ``algo-bot``:  ``python -m unittest tests.test_rc1_risk_capped_entry``.
 
@@ -90,24 +91,28 @@ class GeometryTests(unittest.TestCase):
     self.assertFalse(refined.ok)
     self.assertEqual(refined.reason, rc.RISK_ZONE_UNAVAILABLE)
 
-  def test_a_refined_zone_narrower_than_thirty_pips_is_refused_not_stretched(self):
+  def test_a_refined_zone_narrower_than_thirty_pips_is_kept_not_refused(self):
+    # RC-1 corrected: the ladder is three legs one price step apart from the shallow entry whatever the width left, so a thin remainder is not a reason to refuse.
     refined = zone("BUY", 4200, 4206, D("4197.01"))  # the ceiling cuts the top to 4202.01: 20.1 pips remain
-    self.assertFalse(refined.ok)
-    self.assertEqual(refined.reason, rc.RISK_BELOW_MINIMUM_WIDTH)
-    self.assertEqual(refined.width_pips, D("20.1"))
+    self.assertTrue(refined.ok)
+    self.assertEqual((refined.reason, refined.high, refined.width_pips, refined.refined_max_risk_pips), (rc.RISK_REFINED, D("4202.01"), D("20.1"), D("50")))
+    # the minimum width is still a lever (it ships at 0 = off): configured, it refuses and never stretches
+    strict = zone("BUY", 4200, 4206, D("4197.01"), settings=EntryRiskSettings(mode="enforce", minimum_entry_zone_width_pips=D("30")))
+    self.assertFalse(strict.ok)
+    self.assertEqual(strict.reason, rc.RISK_BELOW_MINIMUM_WIDTH)
+    self.assertEqual(strict.width_pips, D("20.1"))
 
   def test_exactly_thirty_pips_of_zone_and_exactly_fifty_of_risk_pass(self):
     refined = zone("BUY", 4200, 4206, D("4198.00"))
     self.assertEqual((refined.width_pips, refined.refined_max_risk_pips), (D("30"), D("50")))
     self.assertTrue(refined.ok)
 
-  def test_one_broker_tick_over_the_ceiling_is_cut_and_one_tick_under_the_minimum_width_is_refused(self):
+  def test_one_broker_tick_over_the_ceiling_is_cut(self):
     over = zone("BUY", 4200, 4203.01, D("4198.00"))  # the proximal edge is 50.1 pips from the stop: cut by one tick (0.01)
     self.assertEqual((over.high, over.reason), (D("4203.00"), rc.RISK_REFINED))
-    # the zone is 29.9 pips after the cut
-    thin = zone("BUY", 4200.01, 4203.01, D("4198.00"))
-    self.assertFalse(thin.ok)
-    self.assertEqual(thin.reason, rc.RISK_BELOW_MINIMUM_WIDTH)
+    thin = zone("BUY", 4200.01, 4203.01, D("4198.00"))  # 29.9 pips left: still a zone, still planned
+    self.assertTrue(thin.ok)
+    self.assertEqual((thin.high, thin.width_pips), (D("4203.00"), D("29.9")))
 
   def test_the_stop_rounds_away_from_price_never_toward_it(self):
     self.assertEqual(zone("BUY", 4200, 4206, D("4198.009")).stop, D("4198.00"))
@@ -124,7 +129,8 @@ class GeometryTests(unittest.TestCase):
     self.assertEqual((refined.reason, refined.low, refined.high), (rc.RISK_UNCHANGED, D("4203.004"), D("4206.004")))
 
   def test_a_stricter_ceiling_held_by_the_caller_narrows_and_a_wider_one_never_loosens(self):
-    self.assertEqual(zone("BUY", 4200, 4206, D("4198.00"), maximum_stop_pips=40).reason, rc.RISK_BELOW_MINIMUM_WIDTH)
+    narrower = zone("BUY", 4200, 4206, D("4198.00"), maximum_stop_pips=40)
+    self.assertEqual((narrower.reason, narrower.high, narrower.refined_max_risk_pips), (rc.RISK_REFINED, D("4202.00"), D("40")))
     self.assertEqual(zone("BUY", 4200, 4206, D("4198.00"), maximum_stop_pips=70).high, D("4203.00"))
 
   def test_the_invalidation_must_be_beyond_the_zone(self):
@@ -167,7 +173,7 @@ class ConfigurationTests(unittest.TestCase):
   def test_the_shipped_configuration_enforces_standard_xau_only(self):
     xau = rc.entry_risk_settings(_instrument_context("XAU", runtime_config))
     self.assertTrue(xau.enforced)
-    self.assertEqual((xau.maximum_stop_pips, xau.minimum_entry_zone_width_pips, xau.refinement_enabled, xau.enforce_before_submission), (D("50"), D("30"), True, True))
+    self.assertEqual((xau.maximum_stop_pips, xau.minimum_entry_zone_width_pips, xau.refinement_enabled, xau.enforce_before_submission), (D("50"), D("0"), True, True))
     for symbol in ("EURUSD", "GBPUSD", "USDJPY", "GBPJPY"):
       with self.subTest(symbol=symbol):
         self.assertFalse(rc.entry_risk_settings(_instrument_context(symbol, runtime_config)).enforced)
@@ -284,9 +290,11 @@ class PlanningTests(unittest.TestCase):
     self.assertEqual(plan.entry.type, "market_with_limit_scale")
     self.assertEqual([leg.price for leg in plan.entry.legs], [D("3892.50"), D("3891.50"), D("3890.50")])
     self.assertEqual([leg.order_type for leg in plan.entry.legs][0], "market")
-    self.assertEqual(self.risks(plan)[:3], [45, 35, 25])
-    # the fill budget of the market leg is what the ceiling leaves: 5 pips = 50 ticks, capped by the generic 10
-    self.assertEqual(plan.entry.max_slippage_ticks, 10)
+    # corrected: the stop is exactly 50 pips from the market leg (AE's 3888.00 was 45 away: moved out 5 pips, never in), the ladder 50 / 40 / 30, the risk leg 15
+    self.assertEqual(plan.stop.price, D("3887.50"))
+    self.assertEqual(self.risks(plan), [50, 40, 30, 15])
+    # a market leg at exactly the ceiling permits no adverse slippage
+    self.assertEqual(plan.entry.max_slippage_ticks, 0)
 
   def test_a_leg_planned_at_the_ceiling_permits_no_adverse_slippage(self):
     plan = self.build(self.match("BUY"), 3893.0)  # market L1 at exactly 50 pips
@@ -308,23 +316,27 @@ class PlanningTests(unittest.TestCase):
     self.assertEqual(refused.exception.reason_code, rc.RISK_LADDER_UNAVAILABLE)
     self.assertEqual(refused.exception.measured["stop_reject_detail"], "risk_capped_leg_beyond_stop")
 
-  def test_a_zone_whose_ceiling_cut_is_under_thirty_pips_is_refused_under_its_own_code(self):
-    with self.assertRaises(builder.TradePlanBuildRejected) as refused:
-      self.build(self.match("BUY", low=3890.0, high=3902.0, stop=3887.0), 3905.0)  # the ceiling leaves 3890.0-3892.0: 20 pips
-    self.assertEqual(refused.exception.reason_code, rc.RISK_BELOW_MINIMUM_WIDTH)
-    self.assertEqual(refused.exception.measured["refined_entry_zone_width_pips"], 20.0)
+  def test_a_zone_whose_ceiling_cut_is_under_thirty_pips_is_still_a_full_ladder(self):
+    # the ceiling leaves 3890.0-3892.0: 20 pips of zone. The ladder is three legs one price step apart from the shallow entry, the risk leg 15 pips from the stop.
+    plan = self.build(self.match("BUY", low=3890.0, high=3902.0, stop=3887.0), 3905.0)
+    self.assertEqual([leg.price for leg in plan.entry.legs], [D("3892.00"), D("3891.00"), D("3890.00")])
+    self.assertEqual(plan.stop.price, D("3887.00"))
+    self.assertEqual(self.risks(plan), [50, 40, 30, 15])
+    self.assertEqual(self.policy(self.match("BUY", low=3890.0, high=3902.0, stop=3887.0), 3905.0).measured["refined_entry_zone_width_pips"], 20.0)
 
-  def test_the_structural_stop_is_never_tightened_and_never_widened_to_a_floor(self):
+  def test_a_structural_stop_nearer_than_the_ceiling_is_moved_out_to_it_never_in(self):
     match = self.match("BUY", low=3893.5, high=3896.5, stop=3892.5)  # 40 pips from the proximal edge: inside the ceiling, nothing to cut
     plan = self.build(match, 3910.0)
-    self.assertEqual(plan.stop.price, D("3892.50"), "no widening to the old 50-pip envelope floor, no tightening")
-    self.assertTrue(all(risk <= 40 for risk in self.risks(plan)))
+    self.assertEqual(plan.stop.price, D("3891.50"), "exactly 50 pips from the shallow entry 3896.50: AE's invalidation 3892.50 is 1.00 inside it")
+    self.assertLess(plan.stop.price, D("3892.50"), "never tightened")
+    self.assertEqual([leg.price for leg in plan.entry.legs], [D("3896.50"), D("3895.50"), D("3894.50")])
+    self.assertEqual(self.risks(plan), [50, 40, 30, 15], "the full ladder and the risk leg 15 pips from the stop always fit")
 
   def test_card_price_snapping_never_runs_on_a_risk_capped_plan(self):
     match = self.match("BUY", low=3890.0, high=3902.0, stop=3888.37)
     plan = self.build(match, 3892.61)
-    self.assertEqual(plan.stop.price, D("3888.37"))
     self.assertEqual(plan.entry.legs[0].price, D("3892.61"), "the order price is the exact price, not the whole number the card used to print")
+    self.assertEqual(plan.stop.price, D("3887.61"), "exactly 50 pips from the market leg, as the exact price")
     self.assertTrue(all(risk <= 50 for risk in self.risks(plan)))
 
   def test_an_approved_measurement_older_than_the_ceiling_is_judged_again(self):
@@ -344,11 +356,37 @@ class PlanningTests(unittest.TestCase):
     self.assertTrue(all(risk <= 50 for risk in self.risks(plan)))
     self.assertTrue(plan.entry.legs)
 
-  def test_the_optional_risk_leg_stays_inside_the_ceiling_or_is_dropped(self):
-    plan = self.build(self.match("BUY"), 3905.0)
-    if plan.entry.risk_leg is not None:
-      self.assertLessEqual((plan.entry.risk_leg.price - plan.stop.price) / PIP["XAU"], 50)
-      self.assertGreater(plan.entry.risk_leg.price, plan.stop.price)
+  def test_the_risk_leg_is_always_kept_exactly_15_pips_from_the_stop(self):
+    # AE zones are at least 30 pips wide, so the nearest an invalidation can be to the proximal edge is a little over 30 pips; zone = 30 pips ending at the stated risk.
+    for direction in ("BUY", "SELL"):
+      for risk_pips in (31, 35, 40, 45, 50, 60, 70, 80):
+        with self.subTest(direction=direction, ae_risk_pips=risk_pips):
+          stop = D("3880.00")
+          if direction == "BUY":
+            high = stop + D(risk_pips) / 10
+            plan = self.build(self.match("BUY", low=float(high - 3), high=float(high), stop=float(stop)), float(high) + 8)
+            ae_stop_ok = plan.stop.price <= stop
+          else:
+            stop = D("3950.00")
+            low = stop - D(risk_pips) / 10
+            plan = self.build(self.match("SELL", low=float(low), high=float(low + 3), stop=float(stop)), float(low) - 8)
+            ae_stop_ok = plan.stop.price >= stop
+          self.assertTrue(ae_stop_ok, "the stop is never tightened")
+          self.assertIsNotNone(plan.entry.risk_leg, "the risk leg is never dropped")
+          sign = 1 if direction == "BUY" else -1
+          self.assertEqual((plan.entry.risk_leg.price - plan.stop.price) * sign / PIP["XAU"], 15)
+          self.assertEqual(len(plan.entry.legs), 3, "always the full ladder")
+          self.assertEqual([leg.volume_ratio for leg in plan.entry.legs], [D("0.6"), D("0.2"), D("0.2")])
+          self.assertEqual(self.risks(plan), [50, 40, 30, 15], "stop 50 pips from the shallow entry, legs a price step apart, risk leg 15 pips from the stop")
+
+  def test_a_zone_wholly_beyond_the_ceiling_is_still_refused_never_entered_outside_it(self):
+    # a 30-pip zone whose NEAR edge is 100 or 140 pips from the stop: no part of AE's zone is within 50 pips, so there is no shallow entry in the structure
+    for risk_pips in (81, 100, 140):
+      with self.subTest(ae_risk_pips=risk_pips):
+        high = D("3880.00") + D(risk_pips) / 10
+        with self.assertRaises(builder.TradePlanBuildRejected) as refused:
+          self.build(self.match("BUY", low=float(high - 3), high=float(high), stop=3880.0), float(high) + 8)
+        self.assertEqual(refused.exception.reason_code, rc.RISK_ZONE_UNAVAILABLE)
 
   def test_the_plan_contract_refuses_a_price_past_its_declared_ceiling(self):
     data = self.build(self.match("BUY"), 3905.0).to_dict()
