@@ -26,6 +26,7 @@ package confluencezone
 import (
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/confluence"
 	analysiscontext "github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/context"
@@ -34,18 +35,19 @@ import (
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/quality"
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/strategy"
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/strategyutil"
-	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/structuralconfluence"
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/techniquezone"
 )
 
 const ID strategy.StrategyID = "confluence_zone"
 
-// Version is the technical contract version. v3 replaces the Python-parity v2.
-const Version = "v4"
+// Version is the technical contract version. v3 replaced the Python-parity v2; v5 reads the structures on M5, M15 and H1 and publishes on a confirmed reaction only.
+const Version = "v5"
 
 const periodSeconds = 300 // the strategy reads M5
 
 type Strategy struct {
+	mu          sync.Mutex
+	refusals    map[strategy.Refusal]int64
 	cfg         Config
 	legacy      strategyutil.LegacyDetectorSettings
 	fingerprint string
@@ -68,6 +70,37 @@ func New(c strategy.Config) (strategy.Strategy, error) {
 		return nil, err
 	}
 	return &Strategy{cfg: cfg, legacy: legacy, fingerprint: strategyutil.Fingerprint(string(c.ID), c.Version, c.Parameters)}, nil
+}
+
+// countRefusals counts every considered setup the detector did not publish, by its own reason code and the frame the zone lives on (strategy.RefusalReporter).
+func (s *Strategy) countRefusals(pool *pooledFacts, analysis Analysis) {
+	if len(analysis.Rejections) == 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.refusals == nil {
+		s.refusals = map[strategy.Refusal]int64{}
+	}
+	for _, r := range analysis.Rejections {
+		if r.Reason == ReasonNoTouch { // a region price has not reached is not a refused setup
+			continue
+		}
+		tf := pool.zoneFrame(r.FactIDs)
+		if tf == "" {
+			tf = market.M5
+		}
+		s.refusals[strategy.Refusal{Reason: r.Reason, Timeframe: tf}]++
+	}
+}
+
+// TakeRefusals returns the refusals counted since the last call and resets them (strategy.RefusalReporter).
+func (s *Strategy) TakeRefusals() map[strategy.Refusal]int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := s.refusals
+	s.refusals = nil
+	return out
 }
 
 func (s *Strategy) ID() strategy.StrategyID                { return ID }
@@ -99,30 +132,19 @@ func (s *Strategy) Analyze(ctx *analysiscontext.MarketContext) (Analysis, []oppo
 	// the structure it was, and the supporting set of one confirmation cannot change
 	// between two evaluations. (The frozen publishers' Techniques also require price
 	// to be at the zone this moment, and are judged on the present.)
-	var factsAt func(asOf int) []structuralconfluence.Fact
-	chainFrame := structuralconfluence.Frame{Bars: frame.Bars, Legs: frame.Legs, Breaks: frame.Breaks, Swings: frame.Swings, PeriodSeconds: periodSeconds}
-	switch {
-	case frame.StructuralInstancesAsOf != nil:
-		cache := map[int][]structuralconfluence.Fact{}
-		factsAt = func(asOf int) []structuralconfluence.Fact {
-			if got, ok := cache[asOf]; ok {
-				return got
-			}
-			got := structuralconfluence.DeriveFacts(chainFrame, frame.StructuralInstancesAsOf(asOf))
-			cache[asOf] = got
-			return got
-		}
-	case frame.Techniques != nil:
-		present := structuralconfluence.DeriveFacts(chainFrame, frame.Techniques())
-		factsAt = func(int) []structuralconfluence.Fact { return present }
-	default:
+	//
+	// v5: the structures of every structure frame (M5, M15, H1) are pooled, each read on its own closed bars; the touch and the confirming candle stay on M5.
+	sources := s.frameSources(ctx, d)
+	if len(sources) == 0 {
 		return Analysis{}, nil
 	}
-	now := factsAt(len(frame.Bars))
+	pool := newPooledFacts(frame.Bars, sources)
+	now := pool.at(len(frame.Bars))
 	analysis := Detect(s.cfg, Input{
 		Bars: frame.Bars, ATR: d.ATR, PeriodSeconds: periodSeconds, Facts: now, Pools: frame.Pools, Swings: frame.Swings,
-		FactsAt: factsAt,
+		FactsAt: pool.at, HigherFrame: pool.higherFrame,
 	})
+	s.countRefusals(pool, analysis)
 
 	var candidates []opportunity.Candidate
 	for _, resting := range analysis.Resting {
@@ -136,7 +158,7 @@ func (s *Strategy) Analyze(ctx *analysiscontext.MarketContext) (Analysis, []oppo
 			if setup.Direction != direction {
 				continue
 			}
-			b, reason := s.build(ctx, d, setup)
+			b, reason := s.build(ctx, d, setup, pool.zoneFrame(setup.Region.Support))
 			if reason != "" {
 				analysis.Rejections = append(analysis.Rejections, Rejection{
 					Direction: direction, Reason: reason, EpisodeID: setup.Region.EpisodeID, Low: setup.Region.Low, High: setup.Region.High,
@@ -177,7 +199,7 @@ func (s *Strategy) factors(d *strategyutil.LegacyDetector, setup Setup) confluen
 	}
 }
 
-func (s *Strategy) build(ctx *analysiscontext.MarketContext, base *strategyutil.LegacyDetector, setup Setup) (built, string) {
+func (s *Strategy) build(ctx *analysiscontext.MarketContext, base *strategyutil.LegacyDetector, setup Setup, frame market.Timeframe) (built, string) {
 	d := base.WithDirection(setup.Direction)
 	side := "demand"
 	if setup.Direction == market.Sell {
@@ -245,6 +267,9 @@ func (s *Strategy) build(ctx *analysiscontext.MarketContext, base *strategyutil.
 	if setup.DeepEntry {
 		evidence = append(evidence, strategyutil.StopBudgetDeepEntryEvidence)
 	}
+	if frame != "" && frame != market.M5 {
+		evidence = append(evidence, "structure_tf_"+strings.ToLower(string(frame)))
+	}
 	candidate, err := strategyutil.Candidate(strategyutil.CandidateSpec{
 		ID: string(ID), Version: Version,
 		SetupKey: setupKey(setup),
@@ -265,6 +290,12 @@ func (s *Strategy) build(ctx *analysiscontext.MarketContext, base *strategyutil.
 	// and the structures that support it), not the bar that confirmed it: a
 	// re-confirmation of the same episode is the same thesis.
 	candidate.StructuralID = setup.Region.EpisodeID
+	// A zone whose lowest supporting structure lives on M15 or H1 stands on that frame: a close of THAT frame beyond the overlap's far edge withdraws it (the engine's
+	// structure-close rule, structure_close_buffer_atr). An M5 zone keeps v4's lifetime (expiry and its own invalidation), so the rollback is exact.
+	if frame != "" && frame != market.M5 {
+		candidate.StructureTimeframe = frame
+		candidate.Structure = &opportunity.StructureZone{Timeframe: frame, Low: setup.Region.Low, High: setup.Region.High, FormedAt: setup.TouchTime}
+	}
 	if rejected {
 		candidate.Reaction = &opportunity.ReactionConfirmation{
 			ZoneID: setup.Region.EpisodeID, TouchBarTime: setup.TouchTime, ConfirmationBarTime: setup.ConfirmTime,

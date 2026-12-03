@@ -262,8 +262,16 @@ analysis:
       reaction_lookback_bars: 3
       engulfing_minimum_range_atr: 0.5
     confluence_zone:
-      version: v4
+      # v5 (S2, owner rules 23 Nov and 2 Dec 2026): the independent structures are read on M5, M15 and H1 (each on its own closed bars; a structure of a longer frame supports a
+      # region of a shorter one, and a longer-frame structure that overlaps a same-kind, same-side structure of a shorter frame is the same source). The touch and the confirming
+      # candle stay on M5 (M1 only executes). The zone's frame is the lowest frame among its supporting structures, and a close of THAT frame beyond the overlap's far edge by more than
+      # structure_close_buffer_atr ATRs of that frame withdraws it. require_confirmation: true: a bare touch never publishes (decided from the production trades, see docs/strategies/confluence_zone.md).
+      # Rollback: require_confirmation: false and structure_timeframes: [M5] restore v4's behaviour exactly.
+      version: v5
       enabled: true
+      structure_timeframes: [M5, M15, H1]
+      require_confirmation: true
+      structure_close_buffer_atr: 0.1
       # Confluence Zone v3 technical contract (docs/strategies/confluence-zone-v3-technical-spec.md).
       # Every value is a tunable default validated against captures, not a claimed
       # constant; the close-strength, wick and displacement values are the ones iFVG v3 uses.
