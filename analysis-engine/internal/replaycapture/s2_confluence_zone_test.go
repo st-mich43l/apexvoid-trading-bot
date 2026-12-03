@@ -42,7 +42,7 @@ func s2Replay(t *testing.T, capture *replaycapture.Capture, params map[string]an
 	if params != nil {
 		opts.StrategyParameters = map[string]map[string]any{"confluence_zone": params}
 	}
-	result, err := replaycapture.Replay(doc, capture, market.M5, opts)
+	result, err := memoReplay(doc, capture, market.M5, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,6 +78,7 @@ func s2Refusals(rec *telemetry.Recorder) map[string]int64 {
 
 // The rollback (require_confirmation false, structure_timeframes [M5]) is v4: the confirmed BUY of 04:40 and the bare touch at 04:35 are published.
 func TestS2RollbackRestoresTheV4XAUThesis(t *testing.T) {
+	t.Parallel()
 	list := s2Replay(t, loadFixture(t, s2XAUFixture), s2Rollback, nil)
 	buy, ok := s2Confirmed(list)[s2XAUBuy]
 	if !ok || buy.Direction != market.Buy || buy.Structure != nil {
@@ -97,6 +98,7 @@ func TestS2RollbackRestoresTheV4XAUThesis(t *testing.T) {
 
 // v5 reads the higher frames' structures, so the same XAU thesis is blocked by the opposing structure above it: nothing publishes, no bare touch, and the refusal is counted.
 func TestS2V5RefusesTheXAUThesisAnOpposingHigherFrameStructureBlocks(t *testing.T) {
+	t.Parallel()
 	rec := telemetry.NewRecorder()
 	list := s2Replay(t, loadFixture(t, s2XAUFixture), nil, rec)
 	for _, c := range list {
@@ -111,6 +113,7 @@ func TestS2V5RefusesTheXAUThesisAnOpposingHigherFrameStructureBlocks(t *testing.
 
 // BUY and SELL are mirrors: the rollback's XAU thesis reflected about a pivot is the SELL with the mirrored entry and stop.
 func TestS2MirroredMarketGivesTheMirroredSetup(t *testing.T) {
+	t.Parallel()
 	buy := s2Confirmed(s2Replay(t, loadFixture(t, s2XAUFixture), s2Rollback, nil))[s2XAUBuy]
 	sell, ok := s2Confirmed(s2Replay(t, s5Reflected(loadFixture(t, s2XAUFixture), s2Reflect), s2Rollback, nil))[s2XAUBuy]
 	near := func(a, b float64) bool { return math.Abs(a-b) <= 0.02 }
@@ -122,6 +125,7 @@ func TestS2MirroredMarketGivesTheMirroredSetup(t *testing.T) {
 
 // A zone whose lowest supporting structure lives on H1 is published on that frame: the structure the engine withdraws it on, the frame evidence, a confirmed reaction only.
 func TestS2H1ZoneIsPublishedOnItsFrame(t *testing.T) {
+	t.Parallel()
 	c, ok := s2Confirmed(s2Replay(t, loadFixture(t, s2GBPUSDFixture), nil, nil))[s2GBPUSDSell]
 	if !ok {
 		t.Fatal("the 26 Nov 01:30 SELL (traded by production, +0.49 R) is published by v5")
@@ -141,6 +145,7 @@ func TestS2H1ZoneIsPublishedOnItsFrame(t *testing.T) {
 }
 
 func TestS2H1ZoneMirrorAndRollback(t *testing.T) {
+	t.Parallel()
 	sell := s2Confirmed(s2Replay(t, loadFixture(t, s2GBPUSDFixture), nil, nil))[s2GBPUSDSell]
 	buy, ok := s2Confirmed(s2Replay(t, s5Reflected(loadFixture(t, s2GBPUSDFixture), s2FXReflect), nil, nil))[s2GBPUSDSell]
 	if !ok || buy.Direction != market.Buy || buy.StructureTimeframe != market.H1 || math.Abs(buy.Entry.Low-(s2FXReflect-sell.Entry.High)) > 1e-6 ||
@@ -156,6 +161,7 @@ func TestS2H1ZoneMirrorAndRollback(t *testing.T) {
 
 // No look-ahead: cut after the bar that confirmed the setup it is identical; cut before that bar it does not exist.
 func TestS2TruncatedHistoryIsIdentical(t *testing.T) {
+	t.Parallel()
 	cutAt := func(limit int64) *replaycapture.Capture {
 		c := loadFixture(t, s2GBPUSDFixture)
 		for tf, rows := range c.Timeframes {

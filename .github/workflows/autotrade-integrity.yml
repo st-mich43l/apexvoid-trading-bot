@@ -67,7 +67,7 @@ jobs:
 
       - name: Unit tests
         working-directory: analysis-engine
-        run: go test -timeout 40m ./...
+        run: go test -timeout 15m ./...
 
   csharp:
     name: C# ctrader engine builds
