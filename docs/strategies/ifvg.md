@@ -1,4 +1,4 @@
-# iFVG (v3)
+# iFVG (v4)
 
 
 `ifvg` trades the retest of a fair-value gap that has just lost its role. v3
@@ -15,9 +15,43 @@ and every intentional difference from the Python detector.
   Order Block or the canonical zone chain. It reads only closed M5 candles plus the
   engine's HTF alignment, M5 structure bias and confluence rubric as *measured
   evidence*.
-- **Contract version**: `v3`. `Quality.Overall` is the mean of nine
+- **Contract version**: `v4` (S3, below; the rest of this page is the v3 contract it keeps). `Quality.Overall` is the mean of nine
   `score_*` dimensions (`ifvg.quality.v2`, [quality](../analysis-engine.md#acceptance-and-quality)); the stars are a diagnostic
   ([Quality](#quality-and-arbitration)).
+
+## v4 (S3, owner rules 23 Nov and 2 Dec 2026)
+
+Three changes, each with its own rollback key; everything not listed is v3.
+
+1. **A confirmed retest only (`require_confirmation: true`).** The first touch of the retest band no longer publishes by itself: only a closed M5 candle that measurably rejects the
+   inversion level does (`d.rejects`), so `candle_confirmation_optional` is never emitted by iFVG. The global `analysis.require_candle_confirmation` stays `false`.
+2. **Gaps on M5, M15 and H1 (`structure_timeframes: [M5, M15, H1]`).** The gap and its inversion close are judged on the structure frame's own bars and ATR; the retest, its rejection,
+   the stop and the entry are read on M5 (`max_retests_per_inversion` counts M5 touches; the retest window is the same number of structure periods). The same inverted gap seen on two frames is
+   one thesis: the higher frame publishes and the other is counted `duplicate_thesis`. An M15 or H1 setup stands on that frame's inverted gap and is withdrawn by a close of that frame beyond
+   the gap's far edge by `structure_close_buffer_atr` (0.1) ATRs of that frame; an M5 setup keeps v3's lifetime. Candidates carry `structure_tf_m15` / `structure_tf_h1`.
+3. **A band XAU can trade (`widen_to_minimum_zone: true`).** The band is `[g.High - slice, g.High + tolE]`, 3-15 pips on XAU, under the 30-pip minimum entry zone the engine enforces (it
+   refused them as `entry_zone_below_minimum_width`). When it is narrower than `entry_zone_minimum_width_pips` (injected; XAU 30, FX none) the distal edge is widened (`strategyutil.WidenBandToMinimum`),
+   the stop only moves outward beyond the widened band with the usual buffer, the risk is measured from the proximal edge as before, `StopBudget.Fit` cuts a stop beyond the cap with a deeper entry or
+   refuses `risk_exceeds_execution_envelope` (never compressed), and the target room is judged on the final entry. Evidence `entry_band_widened_to_minimum`.
+
+New refusals are counted on `strategy_refused{strategy="ifvg",reason,timeframe}` (timeframe is the frame of the gap): `duplicate_thesis` and every reason of the table in `model.go`
+(`confirmation_window_expired`, `retest_closed_through`, `risk_exceeds_execution_envelope`, `m5_atr_unavailable`, ...). The engine's `entry_zone_below_minimum_width` is gone for iFVG.
+
+**Rollback**: `require_confirmation: false`, `widen_to_minimum_zone: false`, `structure_timeframes: [M5]` (candidate ids carry the code's v4 version).
+
+**Replay** (production bars, M5 24 Nov - 3 Dec 2026; Redis holds 2,000 M5 bars, so the 22 Oct - 23 Nov part is not replayable):
+
+| | XAU | FX (4 symbols) |
+|---|---|---|
+| v3 (master) published | 8 (5 bare touches) | 36 (20 bare) |
+| confirmation only | 6 | 36 |
+| + M5/M15/H1 frames | 6 | 43 (10 of them on M15) |
+| + band widening = v4 | 9 (0 bare; bands 30-55 pips, stops 40-70) | 43 (0 bare) |
+
+The rollback replays identical to master on all five symbols (candidates, entries, stops, targets, evidence). Closed production trades in the window (6, all algo_auto): the two **confirmed**
+XAU setups (1 Dec 06:00 SELL -1.00 R and 07:45 BUY +2.18 R) are published unchanged by v4; the four **bare touches** (EURUSD +0.51 R, GBPJPY +1.46 R, XAU +2.23 R, GBPJPY +1.55 R, together
++5.75 R) are not published at their touch: two of them (EURUSD 25 Nov, GBPJPY 2 Dec) are published by v4 within 15 minutes on a later confirming candle, the other two never confirm. A six-trade sample proves
+nothing, but this is the cost of the rule: the confirmation gate removes bare-touch winners here.
 
 ## Q2: measured session context and the causal inversion proof
 
