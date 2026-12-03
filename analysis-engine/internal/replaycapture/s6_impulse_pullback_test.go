@@ -38,7 +38,7 @@ func s6Replay(t *testing.T, capture *replaycapture.Capture, params map[string]an
 	if params != nil {
 		opts.StrategyParameters = map[string]map[string]any{"impulse_pullback": params}
 	}
-	result, err := replaycapture.Replay(doc, capture, market.M5, opts)
+	result, err := memoReplay(doc, capture, market.M5, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,6 +63,7 @@ func s6At(t *testing.T, list []opportunity.Candidate, created int64) opportunity
 }
 
 func TestS6XAURealBarsPublishTheM5ConfirmedPullback(t *testing.T) {
+	t.Parallel()
 	list := s6Replay(t, loadFixture(t, s6Fixture), nil, nil)
 	c := s6At(t, list, s6V6Created)
 	if c.StrategyVersion != "v6" || c.Direction != market.Buy {
@@ -91,6 +92,7 @@ func TestS6XAURealBarsPublishTheM5ConfirmedPullback(t *testing.T) {
 
 // The mirror image of the market gives the mirror image of the setup (BUY becomes SELL, every price p becomes 8000-p).
 func TestS6MirroredMarketGivesTheMirroredSetup(t *testing.T) {
+	t.Parallel()
 	buy := s6At(t, s6Replay(t, loadFixture(t, s6Fixture), nil, nil), s6V6Created)
 	sell := s6At(t, s6Replay(t, s5Reflected(loadFixture(t, s6Fixture), s6Reflect), nil, nil), s6V6Created)
 	near := func(a, b float64) bool { return math.Abs(a-b) <= 0.02 }
@@ -102,6 +104,7 @@ func TestS6MirroredMarketGivesTheMirroredSetup(t *testing.T) {
 
 // Rollback (evaluation_timeframe: M1) is v5: the M1 touch of 17:02 is published again with the optional-confirmation marker and no M5-confirmed setup.
 func TestS6RollbackRestoresVersionFive(t *testing.T) {
+	t.Parallel()
 	list := s6Replay(t, loadFixture(t, s6Fixture), map[string]any{"evaluation_timeframe": "M1"}, nil)
 	c := s6At(t, list, s6V5Created)
 	if c.Direction != market.Buy || !evidenceHas(c, "m1_bounded_pullback") || !evidenceHas(c, strategyutil.CandleConfirmationOptionalEvidence) {
@@ -116,6 +119,7 @@ func TestS6RollbackRestoresVersionFive(t *testing.T) {
 
 // v6 counts its refusals on strategy_refused, including the M5 rule that stops a setup beyond the scalp book.
 func TestS6RefusalsAreCounted(t *testing.T) {
+	t.Parallel()
 	rec := telemetry.NewRecorder()
 	s6Replay(t, loadFixture(t, s6Fixture), nil, rec)
 	_, counts := rec.Snapshot()
@@ -137,6 +141,7 @@ func TestS6RefusalsAreCounted(t *testing.T) {
 
 // No look-ahead: cut after the bar that confirmed the setup it is identical; cut before that bar it does not exist.
 func TestS6TruncatedHistoryIsIdentical(t *testing.T) {
+	t.Parallel()
 	cutAt := func(limit int64) *replaycapture.Capture {
 		c := loadFixture(t, s6Fixture)
 		for tf, rows := range c.Timeframes {

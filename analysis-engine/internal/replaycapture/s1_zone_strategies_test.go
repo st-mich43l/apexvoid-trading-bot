@@ -36,7 +36,7 @@ func s1Replay(t *testing.T, capture *replaycapture.Capture, params map[string]an
 			opts.StrategyParameters[id] = params
 		}
 	}
-	result, err := replaycapture.Replay(doc, capture, market.M5, opts)
+	result, err := memoReplay(doc, capture, market.M5, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,6 +90,7 @@ func s1Find(list []opportunity.Candidate, strategy string, dir market.Direction,
 // Real XAU bars, 24-26 Nov 2026 (production Redis export). The new versions publish zones found on M5 on their own bars, SELL and BUY alike, each on a confirmed
 // reaction: never a bare touch, the stop inside the 50-70 pip envelope, the entry band at least the 30-pip XAU minimum, the whole structure on M5 around the band.
 func TestS1XAURealBarsPublishConfirmedM5Structure(t *testing.T) {
+	t.Parallel()
 	got := s1Replay(t, loadFixture(t, s1Fixture), nil, nil)
 	sell := s1Find(got, "supply", market.Sell, market.M5)    // 26 Nov 11:20 UTC
 	buy := s1Find(got, "order_block", market.Buy, market.M5) // 24 Nov 12:15 UTC
@@ -131,6 +132,7 @@ func TestS1XAURealBarsPublishConfirmedM5Structure(t *testing.T) {
 // Rollback: require_confirmation false and structure_timeframes [M15, H1]. No M5 structure, bare touches come back, and every M15/H1 setup of the shipped version
 // is published unchanged (same entry, stop and time; ids differ because the version is part of them).
 func TestS1RollbackRestoresThePreviousBehaviour(t *testing.T) {
+	t.Parallel()
 	rollback := s1Replay(t, loadFixture(t, s1Fixture), map[string]any{"require_confirmation": false, "structure_timeframes": []string{"M15", "H1"}}, nil)
 	shipped := s1Replay(t, loadFixture(t, s1Fixture), nil, nil)
 	bare := 0
@@ -158,6 +160,7 @@ func TestS1RollbackRestoresThePreviousBehaviour(t *testing.T) {
 
 // No look-ahead: cutting every frame at 26 Nov 00:00 UTC leaves each setup created before it identical.
 func TestS1TruncatedHistoryIsIdentical(t *testing.T) {
+	t.Parallel()
 	const cutAt int64 = 1795651200 // 2026-11-26 00:00:00 UTC
 	cut := loadFixture(t, s1Fixture)
 	for tf, rows := range cut.Timeframes {
@@ -192,6 +195,7 @@ func TestS1TruncatedHistoryIsIdentical(t *testing.T) {
 
 // strategy_refused carries the structure frame and every reason, including the new duplicate_thesis, on the M5 frame.
 func TestS1RefusalCountersCarryTheM5Frame(t *testing.T) {
+	t.Parallel()
 	rec := telemetry.NewRecorder()
 	s1Replay(t, loadFixture(t, s1Fixture), nil, rec)
 	_, counts := rec.Snapshot()

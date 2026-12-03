@@ -34,7 +34,7 @@ func replayFlipZone(t *testing.T, capture *replaycapture.Capture, params map[str
 	if params != nil {
 		opts.StrategyParameters = map[string]map[string]any{"flip_zone": params}
 	}
-	result, err := replaycapture.Replay(doc, capture, market.M5, opts)
+	result, err := memoReplay(doc, capture, market.M5, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,6 +59,7 @@ const (
 
 // A setup found on each listed frame publishes, carrying the frame it was found on and an M5 rejection.
 func TestFlipZonePublishesASetupFoundOnEachListedFrame(t *testing.T) {
+	t.Parallel()
 	list := replayFlipZone(t, loadFixture(t, flipFixture), nil)
 	m5 := findAt(list, flipM5Sell, market.Sell)
 	m15 := findAt(list, flipM15Buy, market.Buy)
@@ -86,6 +87,7 @@ func TestFlipZonePublishesASetupFoundOnEachListedFrame(t *testing.T) {
 
 // A zone found only on a frame that is not listed does not publish, and no candidate carries an unlisted frame.
 func TestFlipZoneDoesNotPublishASetupFoundOnlyOnAnUnlistedFrame(t *testing.T) {
+	t.Parallel()
 	list := replayFlipZone(t, loadFixture(t, flipFixture), structureFrames("M5", "H1"))
 	for _, c := range list {
 		if c.Structure.Timeframe == market.M15 || c.StructureTimeframe == market.M15 {
@@ -103,6 +105,7 @@ func TestFlipZoneDoesNotPublishASetupFoundOnlyOnAnUnlistedFrame(t *testing.T) {
 // require_confirmation: true is the point of the regression: v5 published the bare touch at 23:10 and the touch of 08:50 that was never confirmed; v6 publishes neither,
 // and the confirmed M15 reading of the same zone appears 15 minutes after the first. Turning the strategy's own switch off (with M5 only) gives the v5 touch back.
 func TestFlipZoneRegressionTheV5BareTouchesAreGoneAndTheConfirmedReadingPublishes(t *testing.T) {
+	t.Parallel()
 	capture := loadFixture(t, flipFixture)
 	v6 := replayFlipZone(t, capture, nil)
 	for _, at := range []int64{flipV5TouchBuy, flipV5NeverBuy} {
@@ -125,6 +128,7 @@ func TestFlipZoneRegressionTheV5BareTouchesAreGoneAndTheConfirmedReadingPublishe
 
 // A structure with no M5 reaction does not publish: the confirming bar is replaced by one that never reaches the zone.
 func TestFlipZoneNeedsAnM5Reaction(t *testing.T) {
+	t.Parallel()
 	capture := loadFixture(t, flipFixture)
 	rows := capture.Timeframes["M5"]
 	for i, r := range rows {
@@ -144,6 +148,7 @@ func TestFlipZoneNeedsAnM5Reaction(t *testing.T) {
 
 // No look-ahead: the setup appears when its confirming M5 bar has closed and not before, and nothing published earlier changes when the history is cut.
 func TestFlipZoneHasNoLookAhead(t *testing.T) {
+	t.Parallel()
 	full := loadFixture(t, flipFixture)
 	cut := loadFixture(t, flipFixture)
 	for tf, rows := range cut.Timeframes {
@@ -178,6 +183,7 @@ func TestFlipZoneHasNoLookAhead(t *testing.T) {
 // edge reflected exactly. Only the M15 setup is asserted: the zone and level primitives are not exact reflections of each other, so most M5 zones of the fixture do not
 // reappear mirrored (2 of the 8 v5 setups do); v5 shows the identical 2 of 8 on the same bars, so that asymmetry is not introduced by v6.
 func TestFlipZoneMirroredBuyAndSell(t *testing.T) {
+	t.Parallel()
 	mirrored := loadFixture(t, flipFixture)
 	for tf, rows := range mirrored.Timeframes {
 		out := make([][]float64, len(rows))

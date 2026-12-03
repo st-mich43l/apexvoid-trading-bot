@@ -45,7 +45,7 @@ func replayBreakRetest(t *testing.T, capture *replaycapture.Capture, params map[
 	if params != nil {
 		opts.StrategyParameters = map[string]map[string]any{"break_retest": params}
 	}
-	result, err := replaycapture.Replay(doc, capture, market.M5, opts)
+	result, err := memoReplay(doc, capture, market.M5, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,6 +74,7 @@ const xauFixtureForRetest = "testdata/flip_zone_xau_2026-11-18.json"
 
 // A setup found on each frame that publishes carries the frame it was found on and an M5 rejection.
 func TestBreakRetestPublishesASetupFoundOnEachListedFrame(t *testing.T) {
+	t.Parallel()
 	list := replayBreakRetest(t, loadFixture(t, retestFixture), nil, nil)
 	m15 := findAt(list, retestM15Sell, market.Sell)
 	m5 := findAt(list, retestM5Sell, market.Sell)
@@ -103,6 +104,7 @@ func TestBreakRetestPublishesASetupFoundOnEachListedFrame(t *testing.T) {
 // H1 is a structure frame too: its episodes are read, and what does not become a setup is refused with a reason on the H1 frame (no real H1 setup is published in the
 // five production captures: an H1 break needs an opposing H1 structure and a stop inside the instrument envelope).
 func TestBreakRetestReadsTheH1FrameAndCountsItsRefusals(t *testing.T) {
+	t.Parallel()
 	rec := telemetry.NewRecorder()
 	replayBreakRetest(t, loadFixture(t, xauFixtureForRetest), nil, rec)
 	// An H1 episode is refused on H1 for want of an opposing structure or, since v5 fits the stop budget before the target, because no deeper entry brings its stop
@@ -121,6 +123,7 @@ func TestBreakRetestReadsTheH1FrameAndCountsItsRefusals(t *testing.T) {
 
 // A setup found only on a frame that is not listed does not publish, and no candidate carries an unlisted frame.
 func TestBreakRetestDoesNotPublishASetupFoundOnlyOnAnUnlistedFrame(t *testing.T) {
+	t.Parallel()
 	list := replayBreakRetest(t, loadFixture(t, retestFixture), structureFrames("M5", "H1"), nil)
 	for _, c := range list {
 		if c.Structure.Timeframe == market.M15 || c.StructureTimeframe == market.M15 {
@@ -138,6 +141,7 @@ func TestBreakRetestDoesNotPublishASetupFoundOnlyOnAnUnlistedFrame(t *testing.T)
 
 // The same retest read on M5 and on M15 is one thesis: the M15 reading publishes and the M5 one is counted as a duplicate.
 func TestBreakRetestOneCandidatePerThesisTheHigherFrameFirst(t *testing.T) {
+	t.Parallel()
 	rec := telemetry.NewRecorder()
 	list := replayBreakRetest(t, loadFixture(t, retestFixture), nil, rec)
 	if findAt(list, retestM15Sell, market.Sell) == nil {
@@ -157,6 +161,7 @@ func TestBreakRetestOneCandidatePerThesisTheHigherFrameFirst(t *testing.T) {
 // Regression against v3: its bare touches (08:25 SELL, evidence candle_confirmation_optional) no longer publish; the M15 retest publishes only when the M5 rejection
 // arrives. Turning the strategy's own switch off with M5 only gives the v3 touch back.
 func TestBreakRetestRegressionTheV3BareTouchIsGoneAndTheConfirmedReadingPublishes(t *testing.T) {
+	t.Parallel()
 	capture := loadFixture(t, retestFixture)
 	v4 := replayBreakRetest(t, capture, nil, nil)
 	if findAt(v4, retestV3TouchSell, market.Sell) != nil {
@@ -171,6 +176,7 @@ func TestBreakRetestRegressionTheV3BareTouchIsGoneAndTheConfirmedReadingPublishe
 
 // A structure with no M5 reaction does not publish: the confirming bar is replaced by one that never reaches the retest.
 func TestBreakRetestNeedsAnM5Reaction(t *testing.T) {
+	t.Parallel()
 	capture := loadFixture(t, retestFixture)
 	rows := capture.Timeframes["M5"]
 	for i, r := range rows {
@@ -190,6 +196,7 @@ func TestBreakRetestNeedsAnM5Reaction(t *testing.T) {
 
 // No look-ahead: the setup appears when its confirming M5 bar has closed and not before, and nothing published earlier changes when the history is cut.
 func TestBreakRetestHasNoLookAhead(t *testing.T) {
+	t.Parallel()
 	full := loadFixture(t, retestFixture)
 	cut := loadFixture(t, retestFixture)
 	for tf, rows := range cut.Timeframes {
@@ -220,6 +227,7 @@ func TestBreakRetestHasNoLookAhead(t *testing.T) {
 // BUY and SELL are mirrors: the real bars reflected about a pivot publish the opposite direction on the same bar, in the same frame, with the stop and the proximal edge
 // reflected exactly.
 func TestBreakRetestMirroredBuyAndSell(t *testing.T) {
+	t.Parallel()
 	mirrored := loadFixture(t, retestFixture)
 	for tf, rows := range mirrored.Timeframes {
 		out := make([][]float64, len(rows))
@@ -246,6 +254,7 @@ func TestBreakRetestMirroredBuyAndSell(t *testing.T) {
 // structural stop wider than the XAU cap), for want of an opposing structure, or because the 10-pip retest band is under the 30-pip minimum entry zone, and the
 // refusals are counted on the frame that read them. v5 (S4) publishes the retests whose widened band and stop fit: every one carries the widened band.
 func TestBreakRetestXAUPublishesNothingAndCountsWhy(t *testing.T) {
+	t.Parallel()
 	rec := telemetry.NewRecorder()
 	list := replayBreakRetest(t, loadFixture(t, xauFixtureForRetest), map[string]any{"widen_to_minimum_zone": false}, rec)
 	if len(list) != 0 {
