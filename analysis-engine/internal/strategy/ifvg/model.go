@@ -57,12 +57,16 @@ const (
 	ReasonConfluenceFloor     = "confluence_below_floor"
 	ReasonSuperseded          = "superseded_by_fresher_inversion"
 	ReasonRetestLimit         = "retest_limit_per_inversion"
+	// ReasonDuplicateThesis (v4): the same inverted gap found on a lower frame than another published one.
+	ReasonDuplicateThesis = "duplicate_thesis"
 )
 
 // Gap is the original fair-value gap, in real prices. Low/High bound the gap
 // itself. Every timestamp is a candle OPEN time (a bar closes 300 s later).
 type Gap struct {
 	ID string
+	// Frame is the structure frame the gap was found on ("" is M5, v3's only frame).
+	Frame market.Timeframe
 	// FormedAt is the open time of the third candle (C): the first moment the
 	// gap was knowable.
 	FormedAt int64
@@ -79,7 +83,7 @@ type Gap struct {
 // Inversion is the qualified closing-price inversion of the gap.
 type Inversion struct {
 	Time            int64   // open time of the inverting candle
-	BarsFromGap     int     // M5 periods from the gap's formation to the inversion
+	BarsFromGap     int     // structure-frame periods from the gap's formation to the inversion
 	CloseBeyondATR  float64 // how far the close finished beyond the gap's far bound, in ATR
 	BodyRatio       float64
 	CloseStrength   float64 // close location in the inversion direction (1 = at the extreme)
@@ -102,19 +106,24 @@ type Retest struct {
 // Setup is a confirmed, geometry-valid inverse fair-value gap.
 type Setup struct {
 	Direction market.Direction
+	Frame     market.Timeframe // the structure frame the gap and its inversion were found on
 	Gap       Gap
 	Inversion Inversion
 	Retest    Retest
 
 	EntryLow, EntryHigh float64
-	Stop                float64
-	Target              float64
-	ATR                 float64 // ATR at the confirmation bar
-	RiskPips            float64
-	RewardRisk          float64
-	TargetRoomATR       float64
-	ZoneIntegrity       float64 // 1 minus the deepest close inside the gap since the inversion, as a share of its width
-	WickRejection       bool
+	// WidenedToMinimum (v4): the entry band was narrower than the instrument's minimum entry zone and its distal edge was moved out to it; BudgetCode is the stop
+	// budget's evidence code when it was applied to the widened band.
+	WidenedToMinimum bool
+	BudgetCode       string
+	Stop             float64
+	Target           float64
+	ATR              float64 // M5 ATR at the confirmation bar
+	RiskPips         float64
+	RewardRisk       float64
+	TargetRoomATR    float64
+	ZoneIntegrity    float64 // 1 minus the deepest close inside the gap since the inversion, as a share of its width
+	WickRejection    bool
 	// Rejected is whether the confirming candle really is a directional rejection (the detector's rule). It is always true while a rejecting candle is required; with
 	// analysis.require_candle_confirmation false a setup can stand on the first touch alone and then it is false.
 	Rejected    bool
@@ -124,6 +133,8 @@ type Setup struct {
 // Episode is the audit record of one inversion and where it ended as of the
 // evaluated bar.
 type Episode struct {
+	// Frame is the structure frame the episode was read on.
+	Frame      market.Timeframe
 	Direction  market.Direction
 	Gap        Gap
 	InvertedAt int64 // 0 until inverted

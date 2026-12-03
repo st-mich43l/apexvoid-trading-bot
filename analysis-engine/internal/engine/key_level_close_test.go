@@ -61,7 +61,7 @@ func TestStructureBreakBuffersAreIndependentPerStrategy(t *testing.T) {
 	if v, on := strategyBreakBufferATR(real, "key_level"); !on || v != 0 {
 		t.Fatalf("key_level: %v %v", v, on)
 	}
-	if _, on := strategyBreakBufferATR(real, "ifvg"); on {
+	if _, on := strategyBreakBufferATR(real, "range_scalp"); on {
 		t.Fatal("a strategy without the rule must have no buffer")
 	}
 	orderBlockOff := Settings{Strategies: []strategy.Config{
