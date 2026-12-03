@@ -547,8 +547,22 @@ analysis:
       fibonacci_enabled: true
       expiry_hours: 24.0
     ifvg:
-      version: v3
+      # v4 (S3, owner rules 23 Nov and 2 Dec 2026): (1) require_confirmation: a rejecting M5 candle is required, a bare touch of the inverted gap never publishes (the global
+      # analysis.require_candle_confirmation stays false for the strategies that have not been migrated). (2) structure_timeframes: a gap and its inversion are found on M5,
+      # M15 or H1, each judged on its own closed bars and ATR; the retest, its rejection, the stop and the entry are read on M5. episode_lookback_bars,
+      # maximum_inversion_bars, retest_max_bars and confirmation_max_age_bars count bars of the structure frame, confirmation_window_bars counts M5 bars. A setup found on
+      # M15 or H1 stands on that frame's inverted gap and is withdrawn by a close of the frame beyond its far edge by structure_close_buffer_atr x that frame's ATR; an M5
+      # setup keeps v3's lifetime. The same inverted gap on two frames is one thesis (duplicate_thesis; the higher frame publishes). (3) widen_to_minimum_zone: the entry band
+      # is narrower than the 30-pip XAU minimum entry zone; its distal edge is moved out to the minimum (strategyutil.WidenBandToMinimum), the stop kept beyond the retest
+      # extreme and the widened band (only outward), the result fitted with the instrument stop budget (a deeper entry, or risk_exceeds_execution_envelope; never a compressed
+      # stop), the target room judged on the final entry. ROLLBACK: require_confirmation: false, widen_to_minimum_zone: false and structure_timeframes: [M5] (candidate ids carry
+      # the code's v4).
+      version: v4
       enabled: true
+      require_confirmation: true
+      structure_timeframes: [M5, M15, H1]
+      structure_close_buffer_atr: 0.1
+      widen_to_minimum_zone: true
       # iFVG v3 technical contract (docs/strategies/ifvg.md). Every value is a
       # tunable default validated against captures, not a claimed constant.
       # Distances are max(pips x pip size, ATR multiple); ATR is the Wilder ATR(14)
