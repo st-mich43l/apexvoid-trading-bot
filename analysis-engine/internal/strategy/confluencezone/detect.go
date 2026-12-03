@@ -294,6 +294,28 @@ func (v *view) region(r structuralconfluence.Region) (lo, hi float64) {
 	return r.Low, r.High
 }
 
+// supportOfEntry drops, from a region's support, the structures of a longer frame that do not cover the entry band's proximal edge (hi, in view coordinates): they support the far
+// tail of the region only, and their full extent would otherwise set the stop of a trade they do not protect. A structure of the M5 frame is always support (v4).
+func (v *view) supportOfEntry(support []structuralconfluence.Fact, proximal float64, higher func(string) bool) []structuralconfluence.Fact {
+	if higher == nil {
+		return support
+	}
+	var out []structuralconfluence.Fact
+	for _, f := range support {
+		if higher(f.ID) {
+			low, high := f.Low, f.High
+			if v.sell {
+				low, high = -f.High, -f.Low
+			}
+			if proximal < low-epsilon || proximal > high+epsilon {
+				continue
+			}
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
 // supportFacts returns the facts of a region's support set.
 func supportFacts(facts []structuralconfluence.Fact, ids []string) []structuralconfluence.Fact {
 	want := make(map[string]bool, len(ids))
@@ -316,7 +338,7 @@ func (v *view) evaluate(cfg Config, direction market.Direction, r structuralconf
 	atr, pip := in.ATR, cfg.PipSize
 	lo, hi := v.region(r)
 	last := len(v.bars) - 1
-	support := supportFacts(facts, r.Support)
+	support := v.supportOfEntry(supportFacts(facts, r.Support), hi, in.HigherFrame)
 	far := v.supportFar(support)
 
 	// Price must not have been accepted below the region between the touch and
@@ -361,7 +383,7 @@ func (v *view) evaluate(cfg Config, direction market.Direction, r structuralconf
 		Direction: direction, Region: r, Support: support,
 		TouchIndex: ti, ConfirmIndex: ci, TouchTime: in.Bars[ti].Time, ConfirmTime: in.Bars[ci].Time,
 		Reaction: rx.real(v), ATR: atr, RiskPips: geo.risk / pip, RewardRisk: geo.reward / geo.effectiveRisk, TechnicalRewardRisk: geo.reward / geo.risk, TargetRoomATR: geo.reward / atr,
-		IndependentFacts: r.MinGroups, DependencyCount: len(support) - len(r.Groups),
+		IndependentFacts: r.MinGroups, DependencyCount: maxInt(0, len(support)-len(r.Groups)),
 		OverlapWidthATR: (hi - lo) / atr, OverlapWidthPips: (hi - lo) / pip, Freshness: last - ci,
 		DeepEntry: geo.deepEntry, DeepEntryPips: geo.deepEntryPips,
 	}

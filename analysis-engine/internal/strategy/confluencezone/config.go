@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 
+	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/market"
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/strategyutil"
 )
 
@@ -27,8 +28,13 @@ type Config struct {
 	// closed candles of the evaluated one (the confirming candle at most
 	// ReactionLookback-1 candles old).
 	ReactionLookback int
-	// CandleConfirmationOptional (analysis.require_candle_confirmation: false): a touch of the supported region whose candle is not a measured
-	// rejection is a setup too; it carries no Reaction and no confirmation evidence.
+	// StructureTimeframes (v5) are the frames the independent structures are read on. The structures of every listed frame are pooled (a structure of a
+	// longer frame supports a region of a shorter one, so "the structure frame and above" is the list itself); the touch and the confirming candle stay on M5.
+	// [M5] reads M5 structures only, which is v4's behaviour.
+	StructureTimeframes []market.Timeframe
+	// RequireConfirmation is the strategy's own require_confirmation (default: the global analysis.require_candle_confirmation). CandleConfirmationOptional is
+	// its negation: a touch of the supported region whose candle is not a measured rejection is a setup too; it carries no Reaction and no confirmation evidence.
+	RequireConfirmation        bool
 	CandleConfirmationOptional bool
 	// A sweep of the region's far edge needs at least this depth.
 	MinimumSweepPips float64
@@ -144,7 +150,18 @@ func parseConfig(params map[string]any) (Config, error) {
 		}
 		c.DeepEntryMinimumWidthPips = v
 	}
-	c.CandleConfirmationOptional = !strategyutil.RequireCandleConfirmation(params)
+	c.StructureTimeframes = []market.Timeframe{market.M5}
+	if _, present := params[strategyutil.StructureTimeframesKey]; present {
+		var terr error
+		if c.StructureTimeframes, terr = strategyutil.ParseStructureTimeframes(params, []market.Timeframe{market.M5, market.M15, market.H1}); terr != nil {
+			return c, fmt.Errorf("confluence_zone: %w", terr)
+		}
+	}
+	var cerr error
+	if c.RequireConfirmation, cerr = strategyutil.ParseRequireConfirmation(params, strategyutil.RequireCandleConfirmation(params)); cerr != nil {
+		return c, fmt.Errorf("confluence_zone: %w", cerr)
+	}
+	c.CandleConfirmationOptional = !c.RequireConfirmation
 	var berr error
 	if c.Barrier, berr = strategyutil.ParseBarrierPolicy(params); berr != nil {
 		return c, fmt.Errorf("confluence_zone: %w", berr)
