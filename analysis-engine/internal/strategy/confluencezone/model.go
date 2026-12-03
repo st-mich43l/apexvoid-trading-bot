@@ -139,7 +139,11 @@ type Input struct {
 	// A structure the touch candle, or any later one, spent, filled or swept is
 	// therefore still the structure it was. When nil, Facts are used for every touch.
 	FactsAt func(index int) []structuralconfluence.Fact
-	Pools   []techniquezone.Pool
+	// HigherFrame reports whether a fact is a structure of a frame above M5 (v5). Such a structure supports an entry, and so sets its stop, only if it covers the entry band's
+	// proximal edge, the first price the order can fill at; one that covers only the far tail of the region (a wide H1 zone whose edge grazes the overlap) is not support
+	// for the price actually traded. Nil (v4, M5 structures only): every fact of the region is support.
+	HigherFrame func(id string) bool
+	Pools       []techniquezone.Pool
 	// Swings are the frame's confirmed swings: a liquidity pool is unswept only if
 	// no candle since its latest member swing has traded beyond it.
 	Swings []techniquezone.Swing
