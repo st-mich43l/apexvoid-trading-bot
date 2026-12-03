@@ -4,7 +4,8 @@
 // dominance, a corrective pullback of the right depth, a structural reference
 // (an unmitigated M5 supply/demand zone, else a nearby key level) whose role
 // agrees with the trade, an M1 confirmation at that reference, and a structural
-// stop and corridor target. It is evaluated on every closed M1 bar.
+// stop and corridor target. v6 (S6) evaluates on every closed M5 bar and reads no M1 at all: the confirmation is an M5 candle at the reference. The v5 path, evaluated
+// on every closed M1 bar with an M1 confirmation, is kept only as the config-gated rollback (evaluation_timeframe: M1, execution_rollback.go).
 package impulsepullback
 
 import (
@@ -24,7 +25,9 @@ import (
 )
 
 const ID strategy.StrategyID = "impulse_pullback"
-const Version = "v5"
+
+// Version v6 (S6, owner rules 23 Nov and 2 Dec 2026): setup and confirmation on M5, M1 execution only.
+const Version = "v6"
 
 // corridorUsableRoom is the share of the corridor's room a target may use: the last tenth is the edge itself, where price turns.
 const corridorUsableRoom = 0.9
@@ -50,11 +53,17 @@ type Config struct {
 	SwingFractalN, LevelMinimumTouches                                                      int
 	LevelClusterATR, LevelRoundStep, LevelMaxClusterSpan, DisplacementATR, DisplacementBody float64
 	RewardRiskLadder                                                                        []float64
+	// LegacyM1 is the v5 rollback (evaluation_timeframe: M1): evaluated on every closed M1 bar with an M1 confirmation. false (the default) is v6.
+	LegacyM1 bool
+	// ReferenceATRScale (v6): the M1-ATR-sized quantities of v5 (the reference proximity, the zone cap and the entry band around a level) are read in M5 ATR times this
+	// scale. 0.4 is the measured median of M1 ATR over the M5 setup ATR on the production XAU bars (16.6 / 41.2 pips = 0.395).
+	ReferenceATRScale float64
 }
 
 type Strategy struct {
 	cfg         Config
 	fingerprint string
+	frame       market.Timeframe // the frame the strategy is evaluated on: M5 (v6), or the rollback's
 
 	// Every refused setup is counted once, by the gate that refused it, for the engine's strategy_refused counter (strategy.RefusalReporter). Without it this lane's
 	// silence (no opportunity for days) cannot be told apart from a market with no setups.
@@ -98,7 +107,7 @@ func (s *Strategy) countRefusal(reason string, barTime int64, direction market.D
 	if s.refusals == nil {
 		s.refusals = map[strategy.Refusal]int64{}
 	}
-	s.refusals[strategy.Refusal{Reason: reason, Timeframe: market.M1}]++
+	s.refusals[strategy.Refusal{Reason: reason, Timeframe: s.frame}]++
 }
 
 // TakeRefusals returns the refusals counted since the last call and resets them (strategy.RefusalReporter).
@@ -118,7 +127,7 @@ func New(c strategy.Config) (strategy.Strategy, error) {
 	if err != nil {
 		return nil, fmt.Errorf("impulsepullback: %w", err)
 	}
-	return &Strategy{cfg: cfg, fingerprint: strategyutil.Fingerprint(string(c.ID), c.Version, c.Parameters)}, nil
+	return &Strategy{cfg: cfg, frame: evaluationFrame(cfg), fingerprint: strategyutil.Fingerprint(string(c.ID), c.Version, c.Parameters)}, nil
 }
 
 func parseConfig(params map[string]any) (Config, error) {
@@ -197,13 +206,31 @@ func parseConfig(params map[string]any) (Config, error) {
 		return Config{}, fmt.Errorf("invalid parameters")
 	}
 	cfg.CandleConfirmationOptional = !strategyutil.RequireCandleConfirmation(params)
+	if raw, present := params["evaluation_timeframe"]; present {
+		name, isString := raw.(string)
+		if !isString || name != "M5" && name != legacyFrameName {
+			return Config{}, fmt.Errorf("evaluation_timeframe must be %q (v6) or %q (the v5 rollback), got %v", "M5", legacyFrameName, raw)
+		}
+		cfg.LegacyM1 = name == legacyFrameName
+	}
+	cfg.ReferenceATRScale = 0.4
+	if _, present := params["reference_atr_scale"]; present {
+		if cfg.ReferenceATRScale, err = strategyutil.Float(params, "reference_atr_scale"); err != nil {
+			return Config{}, err
+		}
+		if !(cfg.ReferenceATRScale > 0) {
+			return Config{}, fmt.Errorf("reference_atr_scale must be > 0")
+		}
+	}
 	return cfg, nil
 }
 
 func (s *Strategy) ID() strategy.StrategyID { return ID }
 
-// RequiredTimeframes is M1 only: the Python lane ran once per closed M1 bar.
-func (s *Strategy) RequiredTimeframes() []market.Timeframe { return []market.Timeframe{market.M1} }
+// RequiredTimeframes is M5: v6 is evaluated once per closed M5 bar (M15 is read for the dealing range when present). The rollback's frame is execution_rollback.go's.
+func (s *Strategy) RequiredTimeframes() []market.Timeframe {
+	return []market.Timeframe{evaluationFrame(s.cfg)}
+}
 
 func (s *Strategy) allowsSymbol(symbol market.Symbol) bool {
 	if len(s.cfg.Symbols) == 0 {
@@ -240,36 +267,77 @@ type reference struct {
 	Touches            int
 }
 
+// readings are what the setup logic reads, whichever frame it was evaluated on: the closed M5 setup window, the context snapshot, the ATR that sizes the reference
+// (proximity, zone cap, entry band around a level) and the candles the confirmation is read on (M5 bars in v6).
+type readings struct {
+	m5                    []market.Candle
+	c                     strategyutil.ScalpContext
+	referenceATR, bandATR float64 // referenceATR is floored at three pips; bandATR sizes the entry band around a level reference
+	confirm               []market.Candle
+	now                   int64
+}
+
 func (s *Strategy) Evaluate(ctx *analysiscontext.MarketContext) []opportunity.Candidate {
 	if ctx == nil || !s.allowsSymbol(ctx.Symbol) {
 		return nil
 	}
-	m5tf, m1tf := ctx.Timeframes[market.M5], ctx.Timeframes[market.M1]
-	if m5tf == nil || m1tf == nil || len(m5tf.Candles) == 0 || len(m1tf.Candles) == 0 {
-		s.countRefusal(refusedNoFrames, 0, "")
+	var in readings
+	var ok bool
+	if s.cfg.LegacyM1 {
+		in, ok = s.legacyInputs(ctx)
+	} else {
+		in, ok = s.m5Inputs(ctx)
+	}
+	if !ok {
 		return nil
+	}
+	return s.setups(ctx, in)
+}
+
+// m5Inputs is v6's reading: the closed M5 bars only. The context snapshot is the last closed M5 bar (price = its close, the active range the last active_range_bars
+// bars including it), and the candles the reaction is read on are the closed M5 bars themselves.
+func (s *Strategy) m5Inputs(ctx *analysiscontext.MarketContext) (readings, bool) {
+	m5tf := ctx.Timeframes[market.M5]
+	if m5tf == nil || len(m5tf.Candles) == 0 {
+		s.countRefusal(refusedNoFrames, 0, "")
+		return readings{}, false
 	}
 	cfg := s.cfg
-	m1All := m1tf.Candles
-	now := m1All[len(m1All)-1].Time
-	closeAt := now + 60
-	m5 := closedBy(m5tf.Candles, closeAt, 5, cfg.SetupWindowBars)
-	m1 := m1All
-	if len(m1) > cfg.ConfirmationWindowBars {
-		m1 = m1[len(m1)-cfg.ConfirmationWindowBars:]
+	all := m5tf.Candles
+	now := all[len(all)-1].Time
+	m5 := all
+	if len(m5) > cfg.SetupWindowBars {
+		m5 = m5[len(m5)-cfg.SetupWindowBars:]
 	}
-	if len(m5) == 0 || len(m1) == 0 {
-		s.countRefusal(refusedNoFrames, now, "")
-		return nil
-	}
-	c, ok := strategyutil.BuildScalpContext(strategyutil.ScalpContextConfig{
-		PipSize: cfg.PipSize, ContextMaxAgeSeconds: cfg.ContextMaxAgeSeconds, ContextATRBars: cfg.ContextATRBars,
-		ActiveRangeBars: cfg.ActiveRangeBars, ConfirmationWindowBars: cfg.ConfirmationWindowBars,
-	}, m5, m1All, now)
-	if !ok {
+	last := m5[len(m5)-1]
+	if math.IsNaN(last.Close) || math.IsInf(last.Close, 0) || last.Close <= 0 {
 		s.countRefusal(refusedNoContext, now, "")
-		return nil
+		return readings{}, false
 	}
+	active := m5
+	if len(active) > cfg.ActiveRangeBars {
+		active = active[len(active)-cfg.ActiveRangeBars:]
+	}
+	activeLow, activeHigh := active[0].Low, active[0].High
+	for _, b := range active[1:] {
+		activeLow, activeHigh = math.Min(activeLow, b.Low), math.Max(activeHigh, b.High)
+	}
+	if activeHigh <= activeLow {
+		s.countRefusal(refusedNoContext, now, "")
+		return readings{}, false
+	}
+	atr := strategyutil.SetupATR(m5, cfg.ContextATRBars, cfg.PipSize)
+	c := strategyutil.ScalpContext{
+		ATR: atr, M1ATR: atr * cfg.ReferenceATRScale, Price: last.Close, CloseAt: last.Time + 300, ActiveLow: activeLow, ActiveHigh: activeHigh,
+		BuyRoomPips: (activeHigh - last.Close) / cfg.PipSize, SellRoomPips: (last.Close - activeLow) / cfg.PipSize,
+	}
+	return readings{m5: m5, c: c, referenceATR: math.Max(c.M1ATR, cfg.PipSize*3), bandATR: c.M1ATR, confirm: m5, now: now}, true
+}
+
+// setups is the strategy's decision on one reading: the dealing range, the impulse and its pullback, the reference, the confirmation, the stop and the target.
+func (s *Strategy) setups(ctx *analysiscontext.MarketContext, in readings) []opportunity.Candidate {
+	cfg := s.cfg
+	m5, c, now, m1 := in.m5, in.c, in.now, in.confirm
 	source := m5
 	if m15tf := ctx.Timeframes[market.M15]; m15tf != nil {
 		if m15 := closedBy(m15tf.Candles, c.CloseAt, 15, cfg.DealingWindowBars); len(m15) > 0 {
@@ -279,7 +347,7 @@ func (s *Strategy) Evaluate(ctx *analysiscontext.MarketContext) []opportunity.Ca
 	position, hasPosition := strategyutil.ScalpDealingPosition(source, c.Price, fib.Config{})
 
 	levels, zones := scalpStructure(cfg, m5)
-	buffer := strategyutil.ScalpBuffer(c.M1ATR, cfg.BufferM1ATRMultiple, cfg.PipSize, cfg.MaximumSpreadPips, cfg.BufferMinSpreadMultiple)
+	buffer := strategyutil.ScalpBuffer(in.bandATR, cfg.BufferM1ATRMultiple, cfg.PipSize, cfg.MaximumSpreadPips, cfg.BufferMinSpreadMultiple)
 	closes := make([]float64, len(m5))
 	for i, bar := range m5 {
 		closes[i] = bar.Close
@@ -299,7 +367,7 @@ func (s *Strategy) Evaluate(ctx *analysiscontext.MarketContext) []opportunity.Ca
 			s.countRefusal(refusedImpulseRejected, ev.BarTime, direction)
 			continue
 		}
-		m1ATR := math.Max(c.M1ATR, cfg.PipSize*3)
+		m1ATR := in.referenceATR
 		structureATR := math.Max(c.ATR, cfg.PipSize*3)
 		displacement := ev.ImpulseLen / structureATR
 		if displacement < cfg.ImpulseDisplacementATR || ev.BodyDominance < cfg.ImpulseBodyDominance {
@@ -319,9 +387,9 @@ func (s *Strategy) Evaluate(ctx *analysiscontext.MarketContext) []opportunity.Ca
 			s.countRefusal(refusedReferenceTooWide, ev.BarTime, direction)
 			continue
 		}
-		confirm, confirmed := strategyutil.ConfirmM1Execution(m1, direction, ref.Level, buffer, cfg.ConfirmationLookbackBars)
+		confirm, confirmed := strategyutil.ConfirmReaction(m1, direction, ref.Level, buffer, cfg.ConfirmationLookbackBars)
 		if !confirmed && cfg.CandleConfirmationOptional {
-			confirm, _ = strategyutil.TouchM1Execution(m1, direction, ref.Level, buffer, cfg.ConfirmationLookbackBars)
+			confirm, _ = strategyutil.TouchReaction(m1, direction, ref.Level, buffer, cfg.ConfirmationLookbackBars)
 		}
 		if confirm.Time == 0 {
 			s.countRefusal(refusedNoM1Confirmation, ev.BarTime, direction)
@@ -378,9 +446,12 @@ func (s *Strategy) Evaluate(ctx *analysiscontext.MarketContext) []opportunity.Ca
 			pullbackRatio: ev.MeanPullbackBody / ev.MeanImpulseBody, maxPullbackRatio: cfg.PullbackCorrectiveRatio, referenceTouches: ref.Touches,
 			buy: direction == market.Buy, price: c.Price, reference: worst, atr: structureATR, rewardPips: targetPips, corridorRoomPips: room * corridorUsableRoom, stop: stop,
 		})
-		evidence := []string{"m5_qualified_impulse", "m1_bounded_pullback"}
+		evidence := []string{"m5_qualified_impulse", "m5_bounded_pullback"}
+		if cfg.LegacyM1 {
+			evidence = []string{"m5_qualified_impulse", "m1_bounded_pullback"}
+		}
 		if confirmed {
-			evidence = append(evidence, "m1_continuation_trigger")
+			evidence = append(evidence, map[bool]string{true: "m1_continuation_trigger", false: "m5_continuation_trigger"}[cfg.LegacyM1])
 		} else {
 			evidence = append(evidence, strategyutil.CandleConfirmationOptionalEvidence)
 		}

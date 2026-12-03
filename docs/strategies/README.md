@@ -30,7 +30,7 @@ opportunities trades: Algo Bot correlates them per thesis afterwards
 | `round_number` | v1 | M5 | XAU: stop runs at gold handles (sweep, reclaim, structure shift) and accepted breaks of a handle (retest); one episode per handle and side per day | [round_number](round_number.md) |
 | `asia_range` | v3 | M15 range, M5 | XAU: London's raid of the finalized Asia range (sweep, reclaim, structure shift) or its acceptance (retest); one thesis per edge per day; entry band 30 pips (the XAU minimum entry zone) | [asia_range](asia_range.md) |
 | `shock_retest` | v3 | M5, M15, H1 structure; M5 retest | XAU: the first pullback (found on M5, M15 or H1) into the 50 to 61.8 percent retracement of a price-defined volatility shock, rejected in the shock direction; band widened on its distal edge to the 30-pip minimum entry zone; stop behind the retest extreme, target the shock extreme or its 1.272 extension | [shock_retest](shock_retest.md) |
-| `impulse_pullback` | v5 | M5, M1 | XAU scalp: M5 impulse, corrective pullback to structure, M1 confirmation | [impulse_pullback](impulse_pullback.md) |
+| `impulse_pullback` | v6 | M5 (M1 only executes) | XAU scalp: M5 impulse, corrective pullback to structure, M5 confirmation | [impulse_pullback](impulse_pullback.md) |
 | `range_scalp` | v2 | M5 | XAU scalp: in a sideways M5 range, the probe of an edge that closes back inside is faded at market | [range_scalp](range_scalp.md) |
 | `impulse_retrace` | v2 | M5 | XAU scalp, every session: the first retrace to the midpoint of a 2 ATR M5 displacement bar, in the impulse direction | [impulse_retrace](impulse_retrace.md) |
 
