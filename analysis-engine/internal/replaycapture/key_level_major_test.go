@@ -44,7 +44,7 @@ func replayKL(t *testing.T, capture *replaycapture.Capture, model string, rec *t
 	default:
 		opts.StrategyParameters = map[string]map[string]any{"key_level": {"level_model": model}}
 	}
-	result, err := replaycapture.Replay(doc, capture, market.M5, opts)
+	result, err := memoReplay(doc, capture, market.M5, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,6 +113,7 @@ func ruleSet(c opportunity.Candidate) string {
 
 // v13 publishes only at major levels, with the facts that made them major; the entry, the stop and the structure are those of the v12 steps on the major band.
 func TestKL13PublishesOnlyAtMajorLevels(t *testing.T) {
+	t.Parallel()
 	list := replayKL(t, loadFixture(t, majorFixture), "v13", nil, nil)
 	if len(list) != 2 {
 		t.Fatalf("two major-level setups on these bars, got %d", len(list))
@@ -139,6 +140,7 @@ func TestKL13PublishesOnlyAtMajorLevels(t *testing.T) {
 
 // The same bars under level_model swing are v12: 43 setups (the rollback is the deletion of the XAU override).
 func TestKL13SwingModelIsV12OnXAU(t *testing.T) {
+	t.Parallel()
 	v12 := replayKL(t, loadFixture(t, majorFixture), "swing", nil, nil)
 	if len(v12) != 43 {
 		t.Fatalf("level_model swing publishes the v12 setups: %d", len(v12))
@@ -153,6 +155,7 @@ func TestKL13SwingModelIsV12OnXAU(t *testing.T) {
 // A minor level with a swept M5 reaction is refused: on the 13 Nov bars v12 published a swept BUY off an M15 swing level (one reaction, no span) at 08:20; v13
 // counts it minor_level and publishes nothing there.
 func TestKL13RefusesASweptReactionAtAMinorLevel(t *testing.T) {
+	t.Parallel()
 	const at int64 = 1794459600
 	v12 := replayKL(t, loadFixture(t, xauFixture), "swing", nil, nil)
 	swept := findAt(v12, at, market.Buy)
@@ -175,6 +178,7 @@ func TestKL13RefusesASweptReactionAtAMinorLevel(t *testing.T) {
 
 // Regression: every v12 setup of the 13 Nov fixture, the book level its reaction band overlaps as of that bar, and why v13 does not publish it.
 func TestKL13NamesEveryV12SetupItDrops(t *testing.T) {
+	t.Parallel()
 	why := map[int64]string{
 		1794455100: "major S",   // PDL (H1 band 3979.12-3986.16): major, but no M5 reaction off that band passed the v12 steps on this bar
 		1794459600: "minor",     // M15 swing cluster at 3974.01: one reaction, no span (W needs 2 over 8 h)
@@ -243,6 +247,7 @@ func TestKL13NamesEveryV12SetupItDrops(t *testing.T) {
 
 // No look-ahead: cutting the bars before the 17 Nov 07:00 bar removes that setup and nothing published earlier changes.
 func TestKL13HasNoLookAhead(t *testing.T) {
+	t.Parallel()
 	cut := loadFixture(t, majorFixture)
 	for tf, rows := range cut.Timeframes {
 		var kept [][]float64
@@ -266,6 +271,7 @@ func TestKL13HasNoLookAhead(t *testing.T) {
 // BUY and SELL are mirrors: the bars reflected about 7600 (a $100 handle, so the round grid reflects onto itself; PDH and PDL swap) publish the two setups as SELLs
 // with the entry, the stop and the structure reflected exactly.
 func TestKL13MirroredBuyAndSell(t *testing.T) {
+	t.Parallel()
 	mirrored := loadFixture(t, majorFixture)
 	for tf, rows := range mirrored.Timeframes {
 		out := make([][]float64, len(rows))
@@ -290,6 +296,7 @@ func TestKL13MirroredBuyAndSell(t *testing.T) {
 
 // FX keeps level_model swing: the shipped configuration and an explicit swing give the same GBPUSD candidates (FX byte-identity against v12 is proven by replay).
 func TestKL13FXIsTheSwingModel(t *testing.T) {
+	t.Parallel()
 	shipped := replayKL(t, loadFixture(t, gbpusdFixture), "", nil, nil)
 	swing := replayKL(t, loadFixture(t, gbpusdFixture), "swing", nil, nil)
 	if len(shipped) == 0 || len(shipped) != len(swing) {

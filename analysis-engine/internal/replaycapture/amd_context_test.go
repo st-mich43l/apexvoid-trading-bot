@@ -15,12 +15,13 @@ import (
 )
 
 func TestAMDContextOfEveryReplayedOpportunity(t *testing.T) {
+	t.Parallel()
 	doc, err := config.ResolveDocument("../../../config/apexvoid.yml")
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := load(t)
-	result, err := replaycapture.Replay(doc, capture(map[string][][]float64{"M15": s.M15, "H1": s.H1}), market.M15, replaycapture.Options{})
+	result, err := memoReplay(doc, capture(map[string][][]float64{"M15": s.M15, "H1": s.H1}), market.M15, replaycapture.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -295,3 +295,34 @@ func (r *Recorder) Snapshot() ([]DurationSample, []CountSample) {
 	}
 	return durations, counts
 }
+
+// Merge adds everything other recorded to r. A replay whose result is reused records into its own Recorder once; each caller that asked for the same replay merges it
+// into the Recorder it holds.
+func (r *Recorder) Merge(other *Recorder) {
+	if other == nil || other == r {
+		return
+	}
+	other.mu.Lock()
+	durations, durationN, counts := make(map[key]time.Duration, len(other.durations)), make(map[key]int64, len(other.durationN)), make(map[key]int64, len(other.counts))
+	for k, v := range other.durations {
+		durations[k] = v
+	}
+	for k, v := range other.durationN {
+		durationN[k] = v
+	}
+	for k, v := range other.counts {
+		counts[k] = v
+	}
+	other.mu.Unlock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for k, v := range durations {
+		r.durations[k] += v
+	}
+	for k, v := range durationN {
+		r.durationN[k] += v
+	}
+	for k, v := range counts {
+		r.counts[k] += v
+	}
+}

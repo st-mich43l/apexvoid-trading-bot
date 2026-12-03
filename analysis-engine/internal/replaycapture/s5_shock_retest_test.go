@@ -30,7 +30,7 @@ func s5Replay(t *testing.T, capture *replaycapture.Capture, id string, params ma
 	if params != nil {
 		opts.StrategyParameters = map[string]map[string]any{id: params}
 	}
-	result, err := replaycapture.Replay(doc, capture, market.M5, opts)
+	result, err := memoReplay(doc, capture, market.M5, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,6 +88,7 @@ func s5Only(t *testing.T, capture *replaycapture.Capture, params map[string]any,
 // refused the thin zone. v3 widens the distal edge to the minimum: a 30-pip band whose proximal edge is where the retest was, the stop beyond the widened band and
 // inside the 50-70 pip envelope (a stop under 50 is marked floor), the evidence code present.
 func TestS5XAURealBarsPublishAWidenedBandShock(t *testing.T) {
+	t.Parallel()
 	c := s5Only(t, loadFixture(t, s5ShockFixture), nil, nil)
 	if c.StrategyVersion != "v3" || !evidenceHas(c, strategyutil.EntryBandWidenedEvidence) || c.Direction != market.Sell {
 		t.Fatalf("version %s direction %s evidence %v", c.StrategyVersion, c.Direction, c.Evidence)
@@ -110,6 +111,7 @@ func TestS5XAURealBarsPublishAWidenedBandShock(t *testing.T) {
 
 // The mirror image of the market gives the mirror image of the setup (SELL becomes BUY, every price p becomes 8000-p).
 func TestS5MirroredMarketGivesTheMirroredSetup(t *testing.T) {
+	t.Parallel()
 	sell := s5Only(t, loadFixture(t, s5ShockFixture), nil, nil)
 	buy := s5Only(t, s5Reflected(loadFixture(t, s5ShockFixture), s5Reflect), nil, nil)
 	if buy.Direction != market.Buy || !s5Near(buy.Entry.Low, s5Reflect-sell.Entry.High) || !s5Near(buy.Entry.High, s5Reflect-sell.Entry.Low) ||
@@ -121,6 +123,7 @@ func TestS5MirroredMarketGivesTheMirroredSetup(t *testing.T) {
 // Rollback: widen_to_minimum_zone false and structure_timeframes [M5] is v2: the 12-pip band is published as it is and the engine refuses the thin zone, so nothing
 // publishes and the refusal is counted entry_zone_below_minimum_width (the defect this PR fixes).
 func TestS5RollbackRestoresVersionTwo(t *testing.T) {
+	t.Parallel()
 	rec := telemetry.NewRecorder()
 	rollback := map[string]any{"widen_to_minimum_zone": false, "structure_timeframes": []any{"M5"}}
 	list := s5Replay(t, loadFixture(t, s5ShockFixture), "shock_retest", rollback, rec)
@@ -131,6 +134,7 @@ func TestS5RollbackRestoresVersionTwo(t *testing.T) {
 
 // New and moved refusals are counted on the frame the shock was found on, and the thin-zone refusal of the engine is gone.
 func TestS5RefusalsCarryTheFrame(t *testing.T) {
+	t.Parallel()
 	rec := telemetry.NewRecorder()
 	s5Only(t, loadFixture(t, s5ShockFixture), nil, rec)
 	got := s5Refusals(rec)
@@ -141,6 +145,7 @@ func TestS5RefusalsCarryTheFrame(t *testing.T) {
 
 // No look-ahead: cut after the bar that created the setup it is identical; cut before that bar it does not exist.
 func TestS5TruncatedHistoryIsIdentical(t *testing.T) {
+	t.Parallel()
 	cutAt := func(limit int64) *replaycapture.Capture {
 		c := loadFixture(t, s5ShockFixture)
 		for tf, rows := range c.Timeframes {

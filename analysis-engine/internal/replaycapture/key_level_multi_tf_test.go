@@ -54,7 +54,7 @@ func replayKeyLevel(t *testing.T, capture *replaycapture.Capture, params map[str
 		merged[k] = v
 	}
 	opts.StrategyParameters = map[string]map[string]any{"key_level": merged}
-	result, err := replaycapture.Replay(doc, capture, market.M5, opts)
+	result, err := memoReplay(doc, capture, market.M5, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,6 +97,7 @@ func evidenceHas(c opportunity.Candidate, code string) bool {
 
 // A setup found on each listed frame publishes, and carries the frame it was found on (never the confirming M5 frame unless the level is an M5 one).
 func TestKeyLevelPublishesASetupFoundOnEachListedFrame(t *testing.T) {
+	t.Parallel()
 	xau := replayKeyLevel(t, loadFixture(t, xauFixture), nil)
 	m15 := findAt(xau, xauM15OnlyBuy, market.Buy)
 	if m15 == nil || m15.Structure == nil || m15.Structure.Timeframe != market.M15 || m15.StructureTimeframe != market.M15 || !evidenceHas(*m15, "structure_tf_m15") {
@@ -123,6 +124,7 @@ func TestKeyLevelPublishesASetupFoundOnEachListedFrame(t *testing.T) {
 
 // A setup found only on a frame that is not listed does not publish.
 func TestKeyLevelDoesNotPublishASetupFoundOnlyOnAnUnlistedFrame(t *testing.T) {
+	t.Parallel()
 	xau := replayKeyLevel(t, loadFixture(t, xauFixture), structureFrames("M5", "H1"))
 	if c := findAt(xau, xauM15OnlyBuy, market.Buy); c != nil {
 		t.Fatalf("the M15-only level must not publish when M15 is not listed: %+v", c.Structure)
@@ -147,6 +149,7 @@ func TestKeyLevelDoesNotPublishASetupFoundOnlyOnAnUnlistedFrame(t *testing.T) {
 // The setup that lost under v11 (13 Nov 11:20 UTC SELL, full stop, -1R): v12 still takes it, as the M15 level, with the SAME reaction, stop and target; listing only M5
 // gives the v11 band back.
 func TestKeyLevelRegressionTheV11LoserIsTakenOffTheM15BandWithTheSameStop(t *testing.T) {
+	t.Parallel()
 	capture := loadFixture(t, xauFixture)
 	v12 := findAt(replayKeyLevel(t, capture, nil), xauSellCreated, market.Sell)
 	if v12 == nil {
@@ -167,6 +170,7 @@ func TestKeyLevelRegressionTheV11LoserIsTakenOffTheM15BandWithTheSameStop(t *tes
 // A structure with no M5 reaction does not publish: the confirming bar is replaced by one that never reaches the band (the Key Level setup of that bar is gone; nothing else
 // is published on it).
 func TestKeyLevelNeedsAnM5Reaction(t *testing.T) {
+	t.Parallel()
 	capture := loadFixture(t, xauFixture)
 	rows := capture.Timeframes["M5"]
 	for i, r := range rows {
@@ -187,6 +191,7 @@ func TestKeyLevelNeedsAnM5Reaction(t *testing.T) {
 
 // No look-ahead: the setup is published when its confirming M5 bar closes and not before, and nothing that was published earlier changes when history is cut.
 func TestKeyLevelHasNoLookAhead(t *testing.T) {
+	t.Parallel()
 	full := loadFixture(t, xauFixture)
 	cut := loadFixture(t, xauFixture)
 	for tf, rows := range cut.Timeframes {
@@ -219,6 +224,7 @@ func TestKeyLevelHasNoLookAhead(t *testing.T) {
 
 // BUY and SELL are exact mirrors: the M15 setup of the XAU fixture, reflected about 3900, is the same setup the other way round.
 func TestKeyLevelMirroredBuyAndSell(t *testing.T) {
+	t.Parallel()
 	capture := loadFixture(t, xauFixture)
 	mirrored := loadFixture(t, xauFixture)
 	for tf, rows := range mirrored.Timeframes {

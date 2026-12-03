@@ -96,7 +96,7 @@ func replayWithOptions(t *testing.T, c *replaycapture.Capture, primary market.Ti
 	if parameters != nil {
 		opts.StrategyParameters = map[string]map[string]any{"trendline": parameters}
 	}
-	result, err := replaycapture.Replay(doc, c, primary, opts)
+	result, err := memoReplay(doc, c, primary, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,6 +139,7 @@ func only(t *testing.T, got []opportunity.Candidate) opportunity.Candidate {
 }
 
 func TestTwoAnchorsAreEnoughOnEachTimeframe(t *testing.T) {
+	t.Parallel()
 	s := load(t)
 	start := int64(1_800_000_000)
 	// The second anchor is the 161st M15 bar of the fixture (the bar count, not the clock, is what the M5 reading keeps: the real window spans a weekend).
@@ -235,6 +236,7 @@ func hasEvidence(o opportunity.Candidate, code string) bool {
 // len-6 of the fixture and its confirmation closes with the bar at len-4 (B + 2 bars): with the data up to B + 1 there is no line and no opportunity, with the
 // confirming close there is exactly one.
 func TestNoLookaheadAroundPivotConfirmation(t *testing.T) {
+	t.Parallel()
 	s := load(t)
 	last := len(s.M15)
 	for keep, want := range map[int]int{last - 5: 0, last - 4: 0, last - 3: 1} {
@@ -248,6 +250,7 @@ func TestNoLookaheadAroundPivotConfirmation(t *testing.T) {
 // Reaction evidence older than the lookback does not execute: with a two-bar window the reaction at B (two bars before the close that confirms B) is already stale,
 // and nothing is backdated or published later.
 func TestStaleSecondTouchEvidenceDoesNotExecute(t *testing.T) {
+	t.Parallel()
 	s := load(t)
 	c := capture(map[string][][]float64{"M15": s.M15, "H1": s.H1})
 	if n := len(replayTrendline(t, c, market.M15, nil)); n != 1 {
@@ -261,6 +264,7 @@ func TestStaleSecondTouchEvidenceDoesNotExecute(t *testing.T) {
 
 // A line with no structural target room is not published and no target is made up.
 func TestInsufficientTargetRoomIsRefused(t *testing.T) {
+	t.Parallel()
 	s := load(t)
 	c := capture(map[string][][]float64{"M15": s.M15, "H1": s.H1})
 	if got := replayTrendline(t, c, market.M15, map[string]any{"minimum_target_distance_atr": 60.0}); len(got) != 0 {
@@ -270,6 +274,7 @@ func TestInsufficientTargetRoomIsRefused(t *testing.T) {
 
 // M5 and M15 are independent setups of one strategy: each is published when its own frame is valid, whatever the other frame shows.
 func TestEachTimeframeDecidesOnItsOwnFrame(t *testing.T) {
+	t.Parallel()
 	s := load(t)
 	start := int64(1_800_000_000)
 	m5 := reread(s.M15, start, 300)
@@ -299,6 +304,7 @@ func TestEachTimeframeDecidesOnItsOwnFrame(t *testing.T) {
 
 // Replay and restart: the same bars give the same opportunities, and a restart that starts from later history (fewer bars before the line) gives the same ids.
 func TestIdentityIsStableAcrossReplayAndRestart(t *testing.T) {
+	t.Parallel()
 	s := load(t)
 	full := replayTrendline(t, capture(map[string][][]float64{"M15": s.M15, "H1": s.H1}), market.M15, nil)
 	again := replayTrendline(t, capture(map[string][][]float64{"M15": s.M15, "H1": s.H1}), market.M15, nil)

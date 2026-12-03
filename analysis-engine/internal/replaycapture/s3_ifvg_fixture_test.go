@@ -29,7 +29,7 @@ func s3Replay(t *testing.T, capture *replaycapture.Capture, params map[string]an
 	if params != nil {
 		opts.StrategyParameters = map[string]map[string]any{"ifvg": params}
 	}
-	result, err := replaycapture.Replay(doc, capture, market.M5, opts)
+	result, err := memoReplay(doc, capture, market.M5, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,6 +65,7 @@ func s3Near(a, b float64) bool { return math.Abs(a-b) <= 0.02 }
 
 // The shipped v4 publishes the two confirmed setups production traded, the 30-pip widened band, and no bare touch.
 func TestS3XAURealBarsPublishConfirmedSetupsAndTheWidenedBand(t *testing.T) {
+	t.Parallel()
 	got := s3ByTime(s3Replay(t, loadFixture(t, s3Fixture), nil, nil))
 	if len(got) != 3 {
 		t.Fatalf("want the three confirmed setups, got %d: %v", len(got), got)
@@ -101,6 +102,7 @@ func TestS3XAURealBarsPublishConfirmedSetupsAndTheWidenedBand(t *testing.T) {
 
 // The mirror image of the market gives the mirror image of every setup (SELL becomes BUY, price p becomes 8000-p).
 func TestS3MirroredMarketGivesTheMirroredSetups(t *testing.T) {
+	t.Parallel()
 	sell := s3ByTime(s3Replay(t, loadFixture(t, s3Fixture), nil, nil))
 	buy := s3ByTime(s3Replay(t, s5Reflected(loadFixture(t, s3Fixture), s3Reflect), nil, nil))
 	if len(sell) != 3 || len(buy) != 3 {
@@ -118,6 +120,7 @@ func TestS3MirroredMarketGivesTheMirroredSetups(t *testing.T) {
 // Rollback (require_confirmation false, widen_to_minimum_zone false, structure_timeframes [M5]) is v3: the bare first touch publishes with the optional-confirmation marker, the
 // widened-band setup keeps its thin band and the engine refuses it.
 func TestS3RollbackRestoresVersionThree(t *testing.T) {
+	t.Parallel()
 	rec := telemetry.NewRecorder()
 	rollback := map[string]any{"require_confirmation": false, "widen_to_minimum_zone": false, "structure_timeframes": []any{"M5"}}
 	got := s3ByTime(s3Replay(t, loadFixture(t, s3Fixture), rollback, rec))
@@ -142,6 +145,7 @@ func TestS3RollbackRestoresVersionThree(t *testing.T) {
 
 // New refusals are counted by the strategy, on the frame the gap lives on.
 func TestS3RefusalsAreCounted(t *testing.T) {
+	t.Parallel()
 	rec := telemetry.NewRecorder()
 	s3Replay(t, loadFixture(t, s3Fixture), nil, rec)
 	_, counts := rec.Snapshot()
@@ -160,6 +164,7 @@ func TestS3RefusalsAreCounted(t *testing.T) {
 
 // No look-ahead: cut after the bar that created a setup it is identical; cut before that bar it does not exist.
 func TestS3TruncatedHistoryIsIdentical(t *testing.T) {
+	t.Parallel()
 	cutAt := func(limit int64) *replaycapture.Capture {
 		c := loadFixture(t, s3Fixture)
 		for tf, rows := range c.Timeframes {
@@ -201,6 +206,7 @@ func s3FXOnly(t *testing.T, capture *replaycapture.Capture, params map[string]an
 }
 
 func TestS3M15GapIsPublishedOnItsFrame(t *testing.T) {
+	t.Parallel()
 	c := s3FXOnly(t, loadFixture(t, s3FXFixture), nil)
 	if c.Direction != market.Sell || c.StructureTimeframe != market.M15 || c.Structure == nil || c.Structure.Timeframe != market.M15 || !evidenceHas(c, "structure_tf_m15") {
 		t.Fatalf("direction %s frame %q structure %+v evidence %v", c.Direction, c.StructureTimeframe, c.Structure, c.Evidence)
@@ -217,6 +223,7 @@ func TestS3M15GapIsPublishedOnItsFrame(t *testing.T) {
 }
 
 func TestS3M15MirrorAndRollback(t *testing.T) {
+	t.Parallel()
 	sell := s3FXOnly(t, loadFixture(t, s3FXFixture), nil)
 	buy := s3FXOnly(t, s5Reflected(loadFixture(t, s3FXFixture), s3FXReflect), nil)
 	if buy.Direction != market.Buy || buy.StructureTimeframe != market.M15 || math.Abs(buy.Entry.Low-(s3FXReflect-sell.Entry.High)) > 1e-6 || math.Abs(buy.Entry.High-(s3FXReflect-sell.Entry.Low)) > 1e-6 ||
