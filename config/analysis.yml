@@ -845,10 +845,18 @@ analysis:
     # to an unmitigated M5 zone or a nearby key level whose role agrees, confirmed by
     # a closed M1 bar, with the shared stop/target book. XAU only.
     impulse_pullback:
+      # v6 (S6, owner rules 23 Nov and 2 Dec 2026): M1 is execution only. The strategy is evaluated on every closed M5 bar (it was on every closed M1 bar), its context snapshot is
+      # the last closed M5 bar, and the reaction at the reference is an M5 candle (the newest confirmation_lookback_bars closed M5 bars; it was an M1 candle). The stop is
+      # unchanged from v4: behind the deeper of the reference and the M5 pullback extreme plus buffer_m5_atr_multiple x the M5 ATR. The quantities v5 sized in M1 ATR (the
+      # reference proximity, the zone cap, the entry band around a level) are read in M5 ATR times reference_atr_scale (0.4: the measured median of M1 ATR over the M5 setup
+      # ATR on the production XAU bars). context_max_age_seconds is no longer read and confirmation_window_bars only bounds the rollback. Candidates are observed on M5, so the
+      # Algo Bot's scope for this strategy accepts M5 as well as M1 (deploy it first). ROLLBACK: evaluation_timeframe: M1 and version: v5 (the candidate ids carry the code's v6).
+      version: v6
+      evaluation_timeframe: M5
+      reference_atr_scale: 0.4
       # v5 (SQ-1): the corridor room is measured from the worst planned entry (not the context price) and is what the room quality reads; the selected ladder rung is not
       # scored as room. v4 (docs/strategies/impulse_pullback.md): the stop sits behind the deeper of the reference and the pullback's own extreme, with an M5-ATR buffer
       # (buffer_m5_atr_multiple x the structure ATR, at least buffer_minimum_spread_multiple x maximum_spread_pips). Bounds: auto_algo.strategies.scalping.stop.
-      version: v5
       enabled: true
       symbols: [XAU]
       setup_window_bars: 120

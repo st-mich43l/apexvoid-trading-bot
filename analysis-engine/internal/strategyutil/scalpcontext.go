@@ -206,7 +206,7 @@ func tailCandles(bars []market.Candle, n int) []market.Candle {
 	return bars
 }
 
-// M1Confirmation is the newest closed M1 bar that confirms an M5 setup.
+// M1Confirmation is the newest closed bar (an M1 bar in v5, an M5 bar in Impulse Pullback v6) that confirms an M5 setup.
 type M1Confirmation struct {
 	Close float64
 	Time  int64
@@ -218,6 +218,12 @@ type M1Confirmation struct {
 // back on the right side of it). M1 is a confirmation frame, never a source of
 // structure.
 func ConfirmM1Execution(m1 []market.Candle, direction market.Direction, level, tolerance float64, lookback int) (M1Confirmation, bool) {
+	return ConfirmReaction(m1, direction, level, tolerance, lookback)
+}
+
+// ConfirmReaction is ConfirmM1Execution on whatever closed candles it is given (Impulse Pullback v6 reads M5 bars): among the newest `lookback` bars, the latest one that
+// closes in the trade direction and interacted with the level.
+func ConfirmReaction(m1 []market.Candle, direction market.Direction, level, tolerance float64, lookback int) (M1Confirmation, bool) {
 	if len(m1) == 0 {
 		return M1Confirmation{}, false
 	}
@@ -250,6 +256,11 @@ func ConfirmM1Execution(m1 []market.Candle, direction market.Direction, level, t
 // newest `lookback` closed M1 bars, the latest one that interacted with the level (wick within `tolerance` of it, close back on the right side
 // of it) whatever its colour. It is a touch, not a confirmation: callers must not report it as one.
 func TouchM1Execution(m1 []market.Candle, direction market.Direction, level, tolerance float64, lookback int) (M1Confirmation, bool) {
+	return TouchReaction(m1, direction, level, tolerance, lookback)
+}
+
+// TouchReaction is TouchM1Execution on whatever closed candles it is given.
+func TouchReaction(m1 []market.Candle, direction market.Direction, level, tolerance float64, lookback int) (M1Confirmation, bool) {
 	if len(m1) == 0 {
 		return M1Confirmation{}, false
 	}
