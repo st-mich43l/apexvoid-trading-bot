@@ -138,6 +138,8 @@ type Evaluation struct {
 	// Context is the canonical context the strategies just read. Observers
 	// must treat it as read-only.
 	Context *analysiscontext.MarketContext
+	// SwingStages is the HTF swing plan's stage of every live and recently ended point of interest as this bar left it (empty when the strategy did not evaluate).
+	SwingStages []opportunity.SwingContext
 }
 
 // LoadSettings reads every Analysis Engine V2 config leaf this package

@@ -98,7 +98,9 @@ func (s *Strategy) EvaluateClosed(ctx *context.MarketContext, closed market.Time
 		}
 		candidates = append(candidates, r.candidates...)
 		if r.d1Flipped {
-			s.endAllOfSide(v, current, endReasons, now)
+			s.endAllOfSide(v, current, endReasons, now, ReasonD1BiasFlipped)
+		} else if r.sideEnd != "" {
+			s.endAllOfSide(v, current, endReasons, now, r.sideEnd)
 		}
 	}
 	s.track(current, endReasons, now)
@@ -110,8 +112,9 @@ type endNote struct {
 	at     int64
 }
 
-// endAllOfSide marks every reported point of interest of the side whose D1 bias is gone as ended by the D1 flip.
-func (s *Strategy) endAllOfSide(v *view, current map[string]opportunity.SwingContext, notes map[string]endNote, now int64) {
+// endAllOfSide marks every reported point of interest of a side whose chain stopped for a reason that ends the plan (the D1 bias flipped, the H4 zone was closed
+// through or mitigated) as ended by that reason. A side has one point of interest at a time (the one the last H4 break originated).
+func (s *Strategy) endAllOfSide(v *view, current map[string]opportunity.SwingContext, notes map[string]endNote, now int64, reason string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	want := string(market.Buy)
@@ -121,7 +124,7 @@ func (s *Strategy) endAllOfSide(v *view, current map[string]opportunity.SwingCon
 	for id, last := range s.reported {
 		if last.Direction == want {
 			if _, live := current[id]; !live {
-				notes[id] = endNote{reason: ReasonD1BiasFlipped, at: now}
+				notes[id] = endNote{reason: reason, at: now}
 			}
 		}
 	}
@@ -132,6 +135,8 @@ type result struct {
 	ended      map[string]endNote
 	candidates []opportunity.Candidate
 	d1Flipped  bool
+	// sideEnd is set when the point of interest of this side is gone for a reason that ends a plan (h4_poi_invalidated, h4_poi_mitigated).
+	sideEnd string
 }
 
 func (s *Strategy) refuse(reason, id string) {
@@ -184,6 +189,11 @@ func (s *Strategy) track(current map[string]opportunity.SwingContext, notes map[
 		}
 		note, known := notes[id]
 		if !known {
+			if last.Stage == opportunity.SwingStageArmed {
+				// An armed plan only lost its arming (price moved away from the zone): no plan ended, nothing to tell. It is announced again if it re-arms.
+				delete(s.reported, id)
+				continue
+			}
 			note = endNote{reason: "no_longer_valid", at: now}
 		}
 		last.Stage, last.Reason, last.EndedAt = opportunity.SwingStageEnded, note.reason, note.at
@@ -244,6 +254,9 @@ func (s *Strategy) analyze(v *view, executable bool) result {
 	p, reason := s.findPOI(v, d1, nowClose)
 	if reason != "" {
 		s.refuse(reason, fmt.Sprintf("%s|%d", side, v.h4.last().Time))
+		if reason == ReasonH4POIInvalidated || reason == ReasonH4POIMitigated {
+			r.sideEnd = reason
+		}
 		return r
 	}
 	poiID := fmt.Sprintf("htf_swing:poi:%s:%d", side, p.zone.Swing.Time)
@@ -255,7 +268,7 @@ func (s *Strategy) analyze(v *view, executable bool) result {
 		return s.baseContext(v, stage, poiID, d1, p, atrs)
 	}
 	end := func(reason string, at int64) {
-		s.refuse(reason, fmt.Sprintf("%s|%d|%d", side, p.zone.Swing.Time, at))
+		s.refuse(reason, fmt.Sprintf("%s|%d", side, p.zone.Swing.Time))
 		r.ended[poiID] = endNote{reason: reason, at: at}
 	}
 	t, status, reason := s.findTrigger(v, p)

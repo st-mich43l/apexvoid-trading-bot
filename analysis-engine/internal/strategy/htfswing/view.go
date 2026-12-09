@@ -14,10 +14,10 @@ import (
 // price negated, so every "high" of the BUY code is a low of the SELL and the same rule decides both. Prices cross back to the real market through view.out
 // (and view.band, which also puts a band's edges in order); times never change.
 
-// minLayer is the weakest swing layer each frame's structure is read from: H4 and D1 are read from intermediate swings or stronger (a daily or four-hour
-// structure of micro fractals is noise), M30 and M5 from internal swings or stronger.
+// minLayer is the weakest swing layer each frame's structure is read from: every frame from internal swings or stronger (micro fractals are noise on any of
+// them). D1 and H4 were first read from intermediate swings only; on four months of real XAU D1 that layer held one swing, so no trend was ever definitive.
 var minLayer = map[market.Timeframe]structure.StructureLayer{
-	market.D1: structure.StructureIntermediate, market.H4: structure.StructureIntermediate,
+	market.D1: structure.StructureInternal, market.H4: structure.StructureInternal,
 	market.M30: structure.StructureInternal, market.M5: structure.StructureInternal,
 }
 
@@ -124,9 +124,15 @@ func (f *frame) atrLast() (float64, bool) { return f.atr.At(len(f.bars) - 1) }
 
 // highs and lows of the frame's confirmed swings that are at least the frame's minimum layer.
 func (f *frame) swingsOf(kind structure.SwingKind) []structure.Swing {
+	return f.swingsAtLeast(kind, minLayer[f.tf])
+}
+
+// swingsAtLeast is swingsOf with an explicit weakest layer (the H4 point of interest is the origin of a break of an INTERMEDIATE swing: the minor internal breaks of the
+// rally after a setup must not move it).
+func (f *frame) swingsAtLeast(kind structure.SwingKind, min structure.StructureLayer) []structure.Swing {
 	var out []structure.Swing
 	for _, s := range f.swings {
-		if s.Kind == kind && s.Layer >= minLayer[f.tf] {
+		if s.Kind == kind && s.Layer >= min {
 			out = append(out, s)
 		}
 	}
@@ -143,9 +149,11 @@ type breakEvent struct {
 
 // breaksUp lists, for every confirmed swing high of the frame, the first close above it after the swing was known, in bar order. A bar that closes through
 // several swing highs is one event, at the highest of them.
-func (f *frame) breaksUp() []breakEvent {
+func (f *frame) breaksUp() []breakEvent { return f.breaksUpAt(minLayer[f.tf]) }
+
+func (f *frame) breaksUpAt(min structure.StructureLayer) []breakEvent {
 	byBar := map[int]breakEvent{}
-	for _, s := range f.swingsOf(structure.SwingHigh) {
+	for _, s := range f.swingsAtLeast(structure.SwingHigh, min) {
 		start := f.firstAtOrAfter(s.ConfirmedAt) + 1
 		for j := start; j < len(f.bars); j++ {
 			if f.bars[j].Close > float64(s.Price) {
@@ -160,9 +168,11 @@ func (f *frame) breaksUp() []breakEvent {
 }
 
 // breaksDown is the same for confirmed swing lows closed below.
-func (f *frame) breaksDown() []breakEvent {
+func (f *frame) breaksDown() []breakEvent { return f.breaksDownAt(minLayer[f.tf]) }
+
+func (f *frame) breaksDownAt(min structure.StructureLayer) []breakEvent {
 	byBar := map[int]breakEvent{}
-	for _, s := range f.swingsOf(structure.SwingLow) {
+	for _, s := range f.swingsAtLeast(structure.SwingLow, min) {
 		start := f.firstAtOrAfter(s.ConfirmedAt) + 1
 		for j := start; j < len(f.bars); j++ {
 			if f.bars[j].Close < float64(s.Price) {

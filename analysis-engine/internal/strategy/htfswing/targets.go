@@ -226,14 +226,14 @@ func (v *view) d1Draw(price float64) (level, bool) {
 	return best, found
 }
 
-// buildTargets chooses the technical targets of an entry and judges every candidate. R is measured from the worst (deep) entry, the denominator sizing uses.
+// buildTargets chooses the technical targets of an entry and judges every candidate. R is measured from the worst entry: the proximal edge, whose stop distance is the largest of the entry band (the denominator a fixed-risk size must use), so a target's room is never overstated.
 // It returns the targets (TP1, a TP2 at H4 or higher, and the D1 draw when beyond), every candidate with its verdict, and a refusal reason.
 func (s *Strategy) buildTargets(v *view, e entryZone, m30ATR float64) ([]Target, []candidate, string) {
 	frontrun := s.cfg.TargetFrontrunM30ATR * m30ATR
 	var cands []candidate
-	for _, l := range v.resting(e.low) {
+	for _, l := range v.resting(e.high) {
 		c := candidate{level: l, target: l.price - frontrun}
-		c.r = (c.target - e.low) / e.stopDistance
+		c.r = (c.target - e.high) / e.stopDistance
 		switch {
 		case c.target <= e.high:
 			c.reason = "behind_entry"
@@ -278,7 +278,7 @@ func (s *Strategy) buildTargets(v *view, e entryZone, m30ATR float64) ([]Target,
 	if draw, ok := v.d1Draw(v.d1.last().Close); ok {
 		price := draw.price - frontrun
 		if price > targets[len(targets)-1].Price {
-			r := (price - e.low) / e.stopDistance
+			r := (price - e.high) / e.stopDistance
 			if r >= s.cfg.MinTP1R {
 				targets = append(targets, Target{Price: price, R: r, Label: draw.label, Source: draw.source, Frame: string(draw.frame), Level: draw.price})
 				for i := range cands {

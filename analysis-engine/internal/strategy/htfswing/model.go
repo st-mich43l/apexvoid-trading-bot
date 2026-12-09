@@ -53,11 +53,11 @@ type trigger struct {
 
 // entryZone is the M30 entry zone, the invalidation and the technical stop.
 type entryZone struct {
-	low, high    float64 // the entry band; high is the proximal edge, low the deep (worst) edge
+	low, high    float64 // the entry band; high is the proximal edge (the worst entry: the largest stop distance), low the deep edge
 	widened      bool
 	invalidation float64
 	stop         float64
-	stopDistance float64 // worst entry to stop, price units
+	stopDistance float64 // proximal (worst) entry to stop, price units
 }
 
 // confirmation is the M5 confirmation inside the M30 zone.

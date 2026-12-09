@@ -9,25 +9,31 @@ import (
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/structure"
 )
 
+// biasEqualATR is the share of a D1 ATR two swings must differ by to count as higher or lower (a double top or bottom is neither).
+const biasEqualATR = 0.05
+
 // readD1 reads the daily bias (BUY orientation): the D1 structure is bullish (the highest definitive of the major and intermediate layers), the last D1 break
 // was UP (a close through a confirmed swing high), and the last closed D1 bar closed above the protected low (the higher low that produced the break). The
 // premium/discount position is context and a quality input, never a veto.
 func (s *Strategy) readD1(v *view) (d1Read, string) {
 	f := v.d1
 	var r d1Read
-	tc := v.ctx.Timeframes[market.D1]
-	want := structure.TrendBullish
-	if !v.buy {
-		want = structure.TrendBearish
+	// The D1 layer state is read from the confirmed swings (internal or stronger) of the frame itself: higher highs AND higher lows over the last two of each. The
+	// engine's per-layer trend (structure.BuildLayerState) classifies each layer apart, and a daily swing alternates between the layers: on four months of real XAU the
+	// intermediate layer held one swing, so it was "range" through a clear downtrend.
+	atr0, ok0 := f.atrLast()
+	if !ok0 {
+		return r, ReasonD1NoBias
 	}
-	trend, layer := structure.TrendUnknown, structure.StructureMicro
-	for _, l := range []structure.LayerState{tc.Structure.Major, tc.Structure.Intermediate} {
-		if l.Trend == structure.TrendBullish || l.Trend == structure.TrendBearish {
-			trend, layer = l.Trend, l.Layer
-			break
-		}
+	highs, lows := f.swingsOf(structure.SwingHigh), f.swingsOf(structure.SwingLow)
+	if len(highs) < 2 || len(lows) < 2 {
+		return r, ReasonD1NoBias
 	}
-	if trend != want {
+	eps := biasEqualATR * atr0
+	hh := float64(highs[len(highs)-1].Price) > float64(highs[len(highs)-2].Price)+eps
+	hl := float64(lows[len(lows)-1].Price) > float64(lows[len(lows)-2].Price)+eps
+	layer := structure.StructureInternal
+	if !hh || !hl {
 		return r, ReasonD1NoBias
 	}
 	ups, downs := f.breaksUp(), f.breaksDown()
@@ -83,7 +89,7 @@ func (s *Strategy) readD1(v *view) (d1Read, string) {
 func (s *Strategy) findPOI(v *view, d1 d1Read, nowClose int64) (poi, string) {
 	f := v.h4
 	var p poi
-	ups := f.breaksUp()
+	ups := f.breaksUpAt(structure.StructureIntermediate)
 	if len(ups) == 0 {
 		return p, ReasonH4NoPOI
 	}
@@ -282,7 +288,7 @@ func (s *Strategy) buildEntry(v *view, p poi, t trigger, d1 d1Read) (entryZone, 
 	e.invalidation = math.Min(t.low, p.zone.Low)
 	buffer := math.Max(s.cfg.StopBufferM30ATR*t.atr, s.cfg.SpreadMultiple*s.cfg.TypicalSpreadPips*pip)
 	e.stop = e.invalidation - buffer
-	e.stopDistance = e.low - e.stop
+	e.stopDistance = e.high - e.stop
 	if !(e.stopDistance > 0) || e.stop >= e.low {
 		return e, ReasonInvalidStopGeometry
 	}
