@@ -331,6 +331,11 @@ instrument_packs:
           mode: enforce
           maximum_stop_pips: 50
           minimum_entry_zone_width_pips: 0
+        # F1 (9 Dec 2026 review, docs/strategies/f1-reaction-freshness.md): a confirmed reaction may be entered for 60 minutes after its confirmation bar closed.
+        # Rollback: mode "off".
+        reaction_freshness:
+          mode: enforce
+          max_minutes: 60
 
 instruments:
   # Add a live FX pair by declaring `pack: <name>` (see `instrument_packs`

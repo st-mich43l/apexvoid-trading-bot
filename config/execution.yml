@@ -68,6 +68,14 @@ execution:
     enforce_before_submission: true
     allow_entry_zone_expansion: false
 
+  # F1: how long a CONFIRMED reaction may still be ENTERED, counted from the close of its confirmation bar. The default is off; the XAU pack turns it on
+  # (config/instruments.yml). Standard (non-scalp) zone plans only: a waiting setup older than max_minutes expires reaction_stale and a published plan's entry
+  # window ends there (resting legs withdrawn, filled legs managed as before). max_minutes is an integer 5-1440. mode: "off" is the whole rollback.
+  # docs/strategies/f1-reaction-freshness.md.
+  reaction_freshness:
+    mode: "off"
+    max_minutes: 60
+
   # The XAU "trade-off" risk leg: one extra resting limit order near the stop at a
   # fixed size. The planner declares it in the TradePlan (entry.risk_leg) and the
   # card prints it; the executor places exactly that leg. Pinned by

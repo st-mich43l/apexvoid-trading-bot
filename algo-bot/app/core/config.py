@@ -143,7 +143,22 @@ def load_runtime_config(path: str | os.PathLike[str] | None = None) -> ConfigNod
     parse_entry_risk(getattr(getattr(config, "execution", None), "entry_risk", None))
   except EntryRiskConfigError as exc:
     raise ConfigurationError(str(exc)) from exc
+  _validate_reaction_freshness(config)
   return config
+
+
+def _validate_reaction_freshness(config: ConfigNode) -> None:
+  """F1: the global execution.reaction_freshness and every instrument's effective one must parse; a bad value fails loading, never silently disables the rule."""
+  from app.autotrade.reaction_freshness import ReactionFreshnessConfigError, freshness_settings
+  from app.runtime.instruments import enabled_instruments, for_instrument
+
+  symbols = () if getattr(config, "instruments", None) is None else enabled_instruments(config)
+  try:
+    freshness_settings(config)
+    for symbol in symbols:
+      freshness_settings(for_instrument(config, symbol))
+  except ReactionFreshnessConfigError as exc:
+    raise ConfigurationError(str(exc)) from exc
 
 
 runtime_config = load_runtime_config()

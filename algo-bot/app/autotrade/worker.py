@@ -79,6 +79,7 @@ from app.autotrade.entry_overlap import (
 from app.autotrade.risk_leg import load_account_equity
 from app.autotrade.units import effective_units, live_pip_value_per_lot
 from app.autotrade import scalp_outcome
+from app.autotrade import reaction_freshness
 from app.autotrade.strategy_catalog import exposure_lane
 from app.autotrade.strategy_match import (
   StrategyMatch,
@@ -739,16 +740,24 @@ async def _record_v8_build_rejected(
     f" {barrier_log_summary(barrier_detail)}" if isinstance(barrier_detail, dict) else "",
   )
   await _record_gate_reject(client, symbol, f"v8_{reason_code}")
+  stale_reaction = reason_code == reaction_freshness.REACTION_STALE
   terminal_state = (
     EXPIRED
-    if reason_code == "policy_reward_risk_insufficient"
+    if reason_code == "policy_reward_risk_insufficient" or stale_reaction
     else INVALIDATED
   )
   lifecycle_reason = (
-    "confirmation_expired"
+    reaction_freshness.REACTION_STALE
+    if stale_reaction
+    else "confirmation_expired"
     if terminal_state == EXPIRED
     else f"v8_{reason_code}"
   )
+  if stale_reaction:
+    await increment_metric(
+      client, reaction_freshness.METRIC, symbol=symbol,
+      dimensions={"strategy": scalp_outcome.strategy_key(match.strategy), "stage": "publish"},
+    )
   setup_id = match.match_id
   try:
     await transition_setup(
@@ -868,6 +877,61 @@ async def _emit_setup_card_status(
       **(measured or {}),
     },
     publish_status=True,
+  )
+
+
+async def _expire_stale_reaction(
+  client: Any,
+  symbol: str,
+  match: StrategyMatch,
+  policy: Any,
+  evidence: Any,
+  now_ts: int,
+) -> None:
+  """F1: end a setup whose confirmed reaction is too old to enter. A later confirmation of the same structure is a new setup and may trade."""
+  setup_id = match.match_id
+  age_minutes = reaction_freshness.age_seconds(match, now_ts) // 60
+  message = f"expired: reaction stale ({age_minutes} min)"
+  try:
+    await transition_setup(client, setup_id, EXPIRED, reason_code=reaction_freshness.REACTION_STALE)
+  except SetupLifecycleError:
+    log.exception("v8 setup could not expire symbol=%s setup_id=%s", symbol, setup_id)
+    return
+  if policy.m5_authoritative_contract:
+    await _persist_v8_confirmation_phase(
+      client,
+      symbol,
+      match,
+      new_state(setup_id, CONFIRMATION_EXPIRED, now=now_ts),
+      reason_code=reaction_freshness.REACTION_STALE,
+      message=message,
+      evidence=evidence,
+      status="expired",
+    )
+  await _emit_setup_card_status(
+    client,
+    match,
+    status_line=f"⌛ <b>PLAN EXPIRED</b> · reaction stale ({age_minutes} min)",
+    reason_code=reaction_freshness.REACTION_STALE,
+    message=message,
+  )
+  await emit_lifecycle(
+    client,
+    EXPIRED,
+    symbol=symbol,
+    match_id=setup_id,
+    correlation_id=setup_id,
+    timeframe=match.source_tf,
+    reason_code=reaction_freshness.REACTION_STALE,
+    message=message,
+    publish_status=True,
+  )
+  # No claim is normally held before publication; releasing is a no-op then and covers an interrupted publication.
+  await release_active_thesis(client, symbol=symbol, thesis_id=match.thesis_id, setup_id=setup_id)
+  await _consume_strategy_match(client, symbol, match)
+  await increment_metric(
+    client, reaction_freshness.METRIC, symbol=symbol,
+    dimensions={"strategy": scalp_outcome.strategy_key(match.strategy), "stage": "waiting"},
   )
 
 
@@ -1247,6 +1311,12 @@ async def _publish_trade_plan_v8(
       publish_status=True,
     )
     await _scalp_outcome(client, match, scalp_outcome.WAITING_RETEST_EXPIRED)
+    return None
+
+  # F1: the confirmed reaction may only be entered for a limited time. A setup here has no published plan, so no leg of it can be filled.
+  freshness = reaction_freshness.freshness_settings(inst)
+  if reaction_freshness.applies(match, freshness) and reaction_freshness.is_stale(match, freshness, now_ts):
+    await _expire_stale_reaction(client, symbol, match, policy, evidence, now_ts)
     return None
 
   invalidation_quote = (
@@ -2291,6 +2361,11 @@ async def _publish_trade_plan_v8(
     # applies BE when HighestBookedTargetIndex advances (actual broker
     # close), so deferred/touch-only TP1 cannot arm BE. 1:1 single-exit
     # plans still leave be_after unset via closes_at_first_target.
+    # F1: measured on every plan the rule bounds; the builder refuses one whose entry window is already over.
+    publication_ts = int(datetime.now(timezone.utc).timestamp())
+    if reaction_freshness.applies(match_for_plan, freshness):
+      gate_measured["confirmation_age_seconds_at_publish"] = reaction_freshness.age_seconds(match_for_plan, publication_ts)
+      gate_measured["reaction_freshness_max_minutes"] = freshness.max_minutes
     plan = build_trade_plan_from_strategy_match(
       match_for_plan,
       plan_id=_v8_plan_id(match_for_plan),
@@ -2309,6 +2384,7 @@ async def _publish_trade_plan_v8(
       # Go opportunities carry an authority-owned technical expiry.  Do not
       # re-anchor that deadline at Python publication time.
       now_ts=None,
+      publication_ts=publication_ts,
       same_direction_stack=same_direction_stack,
       same_direction_size_fraction=float(
         runtime_config.auto_algo.risk.position_limits.same_direction_stack_size_fraction

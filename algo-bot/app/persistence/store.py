@@ -445,6 +445,12 @@ async def init_db() -> None:
       "ADD COLUMN IF NOT EXISTS opposing_action TEXT",
       "ALTER TABLE auto_trade_fills "
       "ADD COLUMN IF NOT EXISTS opposing_reason_code TEXT",
+      # F1 evidence, stamped at the first fill of a standard XAU plan (descriptive only, never a gate): the age of the confirmed reaction and the body of the
+      # last closed M5 bar before the fill in M5 ATR, positive when it moved against the trade.
+      "ALTER TABLE auto_trade_fills "
+      "ADD COLUMN IF NOT EXISTS confirmation_age_seconds_at_fill BIGINT",
+      "ALTER TABLE auto_trade_fills "
+      "ADD COLUMN IF NOT EXISTS approach_body_atr DOUBLE PRECISION",
     ):
       await db.execute(stmt)
     await db.execute(
@@ -2177,6 +2183,27 @@ _PLAN_SNAPSHOT_COLUMNS = (
   "barrier_low", "barrier_high", "barrier_tier", "barrier_members", "raw_room_pips", "usable_room_pips", "room_r", "room_classification",
   "quality_components", "admission", "plan",
 )
+
+
+async def first_fill_to_stamp(group_id: str) -> int | None:
+  """``filled_at`` of a group's first fill while its F1 evidence is still unstamped, else None."""
+  async with _connect() as db:
+    row = await db.fetchrow(
+      "SELECT filled_at, confirmation_age_seconds_at_fill FROM auto_trade_fills WHERE group_id = $1 ORDER BY filled_at, position_id LIMIT 1", group_id,
+    )
+  if row is None or row["confirmation_age_seconds_at_fill"] is not None:
+    return None
+  return int(row["filled_at"])
+
+
+async def stamp_fill_reaction_evidence(group_id: str, *, confirmation_age_seconds: int, approach_body_atr: float | None) -> None:
+  """F1 evidence on the group's fill rows; written once, never read back by admission or execution."""
+  async with _connect() as db:
+    await db.execute(
+      "UPDATE auto_trade_fills SET confirmation_age_seconds_at_fill = $2, approach_body_atr = $3 "
+      "WHERE group_id = $1 AND confirmation_age_seconds_at_fill IS NULL",
+      group_id, confirmation_age_seconds, approach_body_atr,
+    )
 
 
 async def record_plan_snapshot(snapshot: dict) -> bool:

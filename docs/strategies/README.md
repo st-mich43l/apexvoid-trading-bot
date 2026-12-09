@@ -41,6 +41,8 @@ What a quality score measures from (the trade-aware entry location, the effectiv
 
 The execution risk ceiling every standard XAU plan is cut to (stop 50 pips from the shallow entry, always the full three-leg ladder and the risk leg 15 pips from the stop, RC-1 corrected 2 Dec 2026): [rc1-risk-capped-entry](rc1-risk-capped-entry.md).
 
+How long a confirmed reaction may still be entered on standard XAU (60 minutes after its confirmation bar closed, F1): [f1-reaction-freshness](f1-reaction-freshness.md).
+
 "Golden" means the decisions and entry reproduce the frozen Python publisher on
 committed real captures, generated from the oracle and never from Go. The stop,
 the stop budget and the higher-timeframe export differ from those publishers by
