@@ -129,6 +129,18 @@ async def _track_excursion_end(client, event: dict) -> None:
     log.exception("excursion end hook failed type=%s", event.get("type") if isinstance(event, dict) else None)
 
 
+async def _track_reaction_freshness(client, event: dict) -> None:
+  """F1: stamp the reaction age at the first fill, and give back the thesis of a capped plan that lapsed unfilled. Never raises."""
+  from app.autotrade import excursion, reaction_freshness
+  from app.persistence.store import _resolve_auto_trade_stream
+
+  event_type = str(event.get("type") or "")
+  if event_type == "plan_expired":
+    await reaction_freshness.release_thesis_after_unfilled_expiry(client, event)
+  elif event_type in excursion.FILL_EVENTS and _resolve_auto_trade_stream(event) == "algo_auto":
+    await reaction_freshness.stamp_fill_evidence(client, event)
+
+
 async def _track_scalp_event(client, event: dict) -> None:
   """Accumulate exit-path traces and open excursions for scalp events."""
   from app.autotrade.reaction_funnel import BUCKET_SCALP, funnel_bucket, normalize_setup_type
@@ -551,6 +563,7 @@ async def process_auto_trade_stats_entries(
     else:
       await record_auto_trade_event(event)
       await _track_excursion_start(client, event)
+      await _track_reaction_freshness(client, event)
       event_type = str(event.get("type") or "")
       group_id = event.get("group_id") or event.get("candidate_id")
       if event_type in {

@@ -26,6 +26,7 @@ _ADMISSION_FIELDS = (
   "planned_base_stop_pips", "planned_final_stop_price", "planned_final_stop_distance", "planned_final_stop_pips", "stop_adjustment",
   "planned_target_r_multiples", "planned_target_prices", "planned_target_pips", "planned_target_close_ratios", "target_policy_mode",
   "target_reward_risk", "target_room_fallback_used", "breakeven_after_r",
+  "confirmation_age_seconds_at_publish", "reaction_freshness_max_minutes",
 )
 
 

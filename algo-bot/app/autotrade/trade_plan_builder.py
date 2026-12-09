@@ -41,6 +41,7 @@ from app.autotrade.risk_capped_entry import (
 from app.autotrade.xau_ladder import LADDER_UNAVAILABLE, ladder_geometry_problem, ladder_settings
 from app.autotrade.strategy_catalog import exposure_lane
 from app.autotrade.strategy_match import StrategyMatch, is_single_price_match
+from app.autotrade import reaction_freshness
 from app.autotrade.protective_stop import scalp_stop_limits
 from app.autotrade.strategy_taxonomy import is_m1_scalp_strategy, is_scalp_strategy
 from app.autotrade.trade_plan import (
@@ -635,6 +636,7 @@ def build_trade_plan_from_strategy_match(
   zone_episode_id: str | None = None,
   trigger_wick_extreme: float | None = None,
   now_ts: int | None = None,
+  publication_ts: int | None = None,
   approved_measured: Mapping[str, Any] | None = None,
   same_direction_stack: bool = False,
   same_direction_size_fraction: float = 0.60,
@@ -860,6 +862,22 @@ def build_trade_plan_from_strategy_match(
     # stale line's order alive, so a one-price plan expires exactly at valid_until and the executor withdraws an unfilled order then.
     published_expires_at = int(match.execution_valid_until)
 
+  # F1: a confirmed reaction may be entered until its freshness deadline. Only the ENTRY window is capped (the executor withdraws unfilled legs at entry.expires_at and
+  # keeps managing filled ones); the plan's own expiry, which also sets how long it is stored, stays.
+  entry_expires_at = published_expires_at
+  freshness = reaction_freshness.freshness_settings(_instrument_context(str(match.symbol), cfg if cfg is not None else _default_runtime_cfg()))
+  if reaction_freshness.applies(match, freshness):
+    deadline = reaction_freshness.deadline_ts(match, freshness)
+    clock = publication_ts if publication_ts is not None else now_ts
+    if clock is not None and int(clock) >= deadline:
+      age_minutes = reaction_freshness.age_seconds(match, int(clock)) // 60
+      raise TradePlanBuildRejected(
+        reaction_freshness.REACTION_STALE,
+        f"expired: reaction stale ({age_minutes} min); the entry window ended {freshness.max_minutes} min after the confirmation bar closed",
+        {"confirmation_age_seconds_at_publish": reaction_freshness.age_seconds(match, int(clock)), "reaction_freshness_max_minutes": freshness.max_minutes},
+      )
+    entry_expires_at = min(published_expires_at, deadline)
+
   formation_bar_ts = _parse_bar_ts(
     str(match.touch_bar_ts or match.event_ts), match.issued_at,
   )
@@ -1039,7 +1057,7 @@ def build_trade_plan_from_strategy_match(
     direction=direction,
     match=match,
     measured=measured,
-    expires_at=published_expires_at,
+    expires_at=entry_expires_at,
     max_spread_ticks=resolved_max_spread_ticks,
     max_slippage_ticks=max_slippage_ticks,
     slippage_ceiling_ticks=slippage_ceiling_ticks,
