@@ -47,6 +47,10 @@ type Evaluation struct {
 	Zones map[StrategyID]opportunity.ZoneLiveness
 	// Features counts, per strategy, the features it reported in this evaluation (nil when none).
 	Features map[StrategyID]map[Feature]int64
+	// SwingStages is the stage of every live (armed, m30_setup) and recently ended point of interest of the swing strategy as of this evaluation; reported is true
+	// when the strategy ran (SwingStageReporter). An empty list with reported true means "no live swing setup", which a consumer must tell apart from "not evaluated".
+	SwingStages         []opportunity.SwingContext
+	SwingStagesReported bool
 }
 
 // Refusal is one reason a strategy refused a structure, and the timeframe the structure lives on.
@@ -84,6 +88,12 @@ type Feature struct {
 // influences an evaluation.
 type FeatureReporter interface {
 	TakeFeatures() map[Feature]int64
+}
+
+// SwingStageReporter is implemented by the swing strategy: after every Evaluate it reports the stage of each of its points of interest (armed, m30_setup, ended), which
+// are plan-card facts and never executable opportunities. The registry drains them; a reporter never influences an evaluation.
+type SwingStageReporter interface {
+	TakeSwingStages() ([]opportunity.SwingContext, bool)
 }
 
 // UnsweptReporter is implemented by a strategy that refuses a confirmed reaction that did not sweep its level (Key Level, require_reaction_sweep). The
@@ -130,6 +140,7 @@ var knownIDs = []StrategyID{
 	"round_number",
 	"asia_range",
 	"shock_retest",
+	"htf_swing",
 }
 
 // ValidateConfigs fails closed for unknown, duplicate, malformed, or missing
@@ -286,6 +297,11 @@ func (r *Registry) Evaluate(ctx *analysiscontext.MarketContext, closed market.Ti
 					result.Zones = make(map[StrategyID]opportunity.ZoneLiveness)
 				}
 				result.Zones[registered.config.ID] = liveness
+			}
+		}
+		if reporter, ok := registered.strategy.(SwingStageReporter); ok {
+			if stages, reported := reporter.TakeSwingStages(); reported {
+				result.SwingStages, result.SwingStagesReported = stages, true
 			}
 		}
 		if reporter, ok := registered.strategy.(RefusalReporter); ok {

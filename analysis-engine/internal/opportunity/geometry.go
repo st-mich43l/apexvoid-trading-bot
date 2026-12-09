@@ -86,6 +86,17 @@ func NormalizeGeometry(candidate Candidate, geometry market.Geometry) (Candidate
 		plan.Price = math.Min(candidate.Entry.High, math.Max(candidate.Entry.Low, geometry.RoundToTick(plan.Price)))
 		candidate.EntryPlan = &plan
 	}
+	if candidate.Swing != nil {
+		// The swing analysis states the same stop and targets the plan carries: it follows them to the tick, so the analysis never disagrees with the order.
+		swing := candidate.Swing.Clone()
+		swing.Stop = invalid
+		for i := range swing.Targets {
+			if i < len(targets) {
+				swing.Targets[i].Price = float64(targets[i].Price.Price)
+			}
+		}
+		candidate.Swing = swing
+	}
 	if err := candidate.Validate(); err != nil {
 		return Candidate{}, fmt.Errorf("opportunity: normalized candidate is invalid: %w", err)
 	}

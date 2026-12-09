@@ -22,6 +22,9 @@ const (
 	stopEnvelopeTrend stopEnvelopeKind = iota
 	stopEnvelopeReactionRoom
 	stopEnvelopeM1Scalp
+	// stopEnvelopeTechnical is the HTF swing plan: its stop is the technical invalidation (D1/H4/M30 structure), bounded by its own
+	// stop_beyond_d1_atr gate in the detector, never by an intraday pip band. It publishes no envelope.
+	stopEnvelopeTechnical
 )
 
 var strategyStopEnvelope = map[opportunity.StrategyID]stopEnvelopeKind{
@@ -42,6 +45,7 @@ var strategyStopEnvelope = map[opportunity.StrategyID]stopEnvelopeKind{
 	"round_number":     stopEnvelopeTrend,
 	"asia_range":       stopEnvelopeTrend,
 	"shock_retest":     stopEnvelopeTrend,
+	"htf_swing":        stopEnvelopeTechnical,
 }
 
 // computeStopEnvelope mirrors algo-bot's stop_bounds_for_reaction_room
@@ -64,6 +68,9 @@ func computeStopEnvelope(c opportunity.Candidate, geometry market.Geometry, cfg 
 	pinToTarget := true
 
 	kind := strategyStopEnvelope[c.Strategy]
+	if kind == stopEnvelopeTechnical {
+		return nil
+	}
 	switch kind {
 	case stopEnvelopeReactionRoom:
 		floorPips = math.Max(cfg.ReactionMinPips, cfg.ReactionRoomFloorPips)

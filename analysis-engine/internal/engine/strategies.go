@@ -9,6 +9,7 @@ import (
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/strategy/demand"
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/strategy/flipzone"
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/strategy/fvg"
+	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/strategy/htfswing"
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/strategy/ifvg"
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/strategy/impulsepullback"
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/strategy/impulseretrace"
@@ -54,6 +55,7 @@ var strategyFactories = map[strategy.StrategyID]strategy.Factory{
 	shockretest.ID:       shockretest.New,
 	rangescalp.ID:        rangescalp.New,
 	impulseretrace.ID:    impulseretrace.New,
+	htfswing.ID:          htfswing.New,
 }
 
 // StrategyFactories is a copy of the composition root's factory map, for the architecture tests (test/architecture) that must build every strategy the engine can
