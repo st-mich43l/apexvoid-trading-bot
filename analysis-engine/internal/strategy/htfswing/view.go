@@ -38,6 +38,8 @@ type view struct {
 	ctx               *analysiscontext.MarketContext
 	sign              float64
 	atrLen, atrWindow int
+	// asOf, when set, is the time the resting levels are judged at (see swept).
+	asOf int64
 }
 
 func newFrame(tc *analysiscontext.TimeframeContext, buy bool, atrLen, atrWindow int) *frame {

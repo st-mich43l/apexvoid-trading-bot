@@ -237,6 +237,382 @@
             "pattern": { "type": "string", "enum": ["wick_rejection", "rejection_choch", "strong_reclaim", "engulfing", "sweep_reclaim"] }
           }
         },
+        "swing": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "stage": {
+              "type": "string",
+              "enum": [
+                "executable"
+              ],
+              "description": "Only an executable swing plan is ever published as an opportunity; the armed, m30_setup and ended stages travel in the Redis document analysis:swing_stages:<SYMBOL>."
+            },
+            "direction": {
+              "type": "string",
+              "enum": [
+                "BUY",
+                "SELL"
+              ]
+            },
+            "poi_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "setup_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "d1": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "bias": {
+                  "type": "string",
+                  "enum": [
+                    "bullish",
+                    "bearish"
+                  ]
+                },
+                "break_level": {
+                  "type": "number"
+                },
+                "break_time": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "protected": {
+                  "type": "number"
+                },
+                "range_low": {
+                  "type": "number"
+                },
+                "range_high": {
+                  "type": "number"
+                },
+                "pd": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "draw": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "price": {
+                      "type": "number"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "frame": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "price",
+                    "label",
+                    "source",
+                    "frame"
+                  ]
+                }
+              },
+              "required": [
+                "bias",
+                "break_level",
+                "break_time",
+                "protected",
+                "range_low",
+                "range_high",
+                "pd"
+              ]
+            },
+            "h4": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "low": {
+                  "type": "number"
+                },
+                "high": {
+                  "type": "number"
+                },
+                "proximal": {
+                  "type": "number"
+                },
+                "distal": {
+                  "type": "number"
+                },
+                "strength": {
+                  "type": "string"
+                },
+                "anchor_time": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "break_level": {
+                  "type": "number"
+                },
+                "break_time": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "low",
+                "high",
+                "proximal",
+                "distal",
+                "strength",
+                "anchor_time",
+                "break_level",
+                "break_time"
+              ]
+            },
+            "m30": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "touch_time": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "swept": {
+                  "type": "boolean"
+                },
+                "swept_level": {
+                  "type": "number"
+                },
+                "sweep_source": {
+                  "type": "string"
+                },
+                "choch_level": {
+                  "type": "number"
+                },
+                "choch_time": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "choch_body_atr": {
+                  "type": "number"
+                },
+                "protected": {
+                  "type": "number"
+                },
+                "protected_time": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "zone_low": {
+                  "type": "number"
+                },
+                "zone_high": {
+                  "type": "number"
+                },
+                "zone_widened": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "touch_time",
+                "swept",
+                "choch_level",
+                "choch_time",
+                "choch_body_atr",
+                "protected",
+                "protected_time",
+                "zone_low",
+                "zone_high",
+                "zone_widened"
+              ]
+            },
+            "m5": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "touch_time": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "confirmation": {
+                  "type": "string",
+                  "enum": [
+                    "rejection_choch",
+                    "wick_rejection",
+                    "strong_reclaim",
+                    "engulfing",
+                    "sweep_reclaim"
+                  ]
+                },
+                "confirmation_time": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "level": {
+                  "type": "number"
+                },
+                "refined_entry": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "low": {
+                      "type": "number"
+                    },
+                    "high": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "low",
+                    "high"
+                  ]
+                }
+              },
+              "required": [
+                "touch_time",
+                "confirmation",
+                "confirmation_time"
+              ]
+            },
+            "atr": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "d1": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "h4": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "m30": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "m5": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              },
+              "required": [
+                "d1",
+                "h4",
+                "m30",
+                "m5"
+              ]
+            },
+            "invalidation": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "stop": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "stop_pips": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "valid_until": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "targets": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "price": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "r": {
+                    "type": "number"
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "frame": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "price",
+                  "r",
+                  "label",
+                  "source",
+                  "frame"
+                ]
+              }
+            },
+            "target_candidates": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "price": {
+                    "type": "number"
+                  },
+                  "r": {
+                    "type": "number"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "frame": {
+                    "type": "string"
+                  },
+                  "kept": {
+                    "type": "boolean"
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "price",
+                  "r",
+                  "label",
+                  "source",
+                  "frame",
+                  "kept",
+                  "reason"
+                ]
+              }
+            }
+          },
+          "required": [
+            "stage",
+            "direction",
+            "poi_id",
+            "setup_id",
+            "d1",
+            "h4",
+            "m30",
+            "m5",
+            "atr",
+            "invalidation",
+            "stop",
+            "stop_pips",
+            "valid_until",
+            "targets"
+          ],
+          "description": "HTF swing plan (strategy htf_swing, PR-SW1): the whole technical analysis behind an executable swing opportunity, in the strategy's own terms. Descriptive: the Algo Bot writes the plan's narrative from these fields alone. `stop` is the technical stop (equal to `invalidation` of the opportunity), `stop_pips` its distance from the worst entry (the proximal edge); every target's `r` is measured from that entry."
+        },
         "candle_evidence": {
           "type": "object",
           "description": "Additive Candle Confirmation V2 evidence from the same closed observation bars. Descriptive only: consumers must not treat its score as an execution or risk decision.",

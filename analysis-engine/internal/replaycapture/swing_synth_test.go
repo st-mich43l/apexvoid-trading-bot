@@ -179,11 +179,29 @@ func (r swingRun) dump(t *testing.T) {
 	t.Logf("refusals %v", r.refusals)
 }
 
-// buySetup is a bullish XAU month: a zigzag D1 uptrend, a base at 3340 that an impulse leaves through the prior high, a pullback into that base (the H4 point of
+// setupKind selects how the engineered tail of the bullish month ends.
+type setupKind int
+
+const (
+	setupPublished setupKind = iota // the M30 CHoCH, a retrace into the M30 zone, then the run
+	setupFailsPOI                   // the post-touch low closes below the point of interest's distal edge (poi_failed)
+	setupRunsAway                   // the rally after the CHoCH never returns to the zone (ran_away)
+	setupFlat                       // no D1 trend at all (d1_no_bias)
+)
+
+// buySetup is a bullish XAU month: a zigzag D1 uptrend, a base that an impulse leaves through the prior high, a slow retrace into that base (the H4 point of
 // interest), an M30 change of character after the touch and a retrace into the M30 zone for the M5 execution.
-func buySetup() *synth {
+func buySetup(kind setupKind) *synth {
 	w := []waypoint{{0, 3000}}
 	price, hour := 3000.0, 0.0
+	if kind == setupFlat {
+		for i := 0; i < 24; i++ {
+			price = 3000 + float64(i%2)*20
+			hour += 30
+			w = append(w, waypoint{hour, price})
+		}
+		return &synth{waypoints: w, m30From: hour - 150, m5From: hour - 60, wiggle: 2.0, seed: 11}
+	}
 	for i := 0; i < 6; i++ {
 		price += 220
 		hour += 120
@@ -193,40 +211,26 @@ func buySetup() *synth {
 		w = append(w, waypoint{hour, price})
 	}
 	// price is now the last higher low; the engineered tail follows it.
-	w = append(w, []waypoint{
-		{hour + 24, price + 70},   // swing high H1
-		{hour + 40, price + 20},   // pullback into the base
-		{hour + 64, price + 20},   // base (a quiet range)
-		{hour + 84, price + 110},  // impulse through H1
-		{hour + 96, price + 125},  // the leg's high
-		{hour + 190, price + 34},  // the top of the base zone: the touch
-		{hour + 196, price + 24},  //
-		{hour + 200, price + 28},  // bounce (the M30 lower high)
-		{hour + 205, price + 19},  // low (inside the base)
-		{hour + 209, price + 30},  // rally: M30 CHoCH
-		{hour + 214, price + 25},  // retrace into the M30 zone: the M5 touch
-		{hour + 216, price + 26},  //
-		{hour + 224, price + 70},  // the run
-		{hour + 240, price + 118}, //
-	}...)
+	tail := []waypoint{
+		{hour + 24, price + 70},  // swing high H1
+		{hour + 40, price + 20},  // pullback into the base
+		{hour + 64, price + 20},  // base (a quiet range)
+		{hour + 84, price + 110}, // impulse through H1
+		{hour + 96, price + 125}, // the leg's high
+		{hour + 190, price + 34}, // the top of the base zone: the touch
+		{hour + 196, price + 24},
+		{hour + 200, price + 28}, // bounce (the M30 lower high)
+	}
+	switch kind {
+	case setupFailsPOI:
+		tail = append(tail, []waypoint{{hour + 205, price + 2}, {hour + 215, price + 4}, {hour + 240, price + 60}}...)
+	case setupRunsAway:
+		tail = append(tail, []waypoint{{hour + 205, price + 19}, {hour + 209, price + 30}, {hour + 212, price + 70}, {hour + 219, price + 140}, {hour + 232, price + 150}}...)
+	default:
+		tail = append(tail, []waypoint{{hour + 205, price + 19}, {hour + 209, price + 30}, {hour + 214, price + 25}, {hour + 216, price + 26}, {hour + 224, price + 70}, {hour + 240, price + 118}}...)
+	}
+	w = append(w, tail...)
 	return &synth{waypoints: w, m30From: w[len(w)-1].hour - 150, m5From: w[len(w)-1].hour - 60, wiggle: 2.0, seed: 11}
-}
-
-func TestSwingScratch(t *testing.T) {
-	s := buySetup()
-	c := s.capture()
-	for tf, rows := range c.Timeframes {
-		t.Log(tf, len(rows))
-	}
-	run := runSwing(t, c, map[string]any{"min_tp1_r": 0.3, "merge_r": 0.0})
-	run.dump(t)
-	for _, tf := range []market.Timeframe{market.D1, market.H4} {
-		tc := run.ctx.Timeframes[tf]
-		for _, sw := range tc.Structure.Swings {
-			t.Logf("%s swing %s %v %.1f %v", tf, time.Unix(sw.Time, 0).UTC().Format("01-02 15:04"), sw.Kind, float64(sw.Price), sw.Layer)
-		}
-		t.Logf("%s major=%v inter=%v internal=%v", tf, tc.Structure.Major.Trend, tc.Structure.Intermediate.Trend, tc.Structure.Internal.Trend)
-	}
 }
 
 // ---- the unit-level harness: a hand-built MarketContext per closed M5, real structure, explicit zones ----
@@ -373,11 +377,11 @@ func (w walked) dump(t *testing.T) {
 	t.Logf("refusals %v", w.refusals)
 }
 
-func TestSwingHarness(t *testing.T) {
-	s := buySetup()
-	c := s.capture()
-	h := newHarness(t, c, nil)
-	m5 := h.frames[market.M5]
-	w := h.walk(m5[0].Time+300, m5[len(m5)-1].Time+300)
-	w.dump(t)
+func mustDoc(t *testing.T) *config.Document {
+	t.Helper()
+	doc, err := config.ResolveDocument("../../../config/apexvoid.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return doc
 }

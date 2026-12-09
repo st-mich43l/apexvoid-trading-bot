@@ -60,10 +60,15 @@ func frameRank(tf market.Timeframe) int {
 	}
 }
 
-// swept reports whether any bar of any frame the strategy reads traded above price after t: a level that was taken is not resting liquidity any more.
+// swept reports whether any bar of any frame the strategy reads traded above price after t: a level that was taken is not resting liquidity any more. With
+// view.asOf set, only bars that opened before it count: the targets of a setup are judged as of its M30 trigger, so a level the run after the trigger takes is still
+// the target price had to reach (and is how ran_away sees that price got there first).
 func (v *view) swept(price float64, after int64) bool {
 	for _, f := range []*frame{v.m5, v.m30, v.h4, v.d1} {
 		for i := len(f.bars) - 1; i >= 0 && f.bars[i].Time > after; i-- {
+			if v.asOf > 0 && f.bars[i].Time >= v.asOf {
+				continue
+			}
 			if f.bars[i].High > price {
 				return true
 			}

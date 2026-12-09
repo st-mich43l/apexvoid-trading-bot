@@ -51,6 +51,9 @@ func opportunityPayloadFromCandidate(c opportunity.Candidate, algo AlgorithmVers
 			})
 		}
 	}
+	if technical != nil && c.Swing != nil {
+		technical.Swing = c.Swing.Clone()
+	}
 	var stopEnvelope *StopEnvelopePayload
 	if c.StopEnvelope != nil {
 		stopEnvelope = &StopEnvelopePayload{

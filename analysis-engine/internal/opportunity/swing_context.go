@@ -36,7 +36,7 @@ type SwingContext struct {
 	ATR SwingATR  `json:"atr"`
 
 	// Invalidation is the price beyond which the thesis is wrong (before the buffer); Stop is the published technical stop; StopPips is its distance from the
-	// worst (deepest) entry price. ValidUntil is the setup's own expiry.
+	// worst entry (the proximal edge of the entry zone, whose stop distance is the largest). ValidUntil is the setup's own expiry.
 	Invalidation float64 `json:"invalidation,omitempty"`
 	Stop         float64 `json:"stop,omitempty"`
 	StopPips     float64 `json:"stop_pips,omitempty"`
@@ -126,7 +126,7 @@ type SwingATR struct {
 	M5  float64 `json:"m5"`
 }
 
-// SwingTarget is one published target: its price, its distance in R from the worst entry and what it is.
+// SwingTarget is one published target: its price, its distance in R from the worst (proximal) entry and what it is.
 type SwingTarget struct {
 	Price  float64 `json:"price"`
 	R      float64 `json:"r"`

@@ -303,7 +303,9 @@ func (s *Strategy) analyze(v *view, executable bool) result {
 		}
 		return r
 	}
+	v.asOf = t.chochClose
 	targets, cands, reason := s.buildTargets(v, e, t.atr)
+	v.asOf = 0
 	if reason != "" {
 		end2 := reason
 		s.refuse(end2, fmt.Sprintf("%s|%d|%d", side, p.zone.Swing.Time, t.chochTime))
