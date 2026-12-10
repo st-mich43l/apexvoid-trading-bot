@@ -1,6 +1,6 @@
 # Strategies
 
-Seventeen independent technical theses. Each has one Go package in
+Eighteen independent technical theses. Each has one Go package in
 `analysis-engine/internal/strategy/`, one versioned entry under
 `analysis.strategies` in `config/analysis.yml` and a specification here. All are
 enabled and no instrument contains any of them (`observe_only_strategies: []`
@@ -33,6 +33,7 @@ opportunities trades: Algo Bot correlates them per thesis afterwards
 | `impulse_pullback` | v6 | M5 (M1 only executes) | XAU scalp: M5 impulse, corrective pullback to structure, M5 confirmation | [impulse_pullback](impulse_pullback.md) |
 | `range_scalp` | v2 | M5 | XAU scalp: in a sideways M5 range, the probe of an edge that closes back inside is faded at market | [range_scalp](range_scalp.md) |
 | `impulse_retrace` | v2 | M5 | XAU scalp, every session: the first retrace to the midpoint of a 2 ATR M5 displacement bar, in the impulse direction | [impulse_retrace](impulse_retrace.md) |
+| `htf_swing` | v1 | D1 bias, H4 zone, M30 setup; M5 confirms and executes | XAU swing plan on technical stop and targets, risking 2%, in its own exposure lane | [htf-swing](htf-swing.md) |
 
 Whether a strategy also needs its own confirmation candle is one execution condition for all of them,
 `analysis.require_candle_confirmation` ([candle-confirmation](candle-confirmation.md)).

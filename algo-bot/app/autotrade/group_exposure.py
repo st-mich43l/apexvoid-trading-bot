@@ -48,6 +48,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Iterable
 
 from app.autotrade.active_exposure import (
+  swing_plan_ids,
   SAME_DIRECTION_UNLOCK_BOOKED_TARGET_INDEX,
   _OPEN_TRADE_PLAN_GROUP_STAGES,
   _OPEN_TRADE_PLAN_STAGES,
@@ -402,9 +403,10 @@ async def load_symbol_exposure(
   plan_ids = [item.strip() for item in text.split(",") if item.strip()]
   states = await _mget_or_get(client, [f"execution:plan_runtime:{plan_id}" for plan_id in plan_ids])
   seen: set[str] = set()
-  ignored: set[str] = set()
+  # PR-SW1: HTF swing groups are their own book: not counted, not risk, and not a broker group the runtime cannot explain.
+  ignored: set[str] = set(await swing_plan_ids(client))
   for plan_id, raw in zip(plan_ids, states, strict=False):
-    if not raw:
+    if not raw or plan_id in ignored:
       continue
     try:
       payload = json.loads(raw.decode() if isinstance(raw, bytes) else str(raw))

@@ -49,6 +49,12 @@ type SymbolWorker struct {
 	// decision is republished (see arbitrate's own doc comment).
 	lastArbitration map[string]arbitration.Decision
 
+	// swingStages is the HTF swing plan's stage of every live and recently ended point of interest as of its last evaluation (swingStagesKnown false until it
+	// evaluated once). It is published beside the live set so the Algo Bot can tell the owner about a plan that is armed or waiting, which is not yet an opportunity.
+	swingStages      []opportunity.SwingContext
+	swingEvents      []opportunity.SwingEvent
+	swingStagesKnown bool
+
 	// legacyFrames caches each timeframe's detector-contract read by its
 	// latest closed bar.
 	// health counts a short or holed candle history (history_health.go).
@@ -234,6 +240,10 @@ func (w *SymbolWorker) ApplyWithResult(event marketdata.BarEvent) (AnalysisSnaps
 		}
 	}
 
+	if evaluation.SwingStagesReported {
+		w.swingStages, w.swingEvents, w.swingStagesKnown = evaluation.SwingStages, evaluation.SwingEvents, true
+	}
+
 	doneOpp := w.telemetry.Time(telemetry.PhaseOpportunity, symbolLabel, tfLabel)
 	// Invalidation is evaluated before this bar's strategy observations so a
 	// previously live setup cannot be re-observed after its own confirmed close
@@ -328,7 +338,7 @@ func (w *SymbolWorker) ApplyWithResult(event marketdata.BarEvent) (AnalysisSnaps
 	}
 	doneOpp()
 	if w.settings.OnEvaluation != nil && len(evaluation.Evaluated) > 0 {
-		w.settings.OnEvaluation(Evaluation{Symbol: w.state.Symbol, Timeframe: event.Timeframe, BarTime: event.Candle.Time, Candidates: enriched, Context: &w.state.Context})
+		w.settings.OnEvaluation(Evaluation{Symbol: w.state.Symbol, Timeframe: event.Timeframe, BarTime: event.Candle.Time, Candidates: enriched, Context: &w.state.Context, SwingStages: evaluation.SwingStages})
 	}
 
 	doneArb := w.telemetry.Time(telemetry.PhaseArbitration, symbolLabel, tfLabel)
@@ -337,8 +347,20 @@ func (w *SymbolWorker) ApplyWithResult(event marketdata.BarEvent) (AnalysisSnaps
 
 	doneSnap := w.telemetry.Time(telemetry.PhaseSnapshot, symbolLabel, tfLabel)
 	snap := SnapshotFrom(w.state, w.settings, event.Candle.Time)
+	if w.swingStagesKnown {
+		snap.SwingStages, snap.SwingStagesKnown = cloneSwingStages(w.swingStages), true
+		snap.SwingEvents = append([]opportunity.SwingEvent(nil), w.swingEvents...)
+	}
 	doneSnap()
 	return snap, result, nil
+}
+
+func cloneSwingStages(in []opportunity.SwingContext) []opportunity.SwingContext {
+	out := make([]opportunity.SwingContext, len(in))
+	for i := range in {
+		out[i] = *in[i].Clone()
+	}
+	return out
 }
 
 // sortedZoneReporters is the strategies that reported a zone verdict, in a fixed order, so replays publish retirements in the same order.

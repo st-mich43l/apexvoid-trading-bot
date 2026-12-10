@@ -1064,6 +1064,51 @@ analysis:
       minimum_target_r: 1.0
       expiry_hours: 2
       session_momentum_minimum_atr: 1.0
+    htf_swing:
+      # v1 (docs/strategies/htf-swing.md, PR-SW1, owner 9 Dec 2026): a D1 bias -> H4 point of interest -> M30 setup -> M5 execution swing plan, XAU only, traded on its
+      # TECHNICAL stop and targets (no pip envelope, no fixed R:R). It lives in its own `swing` lane, so it never blocks and is never blocked by an intraday plan.
+      # ROLLBACK: enabled: false (no candidate is published, the Algo Bot lane stays dormant). Every number below is a HYPOTHESIS taken from the owner's specification,
+      # not a tuned value; the measurement in the PR description cannot show an edge.
+      version: v1
+      enabled: true
+      symbols: [XAU]
+      atr_length: 14
+      atr_window_bars: 140
+      arm_distance_h4_atr: 1.0
+      max_poi_distance_d1_atr: 1.5
+      trigger_window_m30_bars: 48
+      m5_confirmation_window_bars: 12
+      # After an M5 confirmation was published the next one of the same setup is published only this many minutes later: the Algo Bot's reaction freshness (F1, 60 min),
+      # so a plan that lapsed as stale is retried on a new confirmation and a live one is never duplicated.
+      m5_retry_after_minutes: 60
+      stop_buffer_m30_atr: 0.5
+      spread_multiple: 3.0
+      # XAU's typical spread in pips (instrument max_spread_pips is 5). The engine has no live spread; this is only the floor of the stop buffer.
+      typical_spread_pips: 3.0
+      max_stop_d1_atr: 1.0
+      target_frontrun_m30_atr: 0.1
+      min_tp1_r: 1.0
+      min_final_r: 2.0
+      merge_r: 0.3
+      entry_valid_hours: 12
+      engulfing_minimum_range_atr: 0.5
+      # The swing-anchored zone read on H4 and M30 (structure.FormSwingZonesDetailed), the same formation demand/supply v10/v12 use, with the same values.
+      zone:
+        swing_pivot_left_bars: 2
+        swing_pivot_right_bars: 2
+        swing_intermediate_prominence_atr: 1.5
+        swing_major_prominence_atr: 3.0
+        swing_intermediate_departure_atr: 1.0
+        swing_major_departure_atr: 2.0
+        swing_departure_bars: 8
+        swing_external_bars: 20
+        swing_relevance_bars: 150
+        base_departure_gap_bars: 3
+        base_max_candles: 6
+        base_max_candle_atr: 1.5
+        minimum_zone_atr: 0.2
+        maximum_zone_atr: 3.0
+        strong_departure_atr: 2.0
 
   # Analysis Engine owns these market-state inputs. Depth and thresholds are
   # shared technical configuration, not execution policy.
@@ -1076,9 +1121,10 @@ analysis:
       M1: 2000
       M5: 1000
       M15: 1000
+      M30: 300
       H1: 500
-      H4: 250
-      D1: 150
+      H4: 300
+      D1: 200
 
   structure:
     version: v2

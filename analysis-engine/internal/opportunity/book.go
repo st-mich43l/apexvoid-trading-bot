@@ -190,8 +190,14 @@ func (b *Book) InvalidateByClose(timeframe market.Timeframe, close float64, at i
 		if candidate.ObservedTimeframe != timeframe {
 			continue
 		}
-		invalidated := (candidate.Direction == market.Buy && close <= float64(candidate.Invalidation.Price)) ||
-			(candidate.Direction == market.Sell && close >= float64(candidate.Invalidation.Price))
+		threshold := float64(candidate.Invalidation.Price)
+		if candidate.Swing != nil && candidate.Swing.Invalidation > 0 {
+			// A swing opportunity is withdrawn when its THESIS is invalidated (the swing's invalidation level), which sits above the stop (the level plus the
+			// buffer): a close between the two means the thesis is wrong although the stop is not yet hit.
+			threshold = candidate.Swing.Invalidation
+		}
+		invalidated := (candidate.Direction == market.Buy && close <= threshold) ||
+			(candidate.Direction == market.Sell && close >= threshold)
 		if !invalidated {
 			continue
 		}

@@ -186,6 +186,13 @@ func run(configPath string) error {
 		if pubErr := runtime.PublishLiveOpportunities(ctx, symbol, snapshot.Opportunities, time.Now().UTC()); pubErr != nil {
 			log.Warn("live opportunities publish failed", "symbol", symbol, "error", pubErr)
 		}
+		// The HTF swing plan's armed / waiting / ended points of interest (an armed plan is not an opportunity). Published only once the strategy evaluated, so an
+		// unknown set is never written as an empty one.
+		if snapshot.SwingStagesKnown {
+			if pubErr := runtime.PublishSwingStages(ctx, symbol, snapshot.SwingStages, snapshot.SwingEvents, time.Now().UTC()); pubErr != nil {
+				log.Warn("swing stages publish failed", "symbol", symbol, "error", pubErr)
+			}
+		}
 	}
 	// The bootstrap replays every retained bar (about 3,000 per symbol). Writing
 	// the whole zone book and live set to Redis after each one kept the engine

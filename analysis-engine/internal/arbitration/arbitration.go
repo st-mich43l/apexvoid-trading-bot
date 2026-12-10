@@ -86,6 +86,13 @@ func ArbitrateInPlay(live []opportunity.Candidate, cfg Config, reference float64
 	if len(live) == 0 {
 		return nil
 	}
+	// PR-SW1: an HTF swing plan is a separate book (owner rule: it never suppresses an intraday opportunity and is never suppressed by one). It is arbitrated only
+	// against other swing candidates, with no in-play filter (its entry may rest away from price); the intraday set is decided exactly as if it did not exist.
+	if swing, intraday := splitSwing(live); len(swing) > 0 {
+		result := append(ArbitrateInPlay(intraday, cfg, reference), Arbitrate(swing, cfg)...)
+		sort.Slice(result, func(i, j int) bool { return result[i].CandidateID < result[j].CandidateID })
+		return result
+	}
 	if cfg.InPlayATR <= 0 || !(reference > 0) {
 		return Arbitrate(live, cfg)
 	}
@@ -124,6 +131,17 @@ func ArbitrateInPlay(live []opportunity.Candidate, cfg Config, reference float64
 	result = append(result, Arbitrate(inPlay, cfg)...)
 	sort.Slice(result, func(i, j int) bool { return result[i].CandidateID < result[j].CandidateID })
 	return result
+}
+
+func splitSwing(live []opportunity.Candidate) (swing, intraday []opportunity.Candidate) {
+	for _, c := range live {
+		if c.Swing != nil {
+			swing = append(swing, c)
+			continue
+		}
+		intraday = append(intraday, c)
+	}
+	return swing, intraday
 }
 
 func isEntryReady(c opportunity.Candidate, reference float64) bool {

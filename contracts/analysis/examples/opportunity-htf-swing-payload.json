@@ -1,0 +1,403 @@
+{
+  "id": "opp_0e61d7d9fed43a1725c09dee7921568e93a0bfc74c7733b48464157b08479080",
+  "strategy": "htf_swing",
+  "symbol": "XAU",
+  "timeframe": "M5",
+  "structure_timeframe": "H4",
+  "structure": {
+    "timeframe": "H4",
+    "low": 3737.92,
+    "high": 3754.13,
+    "formed_at": 1795219200
+  },
+  "direction": "BUY",
+  "entry": {
+    "low": 3737.4,
+    "high": 3745.36
+  },
+  "invalidation": {
+    "price": 3735.65,
+    "label": "htf_swing_technical_stop"
+  },
+  "targets": [
+    {
+      "price": {
+        "price": 3759.43,
+        "label": "M30 swing high 3759.78"
+      }
+    },
+    {
+      "price": {
+        "price": 3773.69,
+        "label": "H4 supply zone 3774.04"
+      }
+    },
+    {
+      "price": {
+        "price": 3776.05,
+        "label": "D1 PDH 3776.40"
+      }
+    }
+  ],
+  "evidence": [
+    {
+      "code": "htf_swing_d1_bias"
+    },
+    {
+      "code": "htf_swing_h4_poi"
+    },
+    {
+      "code": "htf_swing_m30_choch"
+    },
+    {
+      "code": "htf_swing_m5_sweep_reclaim"
+    }
+  ],
+  "quality": {
+    "overall": 0.510074620781125,
+    "components": {
+      "d1_pd_favourable": 0.749687402313225,
+      "h4_poi_strength": 0.66,
+      "m30_choch_body_atr": 0.04577318805743108,
+      "m30_sweep": 0,
+      "m5_confirmation": 0.6,
+      "room_final_r": 0.7903596757042226,
+      "room_tp1_r": 0.7247020793929965
+    }
+  },
+  "algorithm_version": {
+    "structure": "v2",
+    "liquidity": "v1"
+  },
+  "formed_at": 1795710600,
+  "created_at": 1795724400,
+  "expires_at": 1795755600,
+  "technical_context": {
+    "atr": 1.9764285714285765,
+    "reference_price": 3746.3,
+    "reference_time": 1795724400,
+    "bias": {
+      "direction": "SELL",
+      "layer": "micro"
+    },
+    "confirmation": {
+      "zone_id": "technique:htf_swing:buy:1795161600:1795710600",
+      "touch_bar_time": 1795724400,
+      "confirmation_bar_time": 1795724400,
+      "reaction_type": "rejection",
+      "pattern": "sweep_reclaim"
+    },
+    "candle_evidence": {
+      "version": 2,
+      "direction": "BUY",
+      "displacement": {
+        "score": 0.3065323455005431,
+        "patterns": [
+          "body_close",
+          "strong_reclaim"
+        ],
+        "body_atr": 0.25804119985554885,
+        "range_atr": 1.001807011203476,
+        "body_dominance": 0.2575757575758654,
+        "close_location": 0.5050505050505004,
+        "reclaim": true,
+        "reclaim_depth_atr": 4.503071919045932,
+        "engulfing": false
+      },
+      "indecision": {
+        "doji": false,
+        "spinning_top": false,
+        "inside_bar": false,
+        "body_fraction": 0.2575757575758654,
+        "compression_score": 0.3738706179978275
+      },
+      "base_score": 0.3065323455005431,
+      "synergy_bonus": 0,
+      "final_score": 0.3065323455005431,
+      "primary_pattern": "strong_reclaim",
+      "all_patterns": [
+        "body_close",
+        "strong_reclaim"
+      ]
+    },
+    "mad": {
+      "version": 3,
+      "phase": "unclear",
+      "confidence": 0,
+      "affinity": 0,
+      "direction": "BUY",
+      "sweep_side": "low",
+      "reclaim": true,
+      "range_quality_atr": 6.4712685218650305,
+      "displacement_atr": 0.10119262739442764,
+      "acceptance_closes": 0,
+      "sweep_penetration_atr": 0.21175661739410986,
+      "reclaim_depth_atr": 0.3176349260916025,
+      "reason_code": "mad_evidence_stale",
+      "timeframe": "M5",
+      "active": false,
+      "observed_at": 1795724400,
+      "range": {
+        "id": "asia:1795644000",
+        "kind": "asia",
+        "timeframe": "M5",
+        "high": 3755.51,
+        "low": 3742.72,
+        "formed_from": 1795644000,
+        "sealed_at": 1795680000,
+        "bar_count": 120,
+        "expected_bars": 120
+      },
+      "sequence": {
+        "id": "asia:1795644000:low:1795687200",
+        "status": "stale",
+        "stages": [
+          "range",
+          "sweep",
+          "reclaim"
+        ],
+        "direction": "BUY",
+        "sweep_side": "low",
+        "swept_level": 3742.72,
+        "sweep_at": 1795687200,
+        "reclaim_at": 1795687200,
+        "sweep_penetration_atr": 0.21175661739410986,
+        "reclaim_depth_atr": 0.3176349260916025,
+        "invalidation_reason": "sweep_extreme_lost"
+      },
+      "relation": "irrelevant",
+      "relation_reasons": [
+        "strategy_not_amd_relevant"
+      ]
+    },
+    "confluence": {
+      "version": "v1",
+      "selected_stars": 1,
+      "v1_stars": 1,
+      "v2_stars": 1,
+      "v2_raw": 5,
+      "raw_factor_score": 5,
+      "zone_quality_score": 0,
+      "mad_bonus": 0,
+      "factors": {
+        "htf_aligned": false,
+        "touches": 0,
+        "wick_rejection": false,
+        "displacement_grade": false,
+        "session_context": false,
+        "structural_agreement": true,
+        "fib_touch": false,
+        "choch": true
+      }
+    },
+    "swing": {
+      "stage": "executable",
+      "direction": "BUY",
+      "poi_id": "htf_swing:poi:buy:1795161600",
+      "setup_id": "htf_swing:buy:1795161600:1795710600",
+      "d1": {
+        "bias": "bullish",
+        "break_level": 3821.28,
+        "break_time": 1795219200,
+        "protected": 3718.8,
+        "range_low": 3718.8,
+        "range_high": 3846.76,
+        "pd": 0.25031259768677505,
+        "draw": {
+          "price": 3776.4,
+          "label": "D1 PDH 3776.40",
+          "source": "pdh",
+          "frame": "D1"
+        }
+      },
+      "h4": {
+        "low": 3737.92,
+        "high": 3754.13,
+        "proximal": 3754.13,
+        "distal": 3737.92,
+        "strength": "moderate",
+        "anchor_time": 1795161600,
+        "break_level": 3791.11,
+        "break_time": 1795219200
+      },
+      "m30": {
+        "touch_time": 1795638600,
+        "swept": false,
+        "choch_level": 3749.54,
+        "choch_time": 1795710600,
+        "choch_body_atr": 0.04577318805743108,
+        "protected": 3737.4,
+        "protected_time": 1795698000,
+        "zone_low": 3737.4,
+        "zone_high": 3745.36,
+        "zone_widened": false
+      },
+      "m5": {
+        "touch_time": 1795724400,
+        "confirmation": "sweep_reclaim",
+        "confirmation_time": 1795724400
+      },
+      "atr": {
+        "d1": 40.99800302364564,
+        "h4": 7.685708188916136,
+        "m30": 3.379184863308113,
+        "m5": 1.8863902092263303
+      },
+      "invalidation": 3737.4,
+      "stop": 3735.65,
+      "stop_pips": 97.07748046291726,
+      "valid_until": 1795755600,
+      "targets": [
+        {
+          "price": 3759.43,
+          "r": 1.449404158785993,
+          "label": "M30 swing high 3759.78",
+          "source": "swing_high",
+          "frame": "M30"
+        },
+        {
+          "price": 3773.69,
+          "r": 2.91833391798457,
+          "label": "H4 supply zone 3774.04",
+          "source": "supply_zone",
+          "frame": "H4"
+        },
+        {
+          "price": 3776.05,
+          "r": 3.1614387028168904,
+          "label": "D1 PDH 3776.40",
+          "source": "pdh",
+          "frame": "D1"
+        }
+      ],
+      "target_candidates": [
+        {
+          "price": 3751.2304503907417,
+          "r": 0.6047180419957451,
+          "label": "M30 swing high 3751.58",
+          "source": "swing_high",
+          "frame": "M30",
+          "kept": false,
+          "reason": "below_min_tp1_r"
+        },
+        {
+          "price": 3759.430450390742,
+          "r": 1.449404158785993,
+          "label": "M30 swing high 3759.78",
+          "source": "swing_high",
+          "frame": "M30",
+          "kept": true,
+          "reason": ""
+        },
+        {
+          "price": 3761.6504503907418,
+          "r": 1.6780874733316171,
+          "label": "H4 supply zone 3762.00",
+          "source": "supply_zone",
+          "frame": "H4",
+          "kept": false,
+          "reason": "merged_into:M30 swing high 3759.78"
+        },
+        {
+          "price": 3773.6904503907417,
+          "r": 2.91833391798457,
+          "label": "H4 supply zone 3774.04",
+          "source": "supply_zone",
+          "frame": "H4",
+          "kept": true,
+          "reason": ""
+        },
+        {
+          "price": 3776.050450390742,
+          "r": 3.1614387028168904,
+          "label": "D1 PDH 3776.40",
+          "source": "pdh",
+          "frame": "D1",
+          "kept": true,
+          "reason": "d1_draw"
+        },
+        {
+          "price": 3785.050450390742,
+          "r": 4.08853322124518,
+          "label": "H4 supply zone 3785.40",
+          "source": "supply_zone",
+          "frame": "H4",
+          "kept": true,
+          "reason": ""
+        },
+        {
+          "price": 3797.220450390742,
+          "r": 5.342171031164331,
+          "label": "H4 supply zone 3797.57",
+          "source": "supply_zone",
+          "frame": "H4",
+          "kept": true,
+          "reason": ""
+        },
+        {
+          "price": 3808.1304503907418,
+          "r": 6.466015608503498,
+          "label": "H4 supply zone 3808.48",
+          "source": "supply_zone",
+          "frame": "H4",
+          "kept": true,
+          "reason": ""
+        },
+        {
+          "price": 3827.300450390742,
+          "r": 8.440726932755764,
+          "label": "H4 supply zone 3827.65",
+          "source": "supply_zone",
+          "frame": "H4",
+          "kept": true,
+          "reason": ""
+        },
+        {
+          "price": 3828.2504503907417,
+          "r": 8.538586909700953,
+          "label": "H4 supply zone 3828.60",
+          "source": "supply_zone",
+          "frame": "H4",
+          "kept": false,
+          "reason": "merged_into:H4 supply zone 3827.65"
+        },
+        {
+          "price": 3846.410450390742,
+          "r": 10.409257626885179,
+          "label": "D1 PWH 3846.76",
+          "source": "pwh",
+          "frame": "D1",
+          "kept": true,
+          "reason": ""
+        },
+        {
+          "price": 3846.410450390742,
+          "r": 10.409257626885179,
+          "label": "D1 swing high 3846.76",
+          "source": "swing_high",
+          "frame": "D1",
+          "kept": false,
+          "reason": "merged_into:D1 PWH 3846.76"
+        },
+        {
+          "price": 3846.410450390742,
+          "r": 10.409257626885179,
+          "label": "H4 swing high 3846.76",
+          "source": "swing_high",
+          "frame": "H4",
+          "kept": false,
+          "reason": "merged_into:D1 PWH 3846.76"
+        },
+        {
+          "price": 3846.410450390742,
+          "r": 10.409257626885179,
+          "label": "M30 swing high 3846.76",
+          "source": "swing_high",
+          "frame": "M30",
+          "kept": false,
+          "reason": "merged_into:D1 PWH 3846.76"
+        }
+      ]
+    }
+  }
+}

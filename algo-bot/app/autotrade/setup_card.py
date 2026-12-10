@@ -30,6 +30,8 @@ from typing import Any, Awaitable, Callable
 
 from aiogram.exceptions import TelegramBadRequest
 
+from app.autotrade import swing_cards
+from app.autotrade.swing_lane import is_swing_match
 from app.autotrade.setup_execution_aggregate import STATUS_LINE_BY_PROJECTION_STATE
 from app.autotrade.setup_lifecycle import TERMINAL_STATES, load_setup
 from app.autotrade.strategy_match import StrategyMatch
@@ -1418,6 +1420,9 @@ async def edit_forming_card_status(
       event_id=event_id,
     )
     return "pending_card_creation"
+  if swing_cards.is_swing_card(card):
+    # PR-SW1: the swing trade card is a written analysis; broker events reply under it, they never rewrite it.
+    return True
   text = apply_forming_card_status(str(card["text"]), status_line)
   if text == card["text"]:
     if should_stop_forming_price_track(text, status_state=state):
@@ -1469,6 +1474,8 @@ async def edit_forming_card_stop(
   card = await load_forming_card(client, setup_id)
   if card is None or not card.get("text"):
     return False
+  if swing_cards.is_swing_card(card):
+    return True
   if int(card.get("message_id") or 0) <= 0:
     return False
   resolved_digits = digits
@@ -1562,6 +1569,8 @@ async def ensure_forming_card_entry(
   edit_fn: EditFn,
 ) -> bool:
   """Print the real resting entry prices of a limit-ladder plan on the root card."""
+  if swing_cards.is_swing_card(await load_forming_card(client, setup_id)):
+    return False
   span = await published_plan_entry_span(client, setup_id)
   if span is None:
     return False
@@ -1605,6 +1614,8 @@ async def ensure_forming_card_targets(
   edit_fn: EditFn,
 ) -> bool:
   """Ensure Trade-area Targets exist on the root card from plan/match."""
+  if swing_cards.is_swing_card(await load_forming_card(client, setup_id)):
+    return False
   resolved_match = match
   if resolved_match is None:
     resolved_match = await load_strategy_match_for_root_card(
@@ -1717,6 +1728,10 @@ async def kill_setup_card(
   Never rewrite the root to TERMINAL — that reason lives on the reply
   cards. Delete remains opt-in via should_delete_root_on_terminal().
   """
+  if swing_cards.is_swing_card(await load_forming_card(client, setup_id)):
+    # PR-SW1: the swing trade card is never deleted; its thread gets the technical reason it ended.
+    await swing_cards.post_setup_ended(client, setup_id, reason_code)
+    return
   await client.srem(FORMING_ACTIVE_INDEX_KEY, setup_id)
   card = await load_forming_card(client, setup_id)
   if card is None:
@@ -2244,6 +2259,10 @@ async def ensure_plan_published_root_card(
   this ensure the owner can trade a setup with no Telegram root card at all — and later
   take_profit / stop_moved / position_closed replies have nothing to thread to.
   """
+  if is_swing_match(match):
+    # PR-SW1: the swing lane posts its own cards; the intraday root card would replace the written analysis.
+    existing_card = await load_forming_card(client, match.match_id)
+    return None if existing_card is None else int(existing_card.get("message_id") or 0) or None
   owner_id = (
     chat_id
     if chat_id is not None

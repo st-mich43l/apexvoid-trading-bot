@@ -152,6 +152,12 @@ public static class OppositeExposureFence
   public const string OppositeLaneUnknown = "opposite_exposure_lane_unknown";
   public const string ScalpLane = "scalp";
   public const string StandardLane = "standard";
+  // PR-SW1: the HTF swing book. It is outside this rule both ways: an incoming swing is never refused for intraday exposure,
+  // and a swing's plan, positions and pending orders never count against an incoming scalp or standard plan.
+  public const string SwingLane = "swing";
+
+  public static bool IsSwingLane(string? lane) =>
+    string.Equals(lane?.Trim(), SwingLane, StringComparison.OrdinalIgnoreCase);
 
   /// <summary>
   /// Builds the opposite-direction groups: one per live tracked plan (a ladder's
@@ -166,13 +172,23 @@ public static class OppositeExposureFence
     long brokerSymbolId,
     IEnumerable<TradePlanRuntimeState> trackedStates,
     IReadOnlyList<TradingPosition> brokerPositions,
-    IReadOnlyList<TradingPendingOrder> brokerOrders
+    IReadOnlyList<TradingPendingOrder> brokerOrders,
+    Func<TradePlanRuntimeState, bool>? isSwingPlan = null
   )
   {
     var groups = new List<OppositeExposureGroup>();
     var owned = new TrackedOwnership();
     foreach (var state in trackedStates)
     {
+      // PR-SW1: a swing plan owns its broker footprint (so it is never read as broker-only exposure) and forms no group.
+      if (isSwingPlan?.Invoke(state) == true)
+      {
+        if (state.Stage != TradePlanRuntimeStage.Closed)
+        {
+          owned.Add(state);
+        }
+        continue;
+      }
       if (!IsLive(state) || !SameInstrument(state.Symbol, incomingSymbol))
       {
         continue;
@@ -243,7 +259,7 @@ public static class OppositeExposureFence
     string? lane = null
   )
   {
-    if (oppositeGroups.Count == 0 || incomingEntryReference <= 0m)
+    if (IsSwingLane(lane) || oppositeGroups.Count == 0 || incomingEntryReference <= 0m)
     {
       return OppositeExposureVerdict.Clear;
     }

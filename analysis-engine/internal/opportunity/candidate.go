@@ -475,6 +475,8 @@ type Candidate struct {
 	EntryPlan *EntryPlan
 	// Execution is non-nil only for a ONE-PRICE opportunity (ExecutionSinglePrice); nil means the entry zone is traded as a zone. See SinglePriceExecution.
 	Execution *SinglePriceExecution
+	// Swing is the technical analysis of a htf_swing opportunity (D1 bias, H4 POI, M30 trigger, M5 confirmation, targets); nil for every other strategy.
+	Swing *SwingContext
 }
 
 // ExecutionModel is the typed model of this candidate.
@@ -642,6 +644,11 @@ func (c Candidate) Validate() error {
 	if err := c.validateZoneDerivation(); err != nil {
 		return err
 	}
+	if c.Swing != nil {
+		if err := c.Swing.validateExecutable(c); err != nil {
+			return err
+		}
+	}
 	if c.StopEnvelope != nil {
 		e := c.StopEnvelope
 		if !finite(e.FloorPips) || !finite(e.CapPips) || !finite(e.DesiredMinimumPips) || e.FloorPips <= 0 || e.CapPips < e.FloorPips || e.DesiredMinimumPips < e.FloorPips || e.Source == "" {
@@ -731,6 +738,7 @@ func cloneCandidate(c Candidate) Candidate {
 		plan.Candidates = append([]EntryPlanCandidate(nil), c.EntryPlan.Candidates...)
 		clone.EntryPlan = &plan
 	}
+	clone.Swing = c.Swing.Clone()
 	if c.Technical != nil {
 		technical := *c.Technical
 		technical.HigherTimeframes = append([]HigherTimeframeBias(nil), c.Technical.HigherTimeframes...)

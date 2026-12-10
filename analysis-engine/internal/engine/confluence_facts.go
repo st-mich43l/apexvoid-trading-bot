@@ -185,7 +185,7 @@ func (w *SymbolWorker) canonicalZoneQuality(candidate opportunity.Candidate, tec
 		eventMinutes, _ := eventTF.Minutes()
 		for higherTF, higher := range w.state.Context.Timeframes {
 			higherMinutes, _ := higherTF.Minutes()
-			if higherTF == eventTF || higherMinutes <= eventMinutes {
+			if higherTF == eventTF || higherMinutes <= eventMinutes || swingOnlyFrame(higherTF) {
 				continue
 			}
 			for _, htfZone := range higher.Zones.Zones {

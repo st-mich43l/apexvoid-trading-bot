@@ -46,6 +46,10 @@ def window_for_timeframe(
     return max(50, int(lookbacks.m5_bars))
   if lookbacks is not None and key == "M1":
     return max(50, int(lookbacks.m1_bars))
+  # PR-SW1: the HTF swing plan's frames. Absent on an instrument that does not declare them: the shared scanner window applies.
+  higher = {"M30": "m30_bars", "H4": "h4_bars", "D1": "d1_bars"}.get(key)
+  if lookbacks is not None and higher is not None and getattr(lookbacks, higher, None) is not None:
+    return max(50, int(getattr(lookbacks, higher)))
   fallback = (
     cfg.market_data.scanner.window
     if hasattr(cfg, "market_data")

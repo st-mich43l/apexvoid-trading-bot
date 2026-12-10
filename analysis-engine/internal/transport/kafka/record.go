@@ -1,5 +1,7 @@
 package kafka
 
+import "github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/opportunity"
+
 // OpportunityPayload mirrors contracts/analysis/opportunity-v1.schema.json.
 // Kafka carries this neutral business event; it deliberately has no
 // market-bar or tick DTOs because Redis is the market-data plane.
@@ -129,6 +131,9 @@ type TechnicalContextPayload struct {
 	CandleEvidence   *CandleEvidencePayload       `json:"candle_evidence,omitempty"`
 	MAD              *MADContextPayload           `json:"mad,omitempty"`
 	Confluence       *ConfluenceContextPayload    `json:"confluence,omitempty"`
+	// Swing is the HTF swing plan's whole technical analysis (D1 bias, H4 point of interest, M30 setup, M5 confirmation, stop, every target with its reason). It is
+	// descriptive: the Algo Bot writes the plan's narrative from it and never reads a fact that is not here.
+	Swing *opportunity.SwingContext `json:"swing,omitempty"`
 }
 
 // ConfluenceContextPayload mirrors opportunity.ConfluenceContext. It carries

@@ -420,6 +420,10 @@ def _instrument_declaration(runtime: Any, symbol: str) -> tuple[str, dict[str, A
 _SCOPED_TARGETING_KEYS = frozenset({
   "mode", "reward_risk", "target_r_multiples", "close_ratios", "breakeven_after_r", "entry_clips",
 })
+# PR-SW1: a strategy whose targets are technical levels carries no R ladder, only how its volume is split over them.
+TECHNICAL_TARGETING_MODE = "technical"
+_TECHNICAL_TARGETING_KEYS = frozenset({"mode", "close_ratios", "breakeven_after_target"})
+_TECHNICAL_RATIO_KEYS = {"two_targets": 2, "three_targets": 3}
 
 
 def strategy_key(name: Any) -> str:
@@ -431,6 +435,42 @@ def _finite_number(value: Any, label: str, owner: str) -> float:
   if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)):
     raise EffectiveInstrumentError(f"{owner}: {label} must be a finite number, got {value!r}")
   return float(value)
+
+
+def _technical_targeting_table(instrument_id: str, declared: Any) -> dict[str, dict[str, Any]]:
+  """The ``mode: technical`` blocks of ``execution.targeting_by_strategy`` (PR-SW1), validated.
+
+  ``close_ratios`` gives the volume split for two and for three targets (positive, summing to 1; a single target always closes everything) and
+  ``breakeven_after_target`` the target after which the stop moves to break-even (only 1 is supported). Invalid blocks fail at configuration load.
+  """
+  plain = _plain(declared) if declared else {}
+  if not isinstance(plain, Mapping):
+    return {}
+  table: dict[str, dict[str, Any]] = {}
+  for raw_key, block in plain.items():
+    if not isinstance(block, Mapping) or str(block.get("mode", "")) != TECHNICAL_TARGETING_MODE:
+      continue
+    owner = f"{instrument_id}: targeting_by_strategy.{raw_key}"
+    unknown = sorted(set(block) - _TECHNICAL_TARGETING_KEYS)
+    if unknown:
+      raise EffectiveInstrumentError(f"{owner}: unknown leaves {unknown}")
+    declared_ratios = block.get("close_ratios")
+    if not isinstance(declared_ratios, Mapping) or set(declared_ratios) != set(_TECHNICAL_RATIO_KEYS):
+      raise EffectiveInstrumentError(f"{owner}: close_ratios must declare {sorted(_TECHNICAL_RATIO_KEYS)}")
+    ratios: dict[int, tuple[float, ...]] = {1: (1.0,)}
+    for name, count in _TECHNICAL_RATIO_KEYS.items():
+      values = declared_ratios[name]
+      if not isinstance(values, (list, tuple)) or len(values) != count:
+        raise EffectiveInstrumentError(f"{owner}: close_ratios.{name} must list {count} shares")
+      shares = tuple(_finite_number(v, f"close_ratios.{name} entry", owner) for v in values)
+      if any(v <= 0 for v in shares) or abs(sum(shares) - 1.0) > 1e-9:
+        raise EffectiveInstrumentError(f"{owner}: close_ratios.{name} must be positive and sum to 1 (got {sum(shares)})")
+      ratios[count] = shares
+    breakeven = block.get("breakeven_after_target")
+    if isinstance(breakeven, bool) or breakeven != 1:
+      raise EffectiveInstrumentError(f"{owner}: breakeven_after_target must be 1, got {breakeven!r}")
+    table[strategy_key(raw_key)] = {"mode": TECHNICAL_TARGETING_MODE, "close_ratios": ratios, "breakeven_after_target": 1}
+  return table
 
 
 def _scoped_targeting_table(instrument_id: str, base: Mapping[str, Any], declared: Any) -> dict[str, dict[str, Any]]:
@@ -457,6 +497,9 @@ def _scoped_targeting_table(instrument_id: str, base: Mapping[str, Any], declare
       raise EffectiveInstrumentError(f"{owner}: empty or duplicate strategy key")
     if not isinstance(block, Mapping):
       raise EffectiveInstrumentError(f"{owner} must be a mapping")
+    if str(block.get("mode", "")) == TECHNICAL_TARGETING_MODE:
+      # Validated by _technical_targeting_table; never returned as an R ladder, so no fixed-ladder consumer can receive it.
+      continue
     unknown = sorted(set(block) - _SCOPED_TARGETING_KEYS)
     if unknown:
       raise EffectiveInstrumentError(f"{owner}: unknown leaves {unknown}")
@@ -610,6 +653,11 @@ class EffectiveInstrument:
       key: ConfigNode(value)
       for key, value in _scoped_targeting_table(instrument_id, targeting, _get(execution, "targeting_by_strategy", {})).items()
     }
+    # PR-SW1: technical-target strategies (the HTF swing plan) split their volume over technical levels; they have no R ladder.
+    self._technical_targeting = {
+      key: value
+      for key, value in _technical_targeting_table(instrument_id, _get(execution, "targeting_by_strategy", {})).items()
+    }
     self.actionability = ConfigNode(_get(auto_algo, "actionability", {}))
     self.risk = ConfigNode(_get(auto_algo, "risk", {}))
     self.lifecycle = ConfigNode(_get(auto_algo, "lifecycle", {}))
@@ -620,6 +668,10 @@ class EffectiveInstrument:
     """The exit ladder this instrument configures for ``strategy`` (``execution.targeting_by_strategy``), or ``None`` when it has none: the caller then
     uses the instrument's ``targeting``. The strategy is matched by key, so "Key Level" and "key_level" are the same."""
     return self._targeting_by_strategy.get(strategy_key(strategy))
+
+  def technical_targeting_for_strategy(self, strategy: Any) -> Any | None:
+    """The ``mode: technical`` block this instrument declares for ``strategy`` (PR-SW1), or ``None``."""
+    return self._technical_targeting.get(strategy_key(strategy))
 
   @property
   def entry_zone_min_width_pips(self) -> float:

@@ -77,6 +77,7 @@ func ApplyInstrument(settings *Settings, doc *config.Document, symbol string) er
 	applyIFVGGeometry(settings)
 	applyConfluenceZoneGeometry(settings)
 	applyLegacyStopBudget(settings)
+	applyHTFSwingGeometry(settings)
 	applyTradingDay(settings)
 	if err := applyScalpLane(settings, doc, symbol); err != nil {
 		return err
@@ -203,6 +204,28 @@ func applyIFVGGeometry(settings *Settings) {
 		}
 		if settings.InstrumentDeepEntryMinimumWidthPips > 0 {
 			params["deep_entry_minimum_width_pips"] = settings.InstrumentDeepEntryMinimumWidthPips
+		}
+		if settings.InstrumentEntryZoneMinimumWidthPips > 0 {
+			params["entry_zone_minimum_width_pips"] = settings.InstrumentEntryZoneMinimumWidthPips
+		}
+		settings.Strategies[i].Parameters = params
+	}
+}
+
+// applyHTFSwingGeometry gives the HTF swing plan the instrument facts it measures in: the pip size (its minimum zone width and the plan's stop distance are
+// pips) and the instrument's minimum entry zone. It injects NO stop cap: the swing stop is the technical invalidation, bounded by the plan's own
+// max_stop_d1_atr gate, never by the intraday execution envelope. It is idempotent.
+func applyHTFSwingGeometry(settings *Settings) {
+	for i := range settings.Strategies {
+		if settings.Strategies[i].ID != "htf_swing" {
+			continue
+		}
+		params := make(map[string]any, len(settings.Strategies[i].Parameters)+2)
+		for k, v := range settings.Strategies[i].Parameters {
+			params[k] = v
+		}
+		if settings.Geometry.PipSize > 0 {
+			params["execution_pip_size"] = settings.Geometry.PipSize
 		}
 		if settings.InstrumentEntryZoneMinimumWidthPips > 0 {
 			params["entry_zone_minimum_width_pips"] = settings.InstrumentEntryZoneMinimumWidthPips

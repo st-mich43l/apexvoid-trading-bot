@@ -80,7 +80,9 @@ from app.autotrade.risk_leg import load_account_equity
 from app.autotrade.units import effective_units, live_pip_value_per_lot
 from app.autotrade import scalp_outcome
 from app.autotrade import reaction_freshness
+from app.autotrade import swing_cards, swing_lane
 from app.autotrade.strategy_catalog import exposure_lane
+from app.autotrade.swing_config import swing_settings
 from app.autotrade.strategy_match import (
   StrategyMatch,
   is_single_price_match,
@@ -3347,6 +3349,16 @@ async def _handle_event(
       item for item in live_matches
       if item.match_id == ready_match_id
     ]
+  # PR-SW1: the HTF swing plan is its own book. Its matches leave the set here, before arbitration, admission and exposure, so the intraday cycle below is exactly
+  # what it would be without them. With the strategy disabled nothing here runs.
+  if swing_settings(runtime_config).enabled:
+    await swing_cards.process_swing_stages(client, symbol)
+  swing_matches = [item for item in live_matches if swing_lane.is_swing_match(item)]
+  if swing_matches:
+    live_matches = [item for item in live_matches if not swing_lane.is_swing_match(item)]
+    await swing_lane.handle_swing_matches(
+      client, symbol, spot, swing_matches, now=int(datetime.now(timezone.utc).timestamp()),
+    )
   if not live_matches:
     await _persist_idle_last_gate(
       client, symbol=symbol, event_ts=event_ts, spot=spot,
