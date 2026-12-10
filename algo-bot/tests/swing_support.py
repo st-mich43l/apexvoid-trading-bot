@@ -62,6 +62,7 @@ def swing_match(direction: str = "BUY", *, match_id: str | None = None, **contex
     expires_at=NOW + 30_000, strategy="HTF Swing", strategy_mode="htf_swing", direction=direction, key_level=4003.0, entry_low=M30_LOW,
     entry_high=M30_HIGH, current_price=4008.0, confluence=3, reasons=("htf_swing_d1_bias", "htf_swing_h4_poi"), atr=2.5,
     structure_swing=swing["stop"], targets_pips=(), family="htf_swing", thesis_id=f"thesis-{direction.lower()}-1",
+    structural_zone_id=f"technique:htf_swing:{direction.lower()}:1:2",
     go_invalidation_price=swing["stop"], swing=swing,
   )
 

@@ -189,7 +189,7 @@ func run(configPath string) error {
 		// The HTF swing plan's armed / waiting / ended points of interest (an armed plan is not an opportunity). Published only once the strategy evaluated, so an
 		// unknown set is never written as an empty one.
 		if snapshot.SwingStagesKnown {
-			if pubErr := runtime.PublishSwingStages(ctx, symbol, snapshot.SwingStages, time.Now().UTC()); pubErr != nil {
+			if pubErr := runtime.PublishSwingStages(ctx, symbol, snapshot.SwingStages, snapshot.SwingEvents, time.Now().UTC()); pubErr != nil {
 				log.Warn("swing stages publish failed", "symbol", symbol, "error", pubErr)
 			}
 		}

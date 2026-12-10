@@ -21,6 +21,8 @@ type SwingStagesDTO struct {
 	Symbol      string                     `json:"symbol"`
 	GeneratedAt int64                      `json:"generated_at"`
 	Stages      []opportunity.SwingContext `json:"stages"`
+	// Events are the funnel facts of the last day, each with its own identity; the Algo Bot counts each once.
+	Events []opportunity.SwingEvent `json:"events"`
 }
 
 // SwingStagesKey is the Redis key one symbol's stage set is published under. Exported so the Python contract test can assert the same literal.
@@ -29,17 +31,20 @@ func SwingStagesKey(symbol market.Symbol) string {
 }
 
 // BuildSwingStages is the document for a stage set. Pure so it is testable apart from the Redis write; Stages is never nil.
-func BuildSwingStages(symbol market.Symbol, stages []opportunity.SwingContext, generatedAt int64) SwingStagesDTO {
+func BuildSwingStages(symbol market.Symbol, stages []opportunity.SwingContext, events []opportunity.SwingEvent, generatedAt int64) SwingStagesDTO {
 	if stages == nil {
 		stages = []opportunity.SwingContext{}
 	}
-	return SwingStagesDTO{Symbol: string(symbol), GeneratedAt: generatedAt, Stages: stages}
+	if events == nil {
+		events = []opportunity.SwingEvent{}
+	}
+	return SwingStagesDTO{Symbol: string(symbol), GeneratedAt: generatedAt, Stages: stages, Events: events}
 }
 
 // PublishSwingStages writes symbol's current stage set on this Runtime's Redis connection. Like the zone book, a failure is the caller's to log and must never
 // interrupt candle ingestion.
-func (r *Runtime) PublishSwingStages(ctx context.Context, symbol market.Symbol, stages []opportunity.SwingContext, now time.Time) error {
-	payload, err := json.Marshal(BuildSwingStages(symbol, stages, now.Unix()))
+func (r *Runtime) PublishSwingStages(ctx context.Context, symbol market.Symbol, stages []opportunity.SwingContext, events []opportunity.SwingEvent, now time.Time) error {
+	payload, err := json.Marshal(BuildSwingStages(symbol, stages, events, now.Unix()))
 	if err != nil {
 		return err
 	}

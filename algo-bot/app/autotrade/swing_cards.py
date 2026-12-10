@@ -207,6 +207,8 @@ async def process_swing_stages(client: Any, symbol: str) -> None:
     from app.autotrade.swing_lane import count
 
     document = SwingStagesDocument.model_validate_json(_text(raw))
+    for event in document.events:
+      await count(client, symbol, event.kind, event.reason, once=event.key)
     for stage in document.stages:
       ctx = stage.model_dump(mode="json", exclude_none=True)
       poi_id, setup_id = stage.poi_id, stage.setup_id or ""

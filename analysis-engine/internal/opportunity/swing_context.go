@@ -15,6 +15,22 @@ const (
 	SwingStageEnded = "ended"
 )
 
+// Swing event kinds: what happened on the way to a swing opportunity that no published stage records.
+const (
+	SwingEventM5Touch     = "m5_touch"
+	SwingEventM5Confirmed = "m5_confirmed"
+	// SwingEventRefused carries the strategy's refusal (or end) reason.
+	SwingEventRefused = "refused"
+)
+
+// SwingEvent is one such fact. Key identifies it, so a consumer that reads the same set again counts it once. At is the close of the bar that first reported it.
+type SwingEvent struct {
+	Kind   string `json:"kind"`
+	Key    string `json:"key"`
+	Reason string `json:"reason,omitempty"`
+	At     int64  `json:"at"`
+}
+
 // SwingContext is the whole technical analysis behind a htf_swing plan, in the strategy's own terms: the D1 bias, the H4 point of interest, the M30 trigger and
 // entry zone, the M5 confirmation, the ATRs, and every target candidate with its keep-or-drop reason. It is descriptive: the Algo Bot writes the plan's narrative
 // from these fields alone and never reads a fact that is not here. Every time is the OPEN time of a closed bar (Unix seconds); every price is in price units.

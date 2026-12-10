@@ -422,12 +422,22 @@ class SwingContext(FrozenConfigModel):
   target_candidates: list[SwingTargetCandidate] = Field(default_factory=list)
 
 
+class SwingEvent(FrozenConfigModel):
+  """One funnel fact no stage records (an M5 touch or confirmation, a detector refusal), with its own identity so it is counted once."""
+
+  kind: Literal["m5_touch", "m5_confirmed", "refused"]
+  key: str = Field(min_length=1)
+  reason: str | None = None
+  at: int = Field(ge=0)
+
+
 class SwingStagesDocument(FrozenConfigModel):
-  """``analysis:swing_stages:<SYMBOL>``: every live and recently ended swing stage of one symbol."""
+  """``analysis:swing_stages:<SYMBOL>``: every live and recently ended swing stage of one symbol, and the funnel events of the last day."""
 
   symbol: str
   generated_at: int = Field(ge=0)
   stages: list[SwingContext] = Field(default_factory=list)
+  events: list[SwingEvent] = Field(default_factory=list)
 
 
 class TechnicalContext(FrozenConfigModel):

@@ -37,9 +37,15 @@ type Strategy struct {
 	ended    map[string]opportunity.SwingContext
 	stages   []opportunity.SwingContext
 	staged   bool
+	// events are the funnel facts of the last day (touches, confirmations, refusals), keyed so each is reported once; at is the bar being evaluated.
+	events map[string]opportunity.SwingEvent
+	at     int64
 }
 
-const maxCountedRefusals = 4096
+const (
+	maxCountedRefusals = 4096
+	maxEvents          = 512
+)
 
 // refusalTimeframe labels every refusal of the strategy: its structure frame is H4.
 const refusalTimeframe = market.H4
@@ -89,6 +95,9 @@ func (s *Strategy) EvaluateClosed(ctx *context.MarketContext, closed market.Time
 			continue
 		}
 		now = v.m5.closeTime(len(v.m5.bars) - 1)
+		s.mu.Lock()
+		s.at = now
+		s.mu.Unlock()
 		r := s.analyze(v, closed == market.M5)
 		for id, stage := range r.stages {
 			current[id] = stage
@@ -142,6 +151,7 @@ type result struct {
 func (s *Strategy) refuse(reason, id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.record(opportunity.SwingEventRefused, reason, id)
 	if s.counted == nil || len(s.counted) > maxCountedRefusals {
 		s.counted = map[string]struct{}{}
 	}
@@ -156,6 +166,24 @@ func (s *Strategy) refuse(reason, id string) {
 	s.refusals[strategy.Refusal{Reason: reason, Timeframe: refusalTimeframe}]++
 }
 
+// record keeps one funnel event; the caller holds the lock.
+func (s *Strategy) record(kind, reason, id string) {
+	key := kind + "|" + reason + "|" + id
+	if _, known := s.events[key]; known || len(s.events) >= maxEvents {
+		return
+	}
+	if s.events == nil {
+		s.events = map[string]opportunity.SwingEvent{}
+	}
+	s.events[key] = opportunity.SwingEvent{Kind: kind, Key: key, Reason: reason, At: s.at}
+}
+
+func (s *Strategy) observe(kind, id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.record(kind, "", id)
+}
+
 // TakeRefusals returns the refusals counted since the last call and resets them (strategy.RefusalReporter).
 func (s *Strategy) TakeRefusals() map[strategy.Refusal]int64 {
 	s.mu.Lock()
@@ -165,17 +193,27 @@ func (s *Strategy) TakeRefusals() map[strategy.Refusal]int64 {
 	return out
 }
 
-// TakeSwingStages returns the stage of every live point of interest (armed or m30_setup) and every recently ended one as of the last evaluation
-// (strategy.SwingStageReporter). ok is false when no evaluation has run.
-func (s *Strategy) TakeSwingStages() ([]opportunity.SwingContext, bool) {
+// TakeSwingStages returns the stage of every live point of interest (armed or m30_setup) and every recently ended one as of the last evaluation, with the
+// funnel events of the last day (strategy.SwingStageReporter). ok is false when no evaluation has run.
+func (s *Strategy) TakeSwingStages() ([]opportunity.SwingContext, []opportunity.SwingEvent, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.staged {
-		return nil, false
+		return nil, nil, false
 	}
 	out := s.stages
 	s.stages, s.staged = nil, false
-	return out, true
+	events := make([]opportunity.SwingEvent, 0, len(s.events))
+	for _, e := range s.events {
+		events = append(events, e)
+	}
+	sort.Slice(events, func(i, j int) bool {
+		if events[i].At != events[j].At {
+			return events[i].At < events[j].At
+		}
+		return events[i].Key < events[j].Key
+	})
+	return out, events, true
 }
 
 // track records the stages of this evaluation, turns a point of interest that stopped being live into an ended stage with its reason, and forgets ended
@@ -207,6 +245,11 @@ func (s *Strategy) track(current map[string]opportunity.SwingContext, notes map[
 	for id, e := range s.ended {
 		if now-e.EndedAt > endedRetention {
 			delete(s.ended, id)
+		}
+	}
+	for key, e := range s.events {
+		if now-e.At > endedRetention {
+			delete(s.events, key)
 		}
 	}
 	stages := make([]opportunity.SwingContext, 0, len(current)+len(s.ended))
@@ -313,6 +356,12 @@ func (s *Strategy) analyze(v *view, executable bool) result {
 		return r
 	}
 	scan := s.scanM5(v, t, e, targets[0].Price)
+	for _, touch := range scan.touches {
+		s.observe(opportunity.SwingEventM5Touch, fmt.Sprintf("%s|%d", setupID, touch))
+	}
+	for _, c := range scan.confirmations {
+		s.observe(opportunity.SwingEventM5Confirmed, fmt.Sprintf("%s|%d", setupID, c.time))
+	}
 	for _, touch := range scan.noConfirmation {
 		s.refuse(ReasonM5NoConfirmation, fmt.Sprintf("%s|%d|%d|%d", side, p.zone.Swing.Time, t.chochTime, touch))
 	}

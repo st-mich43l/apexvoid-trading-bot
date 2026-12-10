@@ -44,6 +44,7 @@ type AnalysisSnapshot struct {
 	// SwingStages is the HTF swing plan's stage of every live (armed, m30_setup) and recently ended point of interest; SwingStagesKnown is false until the
 	// strategy evaluated once, and an unknown set must never be read as "no swing plan".
 	SwingStages      []opportunity.SwingContext
+	SwingEvents      []opportunity.SwingEvent
 	SwingStagesKnown bool
 
 	Version SnapshotVersion

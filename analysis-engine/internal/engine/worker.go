@@ -52,6 +52,7 @@ type SymbolWorker struct {
 	// swingStages is the HTF swing plan's stage of every live and recently ended point of interest as of its last evaluation (swingStagesKnown false until it
 	// evaluated once). It is published beside the live set so the Algo Bot can tell the owner about a plan that is armed or waiting, which is not yet an opportunity.
 	swingStages      []opportunity.SwingContext
+	swingEvents      []opportunity.SwingEvent
 	swingStagesKnown bool
 
 	// legacyFrames caches each timeframe's detector-contract read by its
@@ -240,7 +241,7 @@ func (w *SymbolWorker) ApplyWithResult(event marketdata.BarEvent) (AnalysisSnaps
 	}
 
 	if evaluation.SwingStagesReported {
-		w.swingStages, w.swingStagesKnown = evaluation.SwingStages, true
+		w.swingStages, w.swingEvents, w.swingStagesKnown = evaluation.SwingStages, evaluation.SwingEvents, true
 	}
 
 	doneOpp := w.telemetry.Time(telemetry.PhaseOpportunity, symbolLabel, tfLabel)
@@ -348,6 +349,7 @@ func (w *SymbolWorker) ApplyWithResult(event marketdata.BarEvent) (AnalysisSnaps
 	snap := SnapshotFrom(w.state, w.settings, event.Candle.Time)
 	if w.swingStagesKnown {
 		snap.SwingStages, snap.SwingStagesKnown = cloneSwingStages(w.swingStages), true
+		snap.SwingEvents = append([]opportunity.SwingEvent(nil), w.swingEvents...)
 	}
 	doneSnap()
 	return snap, result, nil

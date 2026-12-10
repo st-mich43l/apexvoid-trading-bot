@@ -318,11 +318,13 @@ type walked struct {
 	candidates []opportunity.Candidate
 	stages     []stageSeen
 	refusals   map[string]int64
+	// events are the funnel facts the strategy reported, by identity.
+	events map[string]opportunity.SwingEvent
 }
 
 // walk evaluates the strategy at every closed M5 from `from` to `to` (unix seconds, close times) and returns what it published.
 func (h *harness) walk(from, to int64) walked {
-	w := walked{refusals: map[string]int64{}}
+	w := walked{refusals: map[string]int64{}, events: map[string]opportunity.SwingEvent{}}
 	seen := map[string]bool{}
 	for _, bar := range h.frames[market.M5] {
 		now := bar.Time + 300
@@ -337,7 +339,12 @@ func (h *harness) walk(from, to int64) walked {
 			w.candidates = append(w.candidates, c)
 		}
 		if reporter, ok := h.strategy.(strategy.SwingStageReporter); ok {
-			if stages, known := reporter.TakeSwingStages(); known {
+			if stages, events, known := reporter.TakeSwingStages(); known {
+				for _, e := range events {
+					if _, seen := w.events[e.Key]; !seen {
+						w.events[e.Key] = e
+					}
+				}
 				for _, st := range stages {
 					key := fmt.Sprintf("%s|%s|%s|%s", st.POIID, st.Stage, st.SetupID, st.Reason)
 					if !seen[key] {

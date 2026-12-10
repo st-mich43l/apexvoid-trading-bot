@@ -2,6 +2,7 @@ package replaycapture_test
 
 import (
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/market"
@@ -294,5 +295,74 @@ func TestSwingTargetsAndHurdle(t *testing.T) {
 	}
 	if math.Abs(tp1.R-1.5) > 0.1 {
 		t.Fatalf("TP1 R = %.2f, want about 1.5", tp1.R)
+	}
+}
+
+// The same refusals on the mirrored market: a SELL ends for the same reason a BUY does.
+func TestSwingSellRefusalsMirrorBuy(t *testing.T) {
+	published := s5Reflected(buySetup(setupPublished).capture(), 8000)
+	for name, tc := range map[string]struct {
+		capture *replaycapture.Capture
+		params  map[string]any
+		reason  string
+	}{
+		"insufficient_room":  {published, map[string]any{"min_final_r": 80.0}, "insufficient_room"},
+		"stop_beyond_d1_atr": {published, map[string]any{"max_stop_d1_atr": 0.01}, "stop_beyond_d1_atr"},
+		"poi_failed":         {s5Reflected(buySetup(setupFailsPOI).capture(), 8000), nil, "poi_failed"},
+		"ran_away":           {s5Reflected(buySetup(setupRunsAway).capture(), 8000), nil, "ran_away"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newHarness(t, tc.capture, tc.params).walkAll()
+			if len(w.candidates) != 0 || w.refusals[tc.reason] == 0 {
+				t.Fatalf("candidates %d refusals %v, want none and %s", len(w.candidates), w.refusals, tc.reason)
+			}
+			if ended := lastEnded(w); ended == nil || ended.Reason != tc.reason || ended.Direction != "SELL" {
+				t.Fatalf("ended stage %+v, want a SELL ended by %s", ended, tc.reason)
+			}
+		})
+	}
+}
+
+// Targets closer together than merge_r are one target: the lower level is kept and the others say which one absorbed them.
+func TestSwingMergesNearbyTargets(t *testing.T) {
+	c := buySetup(setupPublished).capture()
+	w := newHarness(t, c, map[string]any{"merge_r": 50.0, "min_final_r": 1.0}).walkAll()
+	setup := stageOf(w, opportunity.SwingStageM30Setup)
+	if setup == nil {
+		t.Fatalf("no M30 setup: %v", w.refusals)
+	}
+	kept, merged := 0, 0
+	for _, candidate := range setup.Candidates {
+		switch {
+		case strings.HasPrefix(candidate.Reason, "merged_into:"):
+			merged++
+		case candidate.Kept && candidate.Reason != "d1_draw":
+			kept++
+		}
+	}
+	if kept != 1 || merged == 0 {
+		t.Fatalf("kept %d merged %d of %+v, want one kept level and the rest merged into it", kept, merged, setup.Candidates)
+	}
+}
+
+// The funnel facts a stage does not record: each touch, each confirmation and each refusal once, under its own identity.
+func TestSwingReportsFunnelEvents(t *testing.T) {
+	w := newHarness(t, buySetup(setupPublished).capture(), nil).walkAll()
+	count := map[string]int{}
+	for key, e := range w.events {
+		if key != e.Key || e.At == 0 {
+			t.Fatalf("event %q: %+v", key, e)
+		}
+		if (e.Kind == opportunity.SwingEventRefused) != (e.Reason != "") {
+			t.Fatalf("only a refusal carries a reason: %+v", e)
+		}
+		count[e.Kind]++
+	}
+	confirmed := map[int64]bool{}
+	for _, candidate := range w.candidates {
+		confirmed[candidate.Swing.M5.ConfirmationTime] = true
+	}
+	if count[opportunity.SwingEventM5Confirmed] < len(confirmed) || count[opportunity.SwingEventM5Touch] < count[opportunity.SwingEventM5Confirmed] {
+		t.Fatalf("events %v for %d published confirmations", count, len(confirmed))
 	}
 }

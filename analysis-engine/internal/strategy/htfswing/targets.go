@@ -188,9 +188,13 @@ func (v *view) resting(above float64) []level {
 	return out
 }
 
-// opposing is a live zone against the trade: a supply zone or order block for a BUY, a demand zone or order block for a SELL.
+// opposing is a live supply zone or order block against the trade (demand or order block for a SELL). Fair-value gaps and the other derived kinds carry a side too,
+// but they are not structure to aim for or be stopped by: a pullback into a demand leaves bearish gaps all the way down.
 func opposing(z zone.Zone, buy bool) bool {
 	if z.State == zone.StateMitigated || z.State == zone.StateInvalidated {
+		return false
+	}
+	if z.Kind != zone.KindSupply && z.Kind != zone.KindDemand && z.Kind != zone.KindOrderBlock {
 		return false
 	}
 	if buy {
@@ -300,10 +304,11 @@ func (s *Strategy) buildTargets(v *view, e entryZone, m30ATR float64) ([]Target,
 	if targets[len(targets)-1].R < s.cfg.MinFinalR {
 		return targets, cands, ReasonInsufficientRoom
 	}
-	// An opposing H4 supply zone between the entry and the first target is a hurdle the first target would have to cross.
+	// An opposing H4 supply zone (demand for a SELL) between the entry and the first target is a hurdle the first target would have to cross. An order block is a
+	// target level, not a hurdle.
 	if tc := timeframeContext(v.ctx, market.H4); tc != nil {
 		for _, z := range tc.Zones.Zones {
-			if !opposing(z, v.buy) {
+			if !opposing(z, v.buy) || z.Kind == zone.KindOrderBlock {
 				continue
 			}
 			prox := float64(z.Low)

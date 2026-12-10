@@ -32,8 +32,10 @@ type m5Scan struct {
 	confirmations []confirmation
 	// noConfirmation counts the touches whose window passed without a confirmation, with the touch times (each is one attempt of the funnel).
 	noConfirmation []int64
-	end            episodeEnd
-	endTime        int64
+	// touches are the open times of every M5 bar that started an attempt.
+	touches []int64
+	end     episodeEnd
+	endTime int64
 }
 
 // scanM5 walks the M5 bars that opened at or after the M30 trigger's close, in order. A closed M5 bar that trades into the entry zone is a touch; within
@@ -71,6 +73,7 @@ func (s *Strategy) scanM5(v *view, t trigger, e entryZone, tp1 float64) m5Scan {
 			continue
 		}
 		touched = true
+		out.touches = append(out.touches, bar.Time)
 		// The touch bar and the bars after it, within the window.
 		end := minInt(len(m5.bars)-1, i+s.cfg.M5ConfirmationWindowBars-1)
 		confirmedAt := -1
