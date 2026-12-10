@@ -11,6 +11,9 @@ public static class TimeframeCodec
     ["M15"] = 15 * 60,
     ["M30"] = 30 * 60,
     ["H1"] = 60 * 60,
+    // PR-SW1: the HTF swing plan reads H4 and D1. The broker's trendbar boundaries are used as delivered (a D1 bar opens at the broker's day roll, not at 00:00 UTC).
+    ["H4"] = 4 * 60 * 60,
+    ["D1"] = 24 * 60 * 60,
   };
 
   public static IReadOnlyList<string> ParseList(string value) =>
@@ -29,7 +32,7 @@ public static class TimeframeCodec
     throw new ArgumentOutOfRangeException(
       nameof(code),
       code,
-      "Only M1, M5, M15, M30 and H1 are supported by this feed."
+      "Only M1, M5, M15, M30, H1, H4 and D1 are supported by this feed."
     );
   }
 
@@ -59,6 +62,8 @@ public static class TimeframeCodec
       "M15" => ProtoOATrendbarPeriod.M15,
       "M30" => ProtoOATrendbarPeriod.M30,
       "H1" => ProtoOATrendbarPeriod.H1,
+      "H4" => ProtoOATrendbarPeriod.H4,
+      "D1" => ProtoOATrendbarPeriod.D1,
       _ => throw new ArgumentOutOfRangeException(nameof(code), code, null)
     };
 
@@ -70,6 +75,8 @@ public static class TimeframeCodec
       ProtoOATrendbarPeriod.M15 => "M15",
       ProtoOATrendbarPeriod.M30 => "M30",
       ProtoOATrendbarPeriod.H1 => "H1",
+      ProtoOATrendbarPeriod.H4 => "H4",
+      ProtoOATrendbarPeriod.D1 => "D1",
       _ => period.ToString().ToUpperInvariant()
     };
 }

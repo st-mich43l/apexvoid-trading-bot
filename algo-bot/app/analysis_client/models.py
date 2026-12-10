@@ -314,6 +314,122 @@ class ConfluenceContext(FrozenConfigModel):
   grade_a_grab: LiquidityGrabProvenance | None = None
 
 
+class SwingLevel(FrozenConfigModel):
+  price: FiniteFloat
+  label: str
+  source: str
+  frame: str
+
+
+class SwingD1(FrozenConfigModel):
+  bias: Literal["bullish", "bearish"]
+  break_level: FiniteFloat
+  break_time: int = Field(ge=0)
+  protected: FiniteFloat
+  range_low: FiniteFloat
+  range_high: FiniteFloat
+  pd: FiniteFloat = Field(ge=0, le=1)
+  draw: SwingLevel | None = None
+
+
+class SwingH4(FrozenConfigModel):
+  low: FiniteFloat
+  high: FiniteFloat
+  proximal: FiniteFloat
+  distal: FiniteFloat
+  strength: str
+  anchor_time: int = Field(ge=0)
+  break_level: FiniteFloat
+  break_time: int = Field(ge=0)
+
+
+class SwingM30(FrozenConfigModel):
+  touch_time: int = Field(ge=0)
+  swept: bool
+  swept_level: FiniteFloat | None = None
+  sweep_source: str | None = None
+  choch_level: FiniteFloat
+  choch_time: int = Field(ge=0)
+  choch_body_atr: FiniteFloat
+  protected: FiniteFloat
+  protected_time: int = Field(ge=0)
+  zone_low: FiniteFloat
+  zone_high: FiniteFloat
+  zone_widened: bool
+
+
+class SwingBand(FrozenConfigModel):
+  low: FiniteFloat
+  high: FiniteFloat
+
+
+class SwingM5(FrozenConfigModel):
+  touch_time: int = Field(ge=0)
+  confirmation: Literal["rejection_choch", "wick_rejection", "strong_reclaim", "engulfing", "sweep_reclaim"]
+  confirmation_time: int = Field(ge=0)
+  level: FiniteFloat | None = None
+  refined_entry: SwingBand | None = None
+
+
+class SwingATR(FrozenConfigModel):
+  d1: FiniteFloat = Field(gt=0)
+  h4: FiniteFloat = Field(gt=0)
+  m30: FiniteFloat = Field(gt=0)
+  m5: FiniteFloat = Field(gt=0)
+
+
+class SwingTarget(FrozenConfigModel):
+  price: FiniteFloat = Field(gt=0)
+  r: FiniteFloat
+  label: str = Field(min_length=1)
+  source: str
+  frame: str
+
+
+class SwingTargetCandidate(FrozenConfigModel):
+  price: FiniteFloat
+  r: FiniteFloat
+  label: str
+  source: str
+  frame: str
+  kept: bool
+  reason: str
+
+
+class SwingContext(FrozenConfigModel):
+  """HTF swing plan (strategy htf_swing): the whole technical analysis behind one stage of a swing plan (Go-owned, PR-SW1).
+
+  An executable stage rides on the opportunity (``technical_context.swing``); the armed, m30_setup and ended stages are read from the Redis document
+  ``analysis:swing_stages:<SYMBOL>``. Descriptive: the narrative is written from these fields alone and nothing recomputes them.
+  """
+
+  stage: Literal["armed", "m30_setup", "executable", "ended"]
+  direction: Literal["BUY", "SELL"]
+  poi_id: str = Field(min_length=1)
+  setup_id: str | None = None
+  reason: str | None = None
+  ended_at: int | None = None
+  d1: SwingD1
+  h4: SwingH4
+  m30: SwingM30 | None = None
+  m5: SwingM5 | None = None
+  atr: SwingATR
+  invalidation: FiniteFloat | None = Field(default=None, gt=0)
+  stop: FiniteFloat | None = Field(default=None, gt=0)
+  stop_pips: FiniteFloat | None = Field(default=None, gt=0)
+  valid_until: int | None = Field(default=None, ge=0)
+  targets: list[SwingTarget] = Field(default_factory=list)
+  target_candidates: list[SwingTargetCandidate] = Field(default_factory=list)
+
+
+class SwingStagesDocument(FrozenConfigModel):
+  """``analysis:swing_stages:<SYMBOL>``: every live and recently ended swing stage of one symbol."""
+
+  symbol: str
+  generated_at: int = Field(ge=0)
+  stages: list[SwingContext] = Field(default_factory=list)
+
+
 class TechnicalContext(FrozenConfigModel):
   """Engine-owned policy inputs for the bar that made the setup actionable.
 
@@ -330,6 +446,8 @@ class TechnicalContext(FrozenConfigModel):
   candle_evidence: CandleEvidence | None = None
   mad: MADContext | None = None
   confluence: ConfluenceContext | None = None
+  # HTF swing plan (htf_swing only): the whole technical analysis behind the executable swing opportunity.
+  swing: SwingContext | None = None
 
   @model_validator(mode="after")
   def validate_higher_timeframes(self):

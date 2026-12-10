@@ -254,9 +254,15 @@ class StrategyMatch:
   execution_proximity: float | None = None
   interaction_low: float | None = None
   interaction_high: float | None = None
+  # PR-SW1: the HTF swing plan's whole technical analysis (Go-owned ``technical_context.swing``), for the swing lane only. None on every other match, and
+  # then left out of the stored JSON so older payloads are byte-identical.
+  swing: dict | None = None
 
   def to_json(self) -> str:
-    return json.dumps(asdict(self), separators=(",", ":"), sort_keys=True)
+    payload = asdict(self)
+    if payload.get("swing") is None:
+      payload.pop("swing", None)
+    return json.dumps(payload, separators=(",", ":"), sort_keys=True)
 
   @classmethod
   def from_json(cls, raw: object) -> StrategyMatch | None:
@@ -831,6 +837,7 @@ class StrategyMatch:
           None if payload.get("interaction_high") is None
           else float(payload["interaction_high"])
         ),
+        swing=payload["swing"] if isinstance(payload.get("swing"), dict) else None,
       )
     except (KeyError, TypeError, ValueError, json.JSONDecodeError):
       return None

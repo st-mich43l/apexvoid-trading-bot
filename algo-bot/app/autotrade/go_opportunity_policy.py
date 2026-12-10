@@ -144,6 +144,9 @@ REVIEWED_SCOPES: dict[str, ScopeProfile] = {
   "impulse_pullback": ScopeProfile("impulse_pullback", "Impulse Pullback Scalp", "impulse_pullback", None, frozenset({"M1", "M5"}), "go_m5_m1_impulse_pullback", evidence_prefixes=("m5_qualified_impulse", "m5_bounded_pullback", "m5_continuation_trigger", "m1_bounded_pullback", "m1_continuation_trigger")),
   # PR-S4: two Go-native XAU scalps observed on closed M5 bars. The Go candidate is already the confirmed thesis, so neither requires a reaction.
   "range_scalp": ScopeProfile("range_scalp", "Range Scalp", "range_scalp", None, frozenset({"M5"}), "go_m5_range_scalp", evidence_prefixes=("m5_range_",)),
+  # PR-SW1: the XAU HTF swing plan. The Go candidate is the confirmed thesis (D1 bias -> H4 point of interest -> M30 setup -> M5 confirmation) on its own technical stop
+  # and targets; it is published only once the M5 confirmation has closed, so no further reaction is required. Its entry zone is the M30 zone, its structure the H4 point of interest.
+  "htf_swing": ScopeProfile("htf_swing", "HTF Swing", "htf_swing", None, frozenset({"M5"}), "go_h4_m30_m5_swing", evidence_prefixes=("htf_swing_",)),
   "impulse_retrace": ScopeProfile("impulse_retrace", "Impulse Retrace Scalp", "impulse_retrace", None, frozenset({"M5"}), "go_m5_impulse_retrace", evidence_prefixes=("m5_impulse_bar", "m5_retrace_limit")),
 }
 
@@ -248,6 +251,10 @@ def build_strategy_match(
       "confirmation_timeframe_unreviewed",
       f"{profile.catalog_id} expects {sorted(profile.allowed_timeframes)}, got {timeframe}",
     )
+  if (profile.catalog_id == "htf_swing") != (tech.swing is not None):
+    raise AdapterRejection("swing_context_mismatch", f"{profile.catalog_id} {'without' if tech.swing is None else 'with'} a swing context")
+  if tech.swing is not None and tech.swing.stage != "executable":
+    raise AdapterRejection("swing_stage_not_executable", tech.swing.stage)
   reaction = tech.confirmation
   evidence_codes = tuple(item.code for item in payload.evidence)
   if profile.requires_reaction and reaction is None:
@@ -501,6 +508,7 @@ def build_strategy_match(
     execution_proximity=None if execution is None else float(execution.proximity),
     interaction_low=interaction_low,
     interaction_high=interaction_high,
+    swing=None if tech.swing is None else tech.swing.model_dump(mode="json", exclude_none=True),
     family=family,
     structural_source=f"go:{profile.catalog_id}",
     zone_id=structural_id,

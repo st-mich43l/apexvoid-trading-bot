@@ -67,6 +67,8 @@ MOMENTUM_CHASE_SCALP = "Momentum Chase Scalp"
 RANGE_SCALP = "Range Scalp"
 IMPULSE_RETRACE_SCALP = "Impulse Retrace Scalp"
 GOLDEN_FIBO = "Golden Fibo"
+# PR-SW1: the XAU HTF swing plan (D1 bias -> H4 point of interest -> M30 setup -> M5 execution), its own exposure lane.
+HTF_SWING = "HTF Swing"
 
 
 STRATEGY_NAMES: tuple[StrategyName, ...] = (
@@ -105,6 +107,7 @@ STRATEGY_NAMES: tuple[StrategyName, ...] = (
   _name(RANGE_SCALP),
   _name(IMPULSE_RETRACE_SCALP),
   _name(GOLDEN_FIBO, aliases=("golden-fibo",), retired=True),
+  _name(HTF_SWING, aliases=("htf swing plan",)),
 )
 
 

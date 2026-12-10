@@ -692,7 +692,8 @@ public sealed partial class TradePlanRuntime(
   // Incoming scalps still stack — matching evaluate_entry_against_exposure.
   private bool HasBlockingSameDirectionLivePlan(TradePlan incoming)
   {
-    if (IsScalpPlan(incoming) || IsManualPlan(incoming))
+    // PR-SW1: the swing book neither blocks nor is blocked here (one swing group per symbol is the planner's rule).
+    if (IsScalpPlan(incoming) || IsManualPlan(incoming) || OppositeExposureFence.IsSwingLane(incoming.ExposureLane))
     {
       return false;
     }
@@ -717,7 +718,7 @@ public sealed partial class TradePlanRuntime(
       {
         continue;
       }
-      if (state.HighestBookedTargetIndex >= 1)
+      if (state.HighestBookedTargetIndex >= 1 || IsSwingPlanState(state))
       {
         continue;
       }
@@ -725,6 +726,9 @@ public sealed partial class TradePlanRuntime(
     }
     return false;
   }
+
+  private bool IsSwingPlanState(TradePlanRuntimeState state) =>
+    _plansById.TryGetValue(state.PlanId, out var plan) && OppositeExposureFence.IsSwingLane(plan.ExposureLane);
 
   private const decimal ProtectiveStopNearPips = 5m;
 
@@ -2265,7 +2269,7 @@ public sealed partial class TradePlanRuntime(
   {
     // Owner-authored /algo plans are a direct instruction, not analysis
     // output: the autonomous opposite-exposure rule does not apply to them.
-    if (IsManualPlan(plan))
+    if (IsManualPlan(plan) || OppositeExposureFence.IsSwingLane(plan.ExposureLane))
     {
       return OppositeExposureVerdict.Clear;
     }
@@ -2291,7 +2295,8 @@ public sealed partial class TradePlanRuntime(
       symbol.SymbolId,
       _statesById.Values.Where(item => CountsAgainstIncoming(item, plan)),
       snapshot.Positions,
-      snapshot.PendingOrders
+      snapshot.PendingOrders,
+      IsSwingPlanState
     );
     if (groups.Count == 0)
     {

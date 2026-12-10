@@ -295,11 +295,18 @@ instrument_packs:
       tp1_close_fraction: 0.40
     market_data:
       lookbacks:
+        d1_bars: 200
         h1_bars: 400
+        h4_bars: 300
         m15_bars: 250
         m1_bars: 150
+        m30_bars: 300
         m5_bars: 150
     timeframes:
+      # PR-SW1: D1, H4 and M30 feed the HTF swing plan only (the Analysis Engine's htf_swing strategy). M5, M15, H1 and M1 are unchanged.
+      - D1
+      - H4
+      - M30
       - H1
       - M15
       - M5
@@ -336,6 +343,20 @@ instrument_packs:
         reaction_freshness:
           mode: enforce
           max_minutes: 60
+        # PR-SW1: the HTF swing plan is a technical-stop, technical-target plan (no fixed R ladder). Its targets are the opportunity's own prices; the close ratios follow the
+        # number of targets (a single target closes everything) and the stop moves to break-even after the first one.
+        targeting_by_strategy:
+          htf_swing:
+            mode: technical
+            close_ratios:
+              two_targets:
+                - 0.6
+                - 0.4
+              three_targets:
+                - 0.5
+                - 0.3
+                - 0.2
+            breakeven_after_target: 1
 
 instruments:
   # Add a live FX pair by declaring `pack: <name>` (see `instrument_packs`

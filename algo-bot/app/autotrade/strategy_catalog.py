@@ -74,6 +74,9 @@ class StrategyProfile:
   # Go-origin matches never read it - Go owns every confirmation.
   confirmation: str | None
   execution: ExecutionProfile
+  # PR-SW1: the strategy is traded in its own ``swing`` exposure lane (never blocks and is never blocked by an intraday plan) and bypasses the intraday
+  # plan builder, which is built for pip-envelope, fixed-ladder geometry. Default False: no other row changes.
+  swing_lane: bool = False
 
 
 STRATEGY_PROFILES: tuple[StrategyProfile, ...] = (
@@ -721,6 +724,31 @@ STRATEGY_PROFILES: tuple[StrategyProfile, ...] = (
       min_rr_from_range_config=True, range_risk_ceiling=True,
     ),
   ),
+  StrategyProfile(
+    name='HTF Swing',
+    legacy_family_label='htf_swing',
+    detector_key=None,
+    enable_setting='auto_algo.strategies.technique.htf_swing.enabled',
+    enable_requires_live_mode=False,
+    m5_authoritative=True,
+    is_scalp=False,
+    is_technique=True,
+    reaction=False,
+    zone=True,
+    range_lane=False,
+    m1_scalp=False,
+    confluence=False,
+    confirmation=None,
+    # The swing lane builds its own plan (swing_lane.py): technical stop and targets, fixed 2% risk, two limit legs. These intraday numbers are read by nothing on that path.
+    execution=ExecutionProfile(
+      min_confluence=1, max_entry_drift_atr=0.0, max_entry_drift_pips=0.0,
+      max_zone_width_atr=3.0, min_target_room_atr=0.0, min_reward_risk=1.0,
+      risk_multiplier=1.0, order_type_preference='limit', permitted_regimes=('chop', 'range', 'trend', 'breakout', 'unknown'),
+      entry_distribution='zone_scale', drift_section=None, hard_drift_default_pips=None,
+      min_rr_from_range_config=False, range_risk_ceiling=False,
+    ),
+    swing_lane=True,
+  ),
 )
 
 STRATEGY_BY_NAME: dict[str, StrategyProfile] = {}
@@ -746,11 +774,13 @@ def lookup_profile(strategy: str) -> StrategyProfile | None:
 
 SCALP_LANE = "scalp"
 STANDARD_LANE = "standard"
+SWING_LANE = "swing"
 
 
 def exposure_lane(strategy: str) -> str:
-  """Exposure lane of a strategy: ``"scalp"`` when its catalog profile carries the
-  ``m1_scalp`` trait, else ``"standard"`` (also for a name outside the catalog).
+  """Exposure lane of a strategy: ``"swing"`` when its catalog profile carries the
+  ``swing_lane`` trait (PR-SW1), ``"scalp"`` when it carries the ``m1_scalp`` trait,
+  else ``"standard"`` (also for a name outside the catalog).
 
   The single definition of "scalp" for the opposite-position separation and the
   opposing-structure bypass; no other list of scalp names exists. The match is on
@@ -758,6 +788,8 @@ def exposure_lane(strategy: str) -> str:
   spelling is not trusted to relax a rule, it falls to the stricter standard lane.
   """
   profile = STRATEGY_BY_NAME.get(str(strategy or "").strip())
+  if profile is not None and profile.swing_lane:
+    return SWING_LANE
   return SCALP_LANE if profile is not None and profile.m1_scalp else STANDARD_LANE
 
 

@@ -144,6 +144,13 @@ def load_runtime_config(path: str | os.PathLike[str] | None = None) -> ConfigNod
   except EntryRiskConfigError as exc:
     raise ConfigurationError(str(exc)) from exc
   _validate_reaction_freshness(config)
+  # PR-SW1: the swing lane's risk is the owner's fixed 2%; any other value (or an unknown key) fails loading.
+  from app.autotrade.swing_config import SwingConfigError, swing_settings
+
+  try:
+    swing_settings(config)
+  except SwingConfigError as exc:
+    raise ConfigurationError(str(exc)) from exc
   return config
 
 

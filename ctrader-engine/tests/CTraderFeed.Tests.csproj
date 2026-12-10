@@ -17,4 +17,9 @@
   <ItemGroup>
     <ProjectReference Include="../src/CTraderFeed.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <!-- PR-SW1: swing plans built by the Python planner (algo-bot/tests/test_sw1_swing_lane.py keeps the file current). -->
+    <None Include="../../contracts/autotrade/htf-swing-plan.json" Link="htf-swing-plan.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

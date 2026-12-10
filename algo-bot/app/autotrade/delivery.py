@@ -12,6 +12,7 @@ from typing import Awaitable, Callable, Literal
 
 from aiogram.exceptions import TelegramBadRequest, TelegramRetryAfter
 
+from app.autotrade import swing_cards, swing_lane, swing_narrative
 from app.autotrade.setup_tracking import clear_active_setup_tracking
 from app.autotrade import units
 from app.autotrade.event_integrity import (
@@ -1880,6 +1881,8 @@ async def _deliver_compact_order_filled(
     client, event, match_id=match_id, chat_id=chat_id,
   )
   await _mark_forming_card_position_activated(client, match_id)
+  if swing_cards.is_swing_card(await load_forming_card(client, match_id)):
+    await swing_lane.count(client, _event_symbol(event) or "XAU", "filled", once=match_id)
 
   manage_id, manage_text = await _load_manage_message(client, match_id)
   if manage_id is not None:
@@ -1994,7 +1997,18 @@ async def _deliver_compact_position_closed(
 
   root = await load_forming_card(client, match_id)
   cleanup_chat_id = int(root["chat_id"]) if root else chat_id
-  await _clear_active_manage_messages(client, cleanup_chat_id, match_id)
+  if swing_cards.is_swing_card(root):
+    # PR-SW1: the swing thread keeps its play-by-play, and its result is written "Result: N pips win/loss".
+    cleaned = _MONEY_RE.sub("", message).strip(" ·") if message else ""
+    reason = str(event.get("reason_code") or "")
+    line = swing_narrative.result_line(_resolve_close_pips(
+      event, cleaned,
+      allow_stop_fallback=_use_stop_close_format(event, reason=reason, cleaned=cleaned) or terminal_loss_at_protective_stop(event),
+    ))
+    if line is not None:
+      final_text = f"🏁 {_MANAGE_CLOSE_MARKER} {line}"
+  else:
+    await _clear_active_manage_messages(client, cleanup_chat_id, match_id)
 
   # Fill may have raced card create; never leave WAITING FILL after close.
   # The root of a filled trade is never deleted - the close reply below

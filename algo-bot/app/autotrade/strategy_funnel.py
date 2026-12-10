@@ -36,6 +36,7 @@ STRATEGY_LABELS: dict[str, str] = {
   "fade_scalp": "Fade Scalp",
   "asia_range": "Asia Range",
   "shock_retest": "Shock Ret",
+  "htf_swing": "HTF Swing",
 }
 
 FUNNEL_SQL = """

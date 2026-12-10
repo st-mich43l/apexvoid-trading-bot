@@ -311,6 +311,15 @@ def filter_exposures_for_symbol(
   return out
 
 
+# Every plan id the HTF swing lane published (PR-SW1, app.autotrade.swing_lane). The intraday exposure checks drop these.
+SWING_PLAN_IDS_KEY = "swing:plan_ids"
+
+
+async def swing_plan_ids(client: Any) -> frozenset[str]:
+  raw = await client.smembers(SWING_PLAN_IDS_KEY)
+  return frozenset(item.decode() if isinstance(item, bytes) else str(item) for item in raw or ())
+
+
 async def _load_trade_plan_exposures(client: Any) -> list[ActiveExposure]:
   raw = await client.get("execution:trade_plan_runtime_ids")
   if not raw:
@@ -321,9 +330,11 @@ async def _load_trade_plan_exposures(client: Any) -> list[ActiveExposure]:
     client,
     [f"execution:plan_runtime:{plan_id}" for plan_id in plan_ids],
   )
+  swing_ids = await swing_plan_ids(client)
   out: list[ActiveExposure] = []
   for plan_id, state_raw in zip(plan_ids, raw_states, strict=False):
-    if not state_raw:
+    # PR-SW1: an HTF swing group is not exposure to the intraday book (owner rule: it never blocks an LTF trade).
+    if not state_raw or plan_id in swing_ids:
       continue
     try:
       payload = json.loads(

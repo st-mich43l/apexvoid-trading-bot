@@ -85,6 +85,14 @@ auto_algo:
         enabled: true
       shock_retest:
         enabled: true
+      # PR-SW1 (owner, 9 Dec 2026, docs/strategies/htf-swing.md): the XAU HTF swing plan (D1 bias -> H4 point of interest -> M30 setup -> M5 execution), traded on its technical
+      # stop and targets in its own `swing` exposure lane. ROLLBACK: enabled: false here AND analysis.strategies.htf_swing.enabled: false (the Algo Bot lane stays dormant, no
+      # intraday plan changes). risk_percent is fixed at 2.0: the lane refuses to publish (swing_risk_config_invalid) on any other value, it never reads the equity table.
+      htf_swing:
+        enabled: true
+        risk_percent: 2.0
+        # entry.max_stop_distance = the plan's own worst-fill stop distance plus this tolerance (a market leg's quote may move before it fills).
+        max_stop_tolerance_pips: 10
     zone:
       demand:
         enabled: true
