@@ -17,6 +17,16 @@ jobs:
   python:
     name: Python bot compiles
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: acc1
+          POSTGRES_DB: acc1
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
 
@@ -36,6 +46,9 @@ jobs:
 
       - name: Unit tests
         working-directory: algo-bot
+        env:
+          # ACC1: the settlement and reconciliation cases run against this throwaway database.
+          ACC1_TEST_DSN: postgresql://postgres:acc1@127.0.0.1:5432/acc1
         run: python -m unittest discover -s tests -t .
 
       - name: KL12 replay script self-test

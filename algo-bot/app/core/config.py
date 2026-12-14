@@ -144,6 +144,13 @@ def load_runtime_config(path: str | os.PathLike[str] | None = None) -> ConfigNod
   except EntryRiskConfigError as exc:
     raise ConfigurationError(str(exc)) from exc
   _validate_reaction_freshness(config)
+  # ACC1: a bad recon section fails loading, never a silently different alert threshold.
+  from app.autotrade.recon import ReconConfigError, parse_recon
+
+  try:
+    parse_recon(getattr(config, "recon", None))
+  except ReconConfigError as exc:
+    raise ConfigurationError(str(exc)) from exc
   # PR-SW1: the swing lane's risk is the owner's fixed 2%; any other value (or an unknown key) fails loading.
   from app.autotrade.swing_config import SwingConfigError, swing_settings
 

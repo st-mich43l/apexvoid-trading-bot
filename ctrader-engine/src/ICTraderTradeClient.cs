@@ -91,6 +91,16 @@ public interface ICTraderTradeClient
     long toTimestampMs,
     CancellationToken cancellationToken
   ) => Task.FromResult<IReadOnlyList<ClosingDeal>>([]);
+
+  // True while another broker request holds the single in-flight slot; settlement lookups never queue behind live order traffic.
+  bool HasQueuedRequests => false;
+
+  // Every position with a closing deal in the window, for settling history.
+  Task<IReadOnlyList<PositionDealHistory>> GetDealHistoryAsync(
+    long fromTimestampMs,
+    long toTimestampMs,
+    CancellationToken cancellationToken
+  ) => Task.FromResult<IReadOnlyList<PositionDealHistory>>([]);
 }
 
 /// <summary>

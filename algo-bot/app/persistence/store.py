@@ -36,6 +36,7 @@ from zoneinfo import ZoneInfo
 from app.core.config import runtime_config
 from app.core.symbols import pip_for
 from app.autotrade import result_accounting
+from app.persistence import settlement_store
 from app.autotrade.event_integrity import contradictory_archived_tp
 from app.signals.pips_format import legs_achieved_pips
 
@@ -511,6 +512,8 @@ async def init_db() -> None:
       "ALTER TABLE auto_trade_results ADD COLUMN IF NOT EXISTS excursion_method TEXT",
     ):
       await db.execute(stmt)
+    # ACC1: the broker's real exit and money per group, per position, and the daily balance reconciliation.
+    await settlement_store.ensure_schema(db)
 
     # Immutable plan-time evidence (app.autotrade.plan_snapshot): one row per published TradePlan, written once and never updated. plan_id equals the
     # group_id of auto_trade_fills / auto_trade_results; opportunity_id joins to analysis_opportunity_events. Additive: nothing reads it back to decide.
@@ -1020,6 +1023,10 @@ async def record_auto_trade_event(event: dict) -> None:
     await _record_auto_trade_fill(event)
   elif event_type in {"group_result", "position_closed", "manual_closed"}:
     await _record_auto_trade_result(event)
+  elif event_type == "position_close_settled":
+    await settlement_store.record_position_settlement(_connect, event)
+  elif event_type == "position_close_settlement_failed":
+    log.warning("close settlement failed group_id=%s position_id=%s: the booked exit stays an estimate", event.get("group_id"), event.get("position_id"))
 
 
 def _resolve_auto_trade_stream(event: dict) -> str:
@@ -1418,6 +1425,8 @@ def close_event_from_plan_runtime(
     "stream": "algo_auto",
     "price": exit_price,
     "stop_loss": stop,
+    # ACC1: this figure comes from the retained runtime, not from a deal: it is estimated until settlement.
+    "exit_source": settlement_store.RUNTIME_RECONCILE,
     "target_pips": target_pips,
     "group_realized_pips": float(result_pips),
     "message": message,
@@ -1449,10 +1458,33 @@ async def reconcile_orphan_auto_trade_result(
   if exists or not fill:
     return False
   await _record_auto_trade_result(event)
+  await _request_settlement(group_id, runtime, stream=str(event.get("stream") or "algo_auto"))
   async with _connect() as db:
     return bool(await db.fetchval(
       "SELECT 1 FROM auto_trade_results WHERE group_id = $1", group_id,
     ))
+
+
+async def _request_settlement(group_id: str, runtime: dict, *, stream: str) -> None:
+  """Ask the executor for the closing deals of a group booked from its runtime (never blocks the result write)."""
+  try:
+    from app.persistence import redis_state
+
+    client = redis_state.get_client()
+    for leg in runtime.get("Legs") or []:
+      if leg.get("BrokerPositionId") is None:
+        continue
+      await client.xadd(
+        runtime_config.manual_algo.streams.manual_trade_command_stream,
+        {"payload": json.dumps({
+          "type": "settle_position", "position_id": int(leg["BrokerPositionId"]), "intent_id": group_id,
+          "symbol": str(runtime.get("Symbol") or "XAU").upper(), "direction": str(runtime.get("Direction") or ""), "stream": stream,
+        }, separators=(",", ":"))},
+        maxlen=max(100, runtime_config.manual_algo.streams.manual_trade_command_stream_maxlen),
+        approximate=True,
+      )
+  except Exception:
+    log.exception("settlement request failed group_id=%s", group_id)
 
 
 async def _ensure_fill_from_close_event(event: dict, group_id: str) -> None:
@@ -2079,10 +2111,10 @@ async def _record_auto_trade_result(event: dict) -> None:
         booked_tp_count, utc_hour, symbol,
         planned_reward_risk, target_room_fallback_used, exit_path,
         realized_pips, risk_pips, weighted_risk_pips, net_r, result_method,
-        mfe_pips, mae_pips, mfe_r, mae_r, mfe_at, first_fill_at, excursion_bars, excursion_method
+        mfe_pips, mae_pips, mfe_r, mae_r, mfe_at, first_fill_at, excursion_bars, excursion_method, exit_source
       ) VALUES (
         $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-        $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29
+        $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30
       )
       ON CONFLICT (group_id) DO UPDATE SET
         trade_key = excluded.trade_key,
@@ -2128,7 +2160,9 @@ async def _record_auto_trade_result(event: dict) -> None:
         mfe_at = COALESCE(excluded.mfe_at, auto_trade_results.mfe_at),
         first_fill_at = COALESCE(excluded.first_fill_at, auto_trade_results.first_fill_at),
         excursion_bars = COALESCE(excluded.excursion_bars, auto_trade_results.excursion_bars),
-        excursion_method = COALESCE(excluded.excursion_method, auto_trade_results.excursion_method)
+        excursion_method = COALESCE(excluded.excursion_method, auto_trade_results.excursion_method),
+        -- ACC1: a later event without a source never clears the recorded one.
+        exit_source = COALESCE(excluded.exit_source, auto_trade_results.exit_source)
       WHERE auto_trade_results.correction_source IS NULL
       """,
       group_id, fill["trade_key"], fill["trade_stream"],
@@ -2140,6 +2174,7 @@ async def _record_auto_trade_result(event: dict) -> None:
       realized_pips, risk_pips, weighted_risk_pips, net_r, result_method,
       excursion["mfe_pips"], excursion["mae_pips"], excursion["mfe_r"], excursion["mae_r"], excursion["mfe_at"],
       excursion["first_fill_at"], excursion["excursion_bars"], excursion["excursion_method"],
+      event.get("exit_source") if event.get("exit_source") in settlement_store.EXIT_SOURCES else None,
     )
 
 

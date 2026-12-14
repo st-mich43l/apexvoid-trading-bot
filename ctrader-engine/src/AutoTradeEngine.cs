@@ -60,7 +60,8 @@ public sealed class AutoTradeEngine(
       _log,
       resolveBoundSymbol: ResolveBoundSymbol,
       resolveUnits: ResolveInstrumentUnits,
-      resolveOppositePolicy: ResolveOppositePolicy
+      resolveOppositePolicy: ResolveOppositePolicy,
+      resolveSymbolName: RedisSymbolFor
     );
 
   private OppositePositionPolicy? ResolveOppositePolicy(string canonical) =>
@@ -288,6 +289,7 @@ public sealed class AutoTradeEngine(
 
       var commandCursor = await store.GetCommandCursorAsync(cancellationToken);
       var nextReconcile = _clock();
+      var nextAccountRefresh = _clock().Add(AccountRefreshInterval);
       while (Enabled)
       {
         // Cancellation must always surface as OperationCanceledException so a
@@ -303,6 +305,12 @@ public sealed class AutoTradeEngine(
             cancellationToken
           );
           nextReconcile = _clock().AddSeconds(5);
+        }
+        // ACC1: the daily reconciliation reads the balance from the executor snapshot; read once at session start it froze there.
+        if (_clock() >= nextAccountRefresh && !_client!.HasQueuedRequests)
+        {
+          await WithGateAsync(() => RefreshAccountSafelyAsync(_client!, cancellationToken), cancellationToken);
+          nextAccountRefresh = _clock().Add(AccountRefreshInterval);
         }
         // Owner commands share this loop/gate so they never race the
         // TradePlan runtime's state mutations.
@@ -325,6 +333,11 @@ public sealed class AutoTradeEngine(
           () => PollTradePlansSafelyAsync(
             _client!, symbol, _lastSpot, cancellationToken
           ),
+          cancellationToken
+        );
+        // ACC1: after all order traffic of this pass, at most one closing-deal lookup.
+        await WithGateAsync(
+          () => SettleDealsSafelyAsync(_client!, cancellationToken),
           cancellationToken
         );
         await Task.Delay(
@@ -423,6 +436,32 @@ public sealed class AutoTradeEngine(
     return Task.CompletedTask;
   }
 
+  private static readonly TimeSpan AccountRefreshInterval = TimeSpan.FromSeconds(60);
+
+  private async Task RefreshAccountSafelyAsync(ICTraderTradeClient client, CancellationToken cancellationToken)
+  {
+    try
+    {
+      _account = await client.GetTradingAccountAsync(cancellationToken);
+    }
+    catch (Exception exception) when (exception is not OperationCanceledException)
+    {
+      _log($"account_refresh_failed exception={exception.GetType().Name} message={exception.Message}");
+    }
+  }
+
+  private async Task SettleDealsSafelyAsync(ICTraderTradeClient client, CancellationToken cancellationToken)
+  {
+    try
+    {
+      await TradePlans.ProcessDealSettlementsAsync(client, cancellationToken);
+    }
+    catch (Exception exception) when (exception is not OperationCanceledException)
+    {
+      _log($"deal_settlement_error exception={exception.GetType().Name} message={exception.Message}");
+    }
+  }
+
   private async Task PollTradePlansSafelyAsync(
     ICTraderTradeClient client,
     SymbolInfo symbol,
@@ -508,9 +547,17 @@ public sealed class AutoTradeEngine(
       var bound = RedisSymbolFor(position.SymbolId) is { } redis
         ? ResolveBoundSymbol(redis) ?? sessionSymbol
         : sessionSymbol;
-      await TradePlans.TryAdoptBrokerPositionAsync(
-        client, bound, position, cancellationToken
-      );
+      try
+      {
+        await TradePlans.TryAdoptBrokerPositionAsync(
+          client, bound, position, cancellationToken
+        );
+      }
+      catch (Exception exception) when (exception is not OperationCanceledException)
+      {
+        // One position that cannot be adopted must not stop the others, or restart the session.
+        _log($"v8 adopt failed position={position.PositionId} exception={exception.GetType().Name} message={exception.Message}");
+      }
     }
   }
 
@@ -635,6 +682,15 @@ public sealed class AutoTradeEngine(
             "owner_flatten",
             $"owner flatten: closed {closed} position(s), cancelled {cancelled} pending",
             cancellationToken
+          );
+          return;
+        case "settle_history" when command.Since is long since:
+          await TradePlans.SettleHistoryAsync(client, since, cancellationToken);
+          return;
+        case "settle_position" when command.PositionId is long settleId
+          && command.IntentId is { Length: > 0 } settlePlan:
+          await TradePlans.EnqueueSettlementAsync(
+            settleId, settlePlan, command.Symbol ?? "XAU", command.Direction ?? "BUY", command.Stream ?? "algo_auto", cancellationToken
           );
           return;
         case "move_sl" when command.PositionId is long slPositionId
