@@ -25,6 +25,7 @@ from app.autotrade.stats_ingestion import (
 )
 from app.autotrade.setup_expiry_sweeper import setup_expiry_sweeper_loop
 from app.autotrade.startup_reconciliation import reconcile_startup_state
+from app.autotrade.recon import recon_loop
 from app.autotrade.worker import configure_forming_card_edit_fn
 from app.bot.client import edit_scanner_message_text
 from app.bot.telegram_actor import start_telegram_actor
@@ -127,6 +128,7 @@ async def main() -> None:
   # retired along with Market Map's role as a trading-decision input.
   _spawn_supervised("auto_trade_events_loop", auto_trade_events_loop)
   _spawn_supervised("auto_trade_stats_ingestion_loop", auto_trade_stats_ingestion_loop)
+  _spawn_supervised("recon_loop", recon_loop)
   _spawn_supervised("bridge_intents_loop", bridge_intents_loop)
   _spawn_supervised("reconcile_events_loop", reconcile_events_loop)
   if runtime_config.auto_algo.enabled:

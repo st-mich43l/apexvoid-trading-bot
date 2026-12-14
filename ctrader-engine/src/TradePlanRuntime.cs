@@ -125,7 +125,13 @@ public sealed record TradePlanLegRuntimeState(
   // 2026-08-04 incident (a manually-cancelled Flip Zone limit-ladder leg
   // left its plan stuck reporting "submitted" forever, with Telegram never
   // told anything happened).
-  long? PendingGoneSinceUnixSeconds = null
+  long? PendingGoneSinceUnixSeconds = null,
+  // The position id cTrader reserved for the resting order (ACC1): a leg that fills and closes between two polls is found by it.
+  long? PendingPositionId = null,
+  // The exit booked when the leg closed, and where it came from; settlement compares the broker's deal against it.
+  decimal? ExitPrice = null,
+  string? ExitSource = null,
+  string? CloseKind = null
 );
 
 public sealed record TradePlanRuntimeState(
@@ -543,7 +549,8 @@ public sealed partial class TradePlanRuntime(
   Action<string> log,
   Func<string, SymbolInfo?>? resolveBoundSymbol = null,
   Func<string, (decimal PipSize, decimal PipValuePerLot)>? resolveUnits = null,
-  Func<string, OppositePositionPolicy?>? resolveOppositePolicy = null
+  Func<string, OppositePositionPolicy?>? resolveOppositePolicy = null,
+  Func<long, string?>? resolveSymbolName = null
 )
 {
   private readonly Dictionary<string, TradePlan> _plansById = new();
@@ -1299,6 +1306,7 @@ public sealed partial class TradePlanRuntime(
       TradePlanJson.SerializeState(state),
       cancellationToken
     );
+    await QueueSettlementsAsync(state, cancellationToken);
     var raw = await store.GetStringAsync(TrackedPlansKey(), cancellationToken);
     var ids = string.IsNullOrWhiteSpace(raw)
       ? new HashSet<string>()
@@ -1719,7 +1727,8 @@ public sealed partial class TradePlanRuntime(
     TradePlanRuntimeState? runtimeState = null,
     int? highestBookedTargetIndex = null,
     decimal? volumeWeightedPips = null,
-    decimal? volumeWeightedRiskPips = null
+    decimal? volumeWeightedRiskPips = null,
+    string? exitSource = null
   ) => PublishEventCoreAsync(
     type,
     message,
@@ -1738,7 +1747,8 @@ public sealed partial class TradePlanRuntime(
     runtimeState,
     highestBookedTargetIndex,
     volumeWeightedPips,
-    volumeWeightedRiskPips
+    volumeWeightedRiskPips,
+    exitSource
   );
 
   private async Task PublishEventCoreAsync(
@@ -1759,7 +1769,8 @@ public sealed partial class TradePlanRuntime(
     TradePlanRuntimeState? runtimeState = null,
     int? highestBookedTargetIndex = null,
     decimal? volumeWeightedPips = null,
-    decimal? volumeWeightedRiskPips = null
+    decimal? volumeWeightedRiskPips = null,
+    string? exitSource = null
   )
   {
     if (!string.IsNullOrWhiteSpace(eventKey))
@@ -1905,10 +1916,15 @@ public sealed partial class TradePlanRuntime(
         OpposingRoomPressure: plan.Analysis.OpposingRoomPressure,
         OpposingRiskScore: plan.Analysis.OpposingRiskScore,
         OpposingAction: plan.Analysis.OpposingAction,
-        OpposingReasonCode: plan.Analysis.OpposingReasonCode
+        OpposingReasonCode: plan.Analysis.OpposingReasonCode,
+        ExitSource: exitSource
       ),
       cancellationToken
     );
+    if (exitSource is not null)
+    {
+      await store.IncrementMetricAsync(plan.Symbol, $"close_exit_source:{exitSource}", cancellationToken);
+    }
   }
 
   private async Task EvaluatePendingEntryPlansAsync(
@@ -3042,11 +3058,11 @@ public sealed partial class TradePlanRuntime(
         {
           continue;
         }
-        if (pendingById.ContainsKey(orderId))
+        if (pendingById.TryGetValue(orderId, out var resting))
         {
-          if (leg.PendingGoneSinceUnixSeconds is not null)
+          if (leg.PendingGoneSinceUnixSeconds is not null || (resting.PositionId is long reserved && reserved != leg.PendingPositionId))
           {
-            legs[i] = leg with { PendingGoneSinceUnixSeconds = null };
+            legs[i] = leg with { PendingGoneSinceUnixSeconds = null, PendingPositionId = resting.PositionId ?? leg.PendingPositionId };
             changed = true;
           }
           continue;
@@ -3863,17 +3879,25 @@ public sealed partial class TradePlanRuntime(
       );
       var reason = ClassifyCloseReason(plan, state, lookup);
       decimal? exit = lookup.ExecutionPrice;
+      var exitSource = exit is null ? null : ExitSources.BrokerDeal;
       if (
         exit is null
         && reason == PositionCloseReason.StopLossOrTakeProfit
       )
       {
-        var stop =
-          state.CurrentStop != 0 ? state.CurrentStop
-          : state.GroupAbsoluteStop ?? plan.Stop.Price;
-        if (stop > 0)
+        // ACC1: never the stop price. A stop that slipped must show as slipped; the deal settles it later.
+        exit = ExecutableQuote(plan, quote);
+        exitSource = ExitSources.EstimatedQuote;
+        if (exit is null)
         {
-          exit = stop;
+          var stop =
+            state.CurrentStop != 0 ? state.CurrentStop
+            : state.GroupAbsoluteStop ?? plan.Stop.Price;
+          if (stop > 0)
+          {
+            exit = stop;
+            exitSource = ExitSources.EstimatedStop;
+          }
         }
       }
       reasons.Add((leg, reason, exit));
@@ -3885,6 +3909,9 @@ public sealed partial class TradePlanRuntime(
           RemainingVolume = 0,
           Stage = TradePlanLegStages.Closed,
           LastError = reason.ToString(),
+          ExitPrice = exit,
+          ExitSource = exitSource,
+          CloseKind = CloseKindOf(reason),
         };
       }
     }
@@ -3903,9 +3930,6 @@ public sealed partial class TradePlanRuntime(
     var liveExitHint = ExecutableQuote(plan, quote);
     if (liveExitHint is decimal liveExitForPromote)
     {
-      var stopForExit =
-        state.CurrentStop != 0 ? state.CurrentStop
-        : state.GroupAbsoluteStop ?? plan.Stop.Price;
       for (var i = 0; i < reasons.Count; i++)
       {
         var item = reasons[i];
@@ -3920,17 +3944,16 @@ public sealed partial class TradePlanRuntime(
         {
           continue;
         }
-        var exit = stopForExit > 0
-          && ExitBeyondProtectiveStop(plan, state, liveExitForPromote)
-            ? stopForExit
-            : liveExitForPromote;
-        reasons[i] = (item.Leg, PositionCloseReason.StopLossOrTakeProfit, exit);
+        reasons[i] = (item.Leg, PositionCloseReason.StopLossOrTakeProfit, liveExitForPromote);
         var legIdx = legs.FindIndex(leg => leg.LegId == item.Leg.LegId);
         if (legIdx >= 0)
         {
           legs[legIdx] = legs[legIdx] with
           {
             LastError = PositionCloseReason.StopLossOrTakeProfit.ToString(),
+            ExitPrice = liveExitForPromote,
+            ExitSource = ExitSources.EstimatedQuote,
+            CloseKind = CloseKindOf(PositionCloseReason.StopLossOrTakeProfit),
           };
         }
       }
@@ -3968,24 +3991,27 @@ public sealed partial class TradePlanRuntime(
           var fallbackReason = fallbackIsStop
             ? PositionCloseReason.StopLossOrTakeProfit
             : PositionCloseReason.ManualOrExternalOrder;
-          var stopExit =
-            state.CurrentStop != 0 ? state.CurrentStop
-            : state.GroupAbsoluteStop ?? plan.Stop.Price;
-          // Past-stop wick → book the protective stop (not the sweep). Near
-          // stop → keep the live quote as the best available fill estimate.
-          var bookedExit =
-            fallbackIsStop
-            && ExitBeyondProtectiveStop(plan, state, exit)
-            && stopExit > 0
-              ? stopExit
-              : exit;
+          // ACC1: the live quote is the best available estimate, past the stop too; the broker's deal settles the real price and money later.
           var patched = reasons
             .Select(item => (
               item.Leg,
               fallbackReason,
-              (decimal?)bookedExit
+              (decimal?)exit
             ))
             .ToList();
+          foreach (var item in reasons)
+          {
+            var legIdx = legs.FindIndex(leg => leg.LegId == item.Leg.LegId);
+            if (legIdx >= 0)
+            {
+              legs[legIdx] = legs[legIdx] with
+              {
+                ExitPrice = exit,
+                ExitSource = ExitSources.EstimatedQuote,
+                CloseKind = CloseKindOf(fallbackReason),
+              };
+            }
+          }
           return await FinalizeBrokerAbsentCloseAsync(
             symbol,
             plan,
@@ -4033,6 +4059,9 @@ public sealed partial class TradePlanRuntime(
             legs[legIdx] = legs[legIdx] with
             {
               LastError = PositionCloseReason.ManualOrExternalOrder.ToString(),
+              ExitPrice = item.ExitPrice ?? partialExit,
+              ExitSource = item.ExitPrice is null ? ExitSources.EstimatedQuote : ExitSources.BrokerDeal,
+              CloseKind = CloseKindOf(PositionCloseReason.ManualOrExternalOrder),
             };
           }
         }
@@ -4166,21 +4195,26 @@ public sealed partial class TradePlanRuntime(
         )
       )
       {
-        var stopExit =
-          state.CurrentStop != 0 ? state.CurrentStop
-          : state.GroupAbsoluteStop ?? plan.Stop.Price;
-        var bookedExit =
-          stopExit > 0
-          && ExitBeyondProtectiveStop(plan, state, exit)
-            ? stopExit
-            : exit;
         var patched = reasons
           .Select(item => (
             item.Leg,
             PositionCloseReason.StopLossOrTakeProfit,
-            (decimal?)(item.ExitPrice ?? bookedExit)
+            (decimal?)(item.ExitPrice ?? exit)
           ))
           .ToList();
+        foreach (var item in patched)
+        {
+          var legIdx = legs.FindIndex(leg => leg.LegId == item.Leg.LegId);
+          if (legIdx >= 0 && legs[legIdx].ExitPrice is null)
+          {
+            legs[legIdx] = legs[legIdx] with
+            {
+              ExitPrice = item.Item3,
+              ExitSource = ExitSources.EstimatedQuote,
+              CloseKind = CloseKindOf(PositionCloseReason.StopLossOrTakeProfit),
+            };
+          }
+        }
         return await FinalizeBrokerAbsentCloseAsync(
           symbol,
           plan,
@@ -4263,6 +4297,7 @@ public sealed partial class TradePlanRuntime(
     var highestTpPips = highestTp is null
       ? null
       : ArchivedTargetPips(plan, state, highestTp);
+    var exitSource = GroupExitSource(legs, reasons);
     var exitHint = reasons
       .Select(item => item.ExitPrice)
       .FirstOrDefault(price => price is not null);
@@ -4281,6 +4316,10 @@ public sealed partial class TradePlanRuntime(
       else if (highestTp is null && plan.Stop.Price > 0)
       {
         exitHint = plan.Stop.Price;
+      }
+      if (exitHint is not null)
+      {
+        exitSource = ExitSources.EstimatedStop;
       }
     }
     var next = AggregateState(
@@ -4364,7 +4403,8 @@ public sealed partial class TradePlanRuntime(
       ),
       volumeWeightedRiskPips: VolumeWeightedRiskPips(
         plan, LegsAsTheyHeldVolumeAtClose(legs, reasons), PipSizeFor(plan.Symbol)
-      )
+      ),
+      exitSource: exitSource
     );
     await PersistPlanExecutionStateAsync(
       plan.PlanId, "completed", null, cancellationToken, terminalReason
@@ -4957,6 +4997,14 @@ public sealed partial class TradePlanRuntime(
         positionId, absoluteStop, cancellationToken
       );
     }
+    catch (Exception exception) when (IsPositionNotFound(exception))
+    {
+      // The broker closed it between our snapshot and this amend (10 Dec 2026, 13:30: a news spike filled and stopped resting orders inside one poll,
+      // and this error restarted the whole session). The next reconcile classifies the vanished leg and settlement books its deal.
+      legs[idx] = legs[idx] with { LastError = "position_not_found" };
+      log($"v8 stop amend skipped, position gone id={state.PlanId} leg={legId} position={positionId}");
+      return AggregateState(state with { Legs = legs });
+    }
     catch (Exception exception) when (IsBrokerStopRejection(exception))
     {
       // A broker-side stop geometry rejection is terminal for this exact
@@ -5024,6 +5072,9 @@ public sealed partial class TradePlanRuntime(
   ) =>
     fillPrice is decimal fill
     && (direction == "BUY" ? stop >= fill : direction == "SELL" && stop <= fill);
+
+  private static bool IsPositionNotFound(Exception exception) =>
+    exception.Message.Contains("POSITION_NOT_FOUND", StringComparison.OrdinalIgnoreCase);
 
   private static bool IsBrokerStopRejection(Exception exception) =>
     exception.Message.Contains("TRADING_BAD_STOPS", StringComparison.OrdinalIgnoreCase);

@@ -111,7 +111,26 @@ public sealed record ClosingDeal(
   decimal EntryPrice,
   decimal ExitPrice,
   long ClosedVolume,
-  long ExecutionTimestamp
+  long ExecutionTimestamp,
+  // The broker's own money for this close, in account currency (null when a client cannot supply it). Commission is a negative cost and includes this
+  // close's share of the opening commission.
+  long DealId = 0,
+  decimal? GrossProfit = null,
+  decimal? Commission = null,
+  decimal? Swap = null,
+  decimal? BalanceAfter = null
+);
+
+// One position of the account's deal history (settle_history): its closing deals with the broker's money, and the order that opened it.
+public sealed record PositionDealHistory(
+  long PositionId,
+  long SymbolId,
+  // The side of the position (the opening deal's side).
+  TradeDirection Direction,
+  long OpeningOrderId,
+  long OpenedAtMs,
+  long OpenedVolume,
+  IReadOnlyList<ClosingDeal> Closing
 );
 
 public sealed record TradingAccountSnapshot(
@@ -185,7 +204,9 @@ public sealed record TradingPendingOrder(
   string Comment,
   // Exact deterministic client order identity as reported by the broker.
   // Empty when the broker did not echo one (legacy orders).
-  string ClientOrderId = ""
+  string ClientOrderId = "",
+  // The position id cTrader reserves for a resting order: the only handle on a leg that fills and closes between two polls.
+  long? PositionId = null
 );
 
 public sealed record TradingReconcileSnapshot(
@@ -216,7 +237,13 @@ public sealed record ManualTradeCommand(
   string? IntentId = null,
   long? PositionId = null,
   decimal? Price = null,
-  decimal? Frac = null
+  decimal? Frac = null,
+  // "settle_history": the first instant (unix seconds) whose closed positions are re-settled from the broker's deals.
+  long? Since = null,
+  // "settle_position": the plan's symbol and side, for a close the Algo Bot reconciled without a deal.
+  string? Symbol = null,
+  string? Direction = null,
+  string? Stream = null
 );
 
 public sealed record AutoTradeEvent(
@@ -391,7 +418,25 @@ public sealed record AutoTradeEvent(
   double? OpposingRoomPressure = null,
   double? OpposingRiskScore = null,
   string? OpposingAction = null,
-  string? OpposingReasonCode = null
+  string? OpposingReasonCode = null,
+  // ACC1: where a close's exit price came from (broker_deal | estimated_quote | estimated_stop) and, on position_close_settled, the broker's own figures.
+  // On a settlement Price is the real exit, LegEntryPrice the position's entry, StopLoss the plan's original stop, Volume the closed volume.
+  string? ExitSource = null,
+  string? DealIds = null,
+  decimal? GrossUsd = null,
+  decimal? CommissionUsd = null,
+  decimal? SwapUsd = null,
+  decimal? NetUsd = null,
+  decimal? BalanceAfterUsd = null,
+  decimal? BookedExitPrice = null,
+  // Real exit minus booked exit, in pips, signed against the trade (positive: the books were too kind).
+  decimal? SlippagePips = null,
+  // Stop-outs only: real exit against the stop in force, in pips (positive: filled worse than the stop).
+  decimal? StopSlippagePips = null,
+  decimal? PipSize = null,
+  long? DealTimestamp = null,
+  // Every position of the plan that reached the broker: the group is settled once each has its own settlement.
+  IReadOnlyList<long>? GroupPositionIds = null
 );
 
 public sealed record AutoTradeGroupPlan(

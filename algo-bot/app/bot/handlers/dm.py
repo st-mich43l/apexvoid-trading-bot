@@ -367,6 +367,15 @@ async def handle_scan_report(msg: Message) -> None:
   )
 
 
+@router.message(Command("recon"), F.chat.type == "private")
+async def handle_recon(msg: Message) -> None:
+  if not _is_owner(msg):
+    return
+  from app.autotrade import recon
+
+  await msg.answer(await recon.on_demand(redis_state.get_client()))
+
+
 @router.message(Command("algo_pause", "auto_pause"), F.chat.type == "private")
 async def handle_auto_pause(msg: Message) -> None:
   if not _is_owner(msg):

@@ -758,23 +758,105 @@ public sealed class CTraderOpenApiFeedClient : ICTraderFeedClient, ICTraderTrade
       var dealsResponse = await FetchDealsByPositionIdAsync(
         positionId, fromTimestampMs, toTimestampMs, cancellationToken
       );
-      return dealsResponse.Deal
-        .Where(deal => deal.PositionId == positionId && deal.ClosePositionDetail is not null)
-        .Select(deal => new ClosingDeal(
-          Convert.ToDecimal(deal.ClosePositionDetail.EntryPrice),
-          Convert.ToDecimal(deal.ExecutionPrice),
-          deal.ClosePositionDetail.HasClosedVolume
-            ? deal.ClosePositionDetail.ClosedVolume
-            : deal.HasFilledVolume ? deal.FilledVolume : 0,
-          deal.ExecutionTimestamp
-        ))
-        .ToArray();
+      return ToClosingDeals(dealsResponse.Deal.Where(deal => deal.PositionId == positionId).ToArray());
     }
     catch (Exception exception) when (exception is not OperationCanceledException)
     {
       Log($"closing_deals_lookup_failed position_id={positionId}: {exception.Message}");
       return [];
     }
+  }
+
+  // Every closing deal of one position's deal list, with the broker's money. cTrader charges commission on both sides, so the opening deals' commission is
+  // apportioned to each close by the share of the volume it closed. Money is in account currency: the integer fields are scaled by moneyDigits.
+  internal static IReadOnlyList<ClosingDeal> ToClosingDeals(IReadOnlyList<ProtoOADeal> deals)
+  {
+    var openings = deals.Where(deal => deal.ClosePositionDetail is null).ToArray();
+    var openedVolume = openings.Sum(deal => deal.HasFilledVolume ? deal.FilledVolume : 0);
+    var openingCost = openings.Sum(deal => Math.Abs(Money(deal.Commission, deal.HasMoneyDigits ? deal.MoneyDigits : 2)));
+    var result = new List<ClosingDeal>();
+    foreach (var deal in deals.Where(item => item.ClosePositionDetail is not null).OrderBy(item => item.ExecutionTimestamp))
+    {
+      var detail = deal.ClosePositionDetail;
+      var digits = detail.HasMoneyDigits ? detail.MoneyDigits : deal.HasMoneyDigits ? deal.MoneyDigits : 2;
+      var closed = detail.HasClosedVolume ? detail.ClosedVolume : deal.HasFilledVolume ? deal.FilledVolume : 0;
+      var openShare = openedVolume > 0 ? openingCost * Math.Min(1m, (decimal)closed / openedVolume) : 0m;
+      result.Add(new ClosingDeal(
+        Convert.ToDecimal(detail.EntryPrice),
+        Convert.ToDecimal(deal.ExecutionPrice),
+        closed,
+        deal.ExecutionTimestamp,
+        DealId: deal.DealId,
+        GrossProfit: Money(detail.GrossProfit, digits),
+        // A cost, always negative, whatever sign the broker reports: close side plus this close's share of the open side.
+        Commission: -(Math.Abs(Money(deal.Commission, deal.HasMoneyDigits ? deal.MoneyDigits : digits)) + decimal.Round(openShare, 4)),
+        Swap: Money(detail.Swap, digits),
+        BalanceAfter: detail.HasBalance ? Money(detail.Balance, digits) : null
+      ));
+    }
+    return result;
+  }
+
+  private static decimal Money(long value, uint moneyDigits)
+  {
+    var scale = 1m;
+    for (var i = 0; i < Math.Min(moneyDigits, 12u); i++)
+    {
+      scale *= 10m;
+    }
+    return value / scale;
+  }
+
+  // True while some request holds (or is queued on) the single in-flight broker slot: a settlement lookup then waits for its next turn.
+  public bool HasQueuedRequests => _requestLock.CurrentCount == 0;
+
+  public async Task<IReadOnlyList<PositionDealHistory>> GetDealHistoryAsync(long fromTimestampMs, long toTimestampMs, CancellationToken cancellationToken)
+  {
+    var deals = new List<ProtoOADeal>();
+    // One day per request keeps each answer small enough for the 2 s lookup timeout: the shared request slot is never held longer.
+    var day = (long)TimeSpan.FromDays(1).TotalMilliseconds;
+    var now = _clock().ToUnixTimeMilliseconds();
+    var end = Math.Min(toTimestampMs, now);
+    for (var from = fromTimestampMs; from < end; from += day)
+    {
+      var to = Math.Min(from + day, end);
+      var response = await SendAndWaitAsync<ProtoOADealListRes>(
+        new ProtoOADealListReq { CtidTraderAccountId = options.AccountId, FromTimestamp = from, ToTimestamp = to, MaxRows = 5000 },
+        res => res.CtidTraderAccountId == options.AccountId,
+        cancellationToken,
+        DealListLookupTimeout
+      );
+      if (response.HasMore)
+      {
+        Log($"deal_history_truncated window={from}-{to} rows={response.Deal.Count}");
+      }
+      deals.AddRange(response.Deal);
+    }
+    return deals
+      .GroupBy(deal => deal.PositionId)
+      .Select(group =>
+      {
+        var ordered = group.OrderBy(deal => deal.ExecutionTimestamp).ToArray();
+        var opening = ordered.FirstOrDefault(deal => deal.ClosePositionDetail is null);
+        var closing = ToClosingDeals(ordered);
+        // A position opened before the window has no opening deal in it: its side is the opposite of the closing deal's.
+        var side = (opening ?? ordered[0]).TradeSide == ProtoOATradeSide.Buy ? TradeDirection.Buy : TradeDirection.Sell;
+        if (opening is null)
+        {
+          side = side == TradeDirection.Buy ? TradeDirection.Sell : TradeDirection.Buy;
+        }
+        return new PositionDealHistory(
+          group.Key,
+          ordered[0].SymbolId,
+          side,
+          opening?.OrderId ?? 0,
+          opening?.ExecutionTimestamp ?? ordered[0].ExecutionTimestamp,
+          ordered.Where(deal => deal.ClosePositionDetail is null).Sum(deal => deal.HasFilledVolume ? deal.FilledVolume : 0),
+          closing
+        );
+      })
+      .Where(item => item.Closing.Count > 0)
+      .ToArray();
   }
 
   // Kept well under options.RequestTimeout (default 30s) — see the
@@ -1053,7 +1135,27 @@ public sealed class CTraderOpenApiFeedClient : ICTraderFeedClient, ICTraderTrade
       }
       return;
     }
-    _responses.Writer.TryWrite(message);
+    _responses.Writer.TryWrite(Translate(message));
+  }
+
+  // cTrader.OpenAPI.Net 1.4.4's MessageFactory has no case for these two response types, so the library hands the raw ProtoMessage through. Every
+  // deal-by-position and order-history request therefore waited for a typed response that could never arrive and timed out, 100% of the time in
+  // production (164 of 164 close lookups and 17,365 order lookups over 7-11 Dec 2026), and every exit was booked from an estimate.
+  internal static IMessage Translate(IMessage message)
+  {
+    if (message is not ProtoMessage raw)
+    {
+      return message;
+    }
+    if (raw.PayloadType == (uint)new ProtoOADealListByPositionIdRes().PayloadType)
+    {
+      return ProtoOADealListByPositionIdRes.Parser.ParseFrom(raw.Payload);
+    }
+    if (raw.PayloadType == (uint)new ProtoOAOrderListRes().PayloadType)
+    {
+      return ProtoOAOrderListRes.Parser.ParseFrom(raw.Payload);
+    }
+    return message;
   }
 
   private void OnError(Exception exception)
@@ -1356,7 +1458,8 @@ public sealed class CTraderOpenApiFeedClient : ICTraderFeedClient, ICTraderTrade
       // The broker echoes the exact deterministic identity we submitted, so
       // recovery can match by direct client-order lookup instead of comment
       // substring scans.
-      order.HasClientOrderId ? order.ClientOrderId : ""
+      order.HasClientOrderId ? order.ClientOrderId : "",
+      order.HasPositionId ? order.PositionId : null
     );
   }
 

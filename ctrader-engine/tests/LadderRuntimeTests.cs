@@ -91,7 +91,7 @@ public class LadderRuntimeTests
     }
   }
 
-  private static string LadderPlan(string direction, decimal[] prices, decimal[] ratios, decimal? minSpacing, bool withRisk = false)
+  internal static string LadderPlan(string direction, decimal[] prices, decimal[] ratios, decimal? minSpacing, bool withRisk = false)
   {
     var buy = direction == "BUY";
     var legs = string.Join(",", prices.Select((p, i) => $"{{\"leg_id\":\"L{i + 1}\",\"price\":\"{p}\",\"volume_ratio\":\"{ratios[i]}\"}}"));
