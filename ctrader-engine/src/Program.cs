@@ -24,6 +24,12 @@ public static class Program
       return HealthFile.CheckIfPresent(autoTradePath, TimeSpan.FromMinutes(2));
     }
 
+    // Before the daily file log: the export runs beside the live executor and writes nothing but its --out file.
+    if (args.Contains(BarExport.Flag, StringComparer.OrdinalIgnoreCase))
+    {
+      return await BarExport.RunAsync(args);
+    }
+
     DailyFileLog.Install();
 
     var resetTokenCache = args.Contains(

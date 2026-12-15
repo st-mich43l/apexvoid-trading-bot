@@ -88,8 +88,13 @@ public sealed class CTraderOpenApiFeedClient : ICTraderFeedClient, ICTraderTrade
     );
   }
 
+  /// <summary>Set by a one-off tool that shares the live token: a rejected token fails instead of rotating it.</summary>
+  internal bool TokenRefreshDisabled { get; init; }
+
   public Task RefreshTokenAsync(CancellationToken cancellationToken) =>
-    _refreshSingleFlight.RunAsync(RefreshTokenCoreAsync, cancellationToken);
+    TokenRefreshDisabled
+      ? throw new InvalidOperationException("token refresh is disabled for this client")
+      : _refreshSingleFlight.RunAsync(RefreshTokenCoreAsync, cancellationToken);
 
   public Task<TradingAccountSnapshot> GetFeedAccountAsync(
     CancellationToken cancellationToken

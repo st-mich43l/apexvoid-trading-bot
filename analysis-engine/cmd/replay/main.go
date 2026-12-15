@@ -29,6 +29,7 @@ import (
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/marketdata"
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/opportunity"
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/replaycapture"
+	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/telemetry"
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/visualization"
 )
 
@@ -49,6 +50,7 @@ func main() {
 	barsPath := flag.String("bars", "", "path to a JSONL file of bars ({\"t\":...,\"o\":...,\"h\":...,\"l\":...,\"c\":...,\"v\":...} per line), oldest first")
 	capturePath := flag.String("capture", "", "path to a multi-timeframe capture (analysis-engine/testdata/*.json); replaces -bars, dispatches every timeframe in causal close order")
 	envelopesOut := flag.String("envelopes-out", "", "With -capture, write every discovered opportunity as a deterministic analysis.opportunity.v1 envelope (JSONL) to this path")
+	refusalsOut := flag.String("refusals-out", "", "With -capture, write what the strategies refused as JSONL, dated by the bar that was being read")
 	deriveH4 := flag.Bool("derive-h4", false, "With -capture, derive H4 from H1 (UTC-aligned). Off by default: the production feed delivers no H4, so the faithful replay has H1 only")
 	configPath := flag.String("config", "", "path to config/apexvoid.yml (Configuration V3 root)")
 	symbol := flag.String("symbol", "XAU", "symbol these bars belong to")
@@ -68,7 +70,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, "usage: replay -capture <capture.json> -config <apexvoid.yml> [-symbol XAU] [-timeframe M5] [-envelopes-out out.jsonl] [-derive-h4]  (-capture excludes -bars)")
 			os.Exit(2)
 		}
-		if err := runCapture(*capturePath, *configPath, market.Symbol(*symbol), market.Timeframe(*timeframe), *envelopesOut, *deriveH4); err != nil {
+		if err := runCapture(*capturePath, *configPath, market.Symbol(*symbol), market.Timeframe(*timeframe), *envelopesOut, *refusalsOut, *deriveH4); err != nil {
 			fmt.Fprintln(os.Stderr, "replay:", err)
 			os.Exit(1)
 		}
@@ -300,7 +302,7 @@ func readBars(path string) ([]market.Candle, error) {
 // Engine.Dispatch path a live feed uses and optionally exports every
 // discovered opportunity as a deterministic Kafka-shaped envelope, so the
 // Python consumer/adapter can be exercised on exactly what Go would publish.
-func runCapture(capturePath, configPath string, symbol market.Symbol, primary market.Timeframe, envelopesOut string, deriveH4 bool) error {
+func runCapture(capturePath, configPath string, symbol market.Symbol, primary market.Timeframe, envelopesOut, refusalsOut string, deriveH4 bool) error {
 	doc, err := config.ResolveDocument(configPath)
 	if err != nil {
 		return fmt.Errorf("loading config: %w", err)
@@ -312,7 +314,19 @@ func runCapture(capturePath, configPath string, symbol market.Symbol, primary ma
 	if capture.Symbol != symbol {
 		return fmt.Errorf("capture is for %s, not %s", capture.Symbol, symbol)
 	}
-	result, err := replaycapture.Replay(doc, capture, primary, replaycapture.Options{DeriveH4: deriveH4})
+	options := replaycapture.Options{DeriveH4: deriveH4}
+	if refusalsOut != "" {
+		f, err := os.Create(refusalsOut)
+		if err != nil {
+			return fmt.Errorf("creating %s: %w", refusalsOut, err)
+		}
+		defer f.Close()
+		w := bufio.NewWriter(f)
+		defer w.Flush()
+		options.Telemetry = telemetry.NewRecorder()
+		options.AfterEvent = refusalWriter(options.Telemetry, json.NewEncoder(w))
+	}
+	result, err := replaycapture.Replay(doc, capture, primary, options)
 	if err != nil {
 		return err
 	}
@@ -362,4 +376,25 @@ func runCapture(capturePath, configPath string, symbol market.Symbol, primary ma
 		fmt.Printf("  wrote %d envelopes to %s\n", len(result.Discovered), envelopesOut)
 	}
 	return nil
+}
+
+// refusalWriter encodes, for each call, how much every refusal counter grew since the previous one.
+func refusalWriter(recorder *telemetry.Recorder, out *json.Encoder) func(int64) {
+	seen := make(map[telemetry.CountSample]int64)
+	return func(at int64) {
+		_, counts := recorder.Snapshot()
+		for _, c := range counts {
+			if !strings.HasSuffix(c.Counter, "refused") {
+				continue
+			}
+			total := c.Count
+			c.Count = 0
+			if grew := total - seen[c]; grew > 0 {
+				seen[c] = total
+				_ = out.Encode(map[string]any{
+					"at": at, "counter": c.Counter, "strategy": c.Strategy, "timeframe": c.Timeframe, "reason": c.Reason, "n": grew,
+				})
+			}
+		}
+	}
 }
