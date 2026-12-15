@@ -59,6 +59,30 @@ public class BarExportTests
   }
 
   [Fact]
+  public async Task EveryRequestHasItsOwnTimeoutAndEveryTimeframeItsOwnBudget()
+  {
+    Assert.Equal(TimeSpan.FromSeconds(30), BarExport.RequestTimeout);
+    Assert.Equal(TimeSpan.FromMinutes(10), BarExport.TimeframeBudget);
+    Assert.Equal(7, await BarExport.WithTimeout(_ => Task.FromResult(7), TimeSpan.FromSeconds(5), CancellationToken.None));
+    await Assert.ThrowsAnyAsync<OperationCanceledException>(
+      () => BarExport.WithTimeout(
+        async token => { await Task.Delay(Timeout.Infinite, token); return 0; },
+        TimeSpan.FromMilliseconds(50),
+        CancellationToken.None
+      )
+    );
+    using var outer = new CancellationTokenSource();
+    outer.Cancel();
+    await Assert.ThrowsAnyAsync<OperationCanceledException>(
+      () => BarExport.WithTimeout(
+        async token => { await Task.Delay(Timeout.Infinite, token); return 0; },
+        TimeSpan.FromSeconds(30),
+        outer.Token
+      )
+    );
+  }
+
+  [Fact]
   public void TheCaptureIsTheReplayFormat()
   {
     var request = new BarExport.Request("XAU", [("M5", DateTimeOffset.UnixEpoch)], DateTimeOffset.UnixEpoch, "x");

@@ -4,8 +4,13 @@
 Run it against a checkout of 7a66207, never against current code and never against production:
 
     git worktree add /tmp/py7a 7a66207
-    PYTHONPATH=/tmp/py7a/algo-bot APEXVOID_CONFIG_FILE=<September trading-bot.yml> \\
+    PYTHONPATH=/tmp/py7a/algo-bot APEXVOID_CONFIG_FILE=<September configuration> \\
     DATABASE_URL=<throwaway Postgres> REDIS_URL=<throwaway Redis> par1_python_replay.py --capture xau.json --out python.json
+
+Configuration: the ansible-rendered PRODUCTION configuration of the Python era, as of 25 Sep 2026: the last commit of ``ansible-library`` on or before that
+day, rendered exactly the way production renders it (not the repository's demo or sample file). par1_study.py prints its sha256 in the report header.
+
+Quote: the capture's bars are BID bars (broker trendbars). A bar price is the bid; the ask is one ``SPREAD`` (0.30) above it.
 
 Entry points driven, the ones the live service used (app/main.py):
   * install_zone_execution_cutover() + install_same_cycle_publish_retry()
@@ -141,7 +146,8 @@ async def run(args: argparse.Namespace) -> None:
         simulated = at
       await client.set(
         f"price:{symbol}:spot",
-        json.dumps({"bid": round(price - SPREAD / 2, 2), "ask": round(price + SPREAD / 2, 2), "ts": at}),
+        # The capture's bars are BID bars (the broker's trendbars): a bar price is the bid, the ask is one spread above it.
+        json.dumps({"bid": round(price, 2), "ask": round(price + SPREAD, 2), "ts": at}),
       )
 
     done = 0

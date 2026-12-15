@@ -10,8 +10,12 @@ namespace ApexVoid.CTraderFeed;
 /// thing written is the <c>--out</c> file.
 ///
 /// <code>
-/// ctrader-feed --export-bars --symbol XAU --series M5=2026-08-31,H1=2026-07-01 --to 2026-09-27 --out /tmp/par1/xau.json
+/// ctrader-feed --export-bars --symbol XAU --series M1=2026-09-14,M5=2026-08-31,H1=2026-07-01 --to 2026-09-27 --out /tmp/par1/xau.json
 /// </code>
+///
+/// Run it while the market is closed (a weekend): it signs a second session into the live trading account, and a fortnight of M1 is
+/// several hundred requests. Every request has its own <see cref="RequestTimeout"/>; every timeframe has its own
+/// <see cref="TimeframeBudget"/> (a fortnight of M1 does not fit the minutes that a few weeks of H1 do).
 /// </summary>
 internal static class BarExport
 {
@@ -19,6 +23,27 @@ internal static class BarExport
 
   /// <summary>Upper bound on the requests one timeframe may spend; the walk stops earlier when it reaches its start.</summary>
   private const int MaxRequestsPerTimeframe = 400;
+
+  /// <summary>One request to the broker: a stalled one fails the export instead of eating the timeframe's budget.</summary>
+  internal static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
+
+  /// <summary>The walk of one timeframe, whatever the others took (the old single 5-minute budget was shared by all of them).</summary>
+  internal static readonly TimeSpan TimeframeBudget = TimeSpan.FromMinutes(10);
+
+  /// <summary>Connecting, authorising and resolving the symbol.</summary>
+  internal static readonly TimeSpan ConnectTimeout = TimeSpan.FromMinutes(1);
+
+  /// <summary>Runs <paramref name="call"/> under <paramref name="limit"/>, also stopping with <paramref name="outer"/>.</summary>
+  internal static async Task<T> WithTimeout<T>(
+    Func<CancellationToken, Task<T>> call,
+    TimeSpan limit,
+    CancellationToken outer
+  )
+  {
+    using var linked = CancellationTokenSource.CreateLinkedTokenSource(outer);
+    linked.CancelAfter(limit);
+    return await call(linked.Token);
+  }
 
   internal sealed record Request(
     string Symbol,
@@ -45,12 +70,12 @@ internal static class BarExport
     {
       TokenRefreshDisabled = true,
     };
-    using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
-    await client.ConnectAndAuthorizeAsync(timeout.Token);
+    using var connecting = new CancellationTokenSource(ConnectTimeout);
+    await client.ConnectAndAuthorizeAsync(connecting.Token);
     var symbol = await client.ResolveSymbolAsync(
       instrument.Feed.CTraderSymbol,
       instrument.Feed.RedisSymbol,
-      timeout.Token
+      connecting.Token
     );
 
     var pager = new TrendbarBackfill(
@@ -66,13 +91,19 @@ internal static class BarExport
     var series = new List<(string Timeframe, IReadOnlyList<OhlcBar> Bars)>();
     foreach (var (timeframe, from) in request.Series)
     {
+      using var budget = new CancellationTokenSource(TimeframeBudget);
       var collected = await pager.CollectAsync(
-        (start, end, count, token) => client.GetTrendbarsAsync(symbol, timeframe, start, end, count, token),
+        (start, end, count, token) =>
+          WithTimeout(
+            requestToken => client.GetTrendbarsAsync(symbol, timeframe, start, end, count, requestToken),
+            RequestTimeout,
+            token
+          ),
         timeframe,
         request.To,
         int.MaxValue,
         from.ToUnixTimeSeconds(),
-        timeout.Token
+        budget.Token
       );
       if (collected.Stop != BackfillStop.GapFilled || collected.Bars.Count == 0)
       {
