@@ -29,6 +29,7 @@ import (
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/marketdata"
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/opportunity"
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/replaycapture"
+	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/telemetry"
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/visualization"
 )
 
@@ -49,6 +50,7 @@ func main() {
 	barsPath := flag.String("bars", "", "path to a JSONL file of bars ({\"t\":...,\"o\":...,\"h\":...,\"l\":...,\"c\":...,\"v\":...} per line), oldest first")
 	capturePath := flag.String("capture", "", "path to a multi-timeframe capture (analysis-engine/testdata/*.json); replaces -bars, dispatches every timeframe in causal close order")
 	envelopesOut := flag.String("envelopes-out", "", "With -capture, write every discovered opportunity as a deterministic analysis.opportunity.v1 envelope (JSONL) to this path")
+	refusalsOut := flag.String("refusals-out", "", "With -capture, write what the strategies refused as JSONL, dated by the bar that was being read")
 	deriveH4 := flag.Bool("derive-h4", false, "With -capture, derive H4 from H1 (UTC-aligned). Off by default: the production feed delivers no H4, so the faithful replay has H1 only")
 	configPath := flag.String("config", "", "path to config/apexvoid.yml (Configuration V3 root)")
 	symbol := flag.String("symbol", "XAU", "symbol these bars belong to")
@@ -65,10 +67,11 @@ func main() {
 
 	if *capturePath != "" {
 		if *barsPath != "" || *configPath == "" {
-			fmt.Fprintln(os.Stderr, "usage: replay -capture <capture.json> -config <apexvoid.yml> [-symbol XAU] [-timeframe M5] [-envelopes-out out.jsonl] [-derive-h4]  (-capture excludes -bars)")
+			fmt.Fprintln(os.Stderr, "usage: replay -capture <capture.json> -config <apexvoid.yml> [-symbol XAU] [-timeframe M5] [-envelopes-out out.jsonl] [-setup-png-dir dir -opportunity-id id-prefix[,id-prefix...]] [-derive-h4]  (-capture excludes -bars)")
 			os.Exit(2)
 		}
-		if err := runCapture(*capturePath, *configPath, market.Symbol(*symbol), market.Timeframe(*timeframe), *envelopesOut, *deriveH4); err != nil {
+		if err := runCapture(*capturePath, *configPath, market.Symbol(*symbol), market.Timeframe(*timeframe), *envelopesOut, *refusalsOut, *deriveH4,
+			capturePNGs{dir: *setupDir, ids: *opportunityID, before: *beforeBars, after: *afterBars}); err != nil {
 			fmt.Fprintln(os.Stderr, "replay:", err)
 			os.Exit(1)
 		}
@@ -300,7 +303,7 @@ func readBars(path string) ([]market.Candle, error) {
 // Engine.Dispatch path a live feed uses and optionally exports every
 // discovered opportunity as a deterministic Kafka-shaped envelope, so the
 // Python consumer/adapter can be exercised on exactly what Go would publish.
-func runCapture(capturePath, configPath string, symbol market.Symbol, primary market.Timeframe, envelopesOut string, deriveH4 bool) error {
+func runCapture(capturePath, configPath string, symbol market.Symbol, primary market.Timeframe, envelopesOut, refusalsOut string, deriveH4 bool, pngs capturePNGs) error {
 	doc, err := config.ResolveDocument(configPath)
 	if err != nil {
 		return fmt.Errorf("loading config: %w", err)
@@ -312,8 +315,24 @@ func runCapture(capturePath, configPath string, symbol market.Symbol, primary ma
 	if capture.Symbol != symbol {
 		return fmt.Errorf("capture is for %s, not %s", capture.Symbol, symbol)
 	}
-	result, err := replaycapture.Replay(doc, capture, primary, replaycapture.Options{DeriveH4: deriveH4})
+	options := replaycapture.Options{DeriveH4: deriveH4}
+	if refusalsOut != "" {
+		f, err := os.Create(refusalsOut)
+		if err != nil {
+			return fmt.Errorf("creating %s: %w", refusalsOut, err)
+		}
+		defer f.Close()
+		w := bufio.NewWriter(f)
+		defer w.Flush()
+		options.Telemetry = telemetry.NewRecorder()
+		options.AfterEvent = refusalWriter(options.Telemetry, json.NewEncoder(w))
+	}
+	pngs.attach(&options)
+	result, err := replaycapture.Replay(doc, capture, primary, options)
 	if err != nil {
+		return err
+	}
+	if err := pngs.render(capture, primary); err != nil {
 		return err
 	}
 	type tally struct{ total, confirmed, withHTF int }
@@ -360,6 +379,102 @@ func runCapture(capturePath, configPath string, symbol market.Symbol, primary ma
 	}
 	if envelopesOut != "" {
 		fmt.Printf("  wrote %d envelopes to %s\n", len(result.Discovered), envelopesOut)
+	}
+	return nil
+}
+
+// refusalWriter encodes, for each call, how much every refusal counter grew since the previous one.
+func refusalWriter(recorder *telemetry.Recorder, out *json.Encoder) func(int64) {
+	seen := make(map[telemetry.CountSample]int64)
+	return func(at int64) {
+		_, counts := recorder.Snapshot()
+		for _, c := range counts {
+			if !strings.HasSuffix(c.Counter, "refused") {
+				continue
+			}
+			total := c.Count
+			c.Count = 0
+			if grew := total - seen[c]; grew > 0 {
+				seen[c] = total
+				_ = out.Encode(map[string]any{
+					"at": at, "counter": c.Counter, "strategy": c.Strategy, "timeframe": c.Timeframe, "reason": c.Reason, "n": grew,
+				})
+			}
+		}
+	}
+}
+
+// capturePNGs renders setup-focused PNGs of chosen opportunities from a capture replay (PR-PAR1b). ids is a comma-separated list of exact IDs or stable ID
+// prefixes; the image is the same one the -bars mode writes: the primary timeframe's candles around the setup, the engine's snapshot of the moment it was first seen.
+type capturePNGs struct {
+	dir, ids      string
+	before, after int
+	picked        []capturedOpportunity
+}
+
+func (c *capturePNGs) prefixes() []string {
+	var out []string
+	for _, id := range strings.Split(c.ids, ",") {
+		if id = strings.TrimSpace(id); id != "" {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func (c *capturePNGs) attach(options *replaycapture.Options) {
+	if c.dir == "" {
+		return
+	}
+	prefixes := c.prefixes()
+	options.OnDiscovered = func(candidate opportunity.Candidate, snapshot engine.AnalysisSnapshot) {
+		for _, prefix := range prefixes {
+			if strings.HasPrefix(candidate.ID, prefix) {
+				c.picked = append(c.picked, capturedOpportunity{Candidate: candidate, Snapshot: snapshot})
+				return
+			}
+		}
+	}
+}
+
+func (c *capturePNGs) render(capture *replaycapture.Capture, primary market.Timeframe) error {
+	if c.dir == "" {
+		return nil
+	}
+	if c.before < 0 || c.after < 0 {
+		return fmt.Errorf("before-bars and after-bars must be non-negative")
+	}
+	if len(c.picked) == 0 {
+		return fmt.Errorf("no discovered opportunity matched opportunity-id=%q", c.ids)
+	}
+	candles, err := capture.Candles(primary)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(c.dir, 0o755); err != nil {
+		return fmt.Errorf("creating setup PNG directory: %w", err)
+	}
+	for _, captured := range c.picked {
+		index := sort.Search(len(candles), func(i int) bool { return candles[i].Time >= captured.Candidate.CreatedAt })
+		if index >= len(candles) {
+			index = len(candles) - 1
+		}
+		start, end := replayWindow(index, c.before, c.after, len(candles))
+		name := fmt.Sprintf("%s-%s-%d-%s.png", capture.Symbol, captured.Candidate.Strategy, captured.Candidate.CreatedAt, shortID(captured.Candidate.ID))
+		path := filepath.Join(c.dir, name)
+		f, err := os.Create(path)
+		if err != nil {
+			return fmt.Errorf("creating setup PNG %s: %w", path, err)
+		}
+		err = visualization.RenderSnapshot(candles[start:end], captured.Snapshot, primary, &captured.Candidate, visualization.DefaultOptions(), f)
+		closeErr := f.Close()
+		if err != nil {
+			return fmt.Errorf("rendering setup PNG %s: %w", path, err)
+		}
+		if closeErr != nil {
+			return fmt.Errorf("closing setup PNG %s: %w", path, closeErr)
+		}
+		fmt.Printf("  wrote setup %s (%s %s at %d, candles=%d:%d)\n", path, captured.Candidate.Strategy, captured.Candidate.ID, captured.Candidate.CreatedAt, start, end)
 	}
 	return nil
 }

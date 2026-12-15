@@ -65,6 +65,12 @@ type Options struct {
 	Telemetry *telemetry.Recorder
 	// OnWithdrawn receives every live zone opportunity the engine withdrew because its structure was closed through (engine.Settings.OnWithdrawn).
 	OnWithdrawn func(candidate opportunity.Candidate, at int64)
+	// AfterEvent is called once each bar has been dispatched, with the bar's close time. cmd/replay -refusals-out reads the recorder here, so a
+	// strategy's refusals can be dated (PR-PAR1).
+	AfterEvent func(closedAt int64)
+	// OnDiscovered is called with each opportunity at the closed bar that first showed it, with the engine's snapshot of that moment (PR-PAR1b: cmd/replay -capture
+	// -setup-png-dir renders the setup from it). The snapshot is shared, not copied: keep it only for the opportunities you need.
+	OnDiscovered func(candidate opportunity.Candidate, snapshot engine.AnalysisSnapshot)
 	// LegacyWindowBars overrides the detector frames' window per timeframe for this replay only (the configuration is not touched). The ageing study of
 	// docs/strategies/htf-zone-structure.md uses it to see which higher-timeframe zones the production window drops while they are still live.
 	LegacyWindowBars map[market.Timeframe]int
@@ -192,6 +198,13 @@ func Replay(doc *config.Document, capture *Capture, primary market.Timeframe, op
 			}
 			seen[candidate.ID] = struct{}{}
 			result.Discovered = append(result.Discovered, candidate)
+			if opts.OnDiscovered != nil {
+				opts.OnDiscovered(candidate, snap)
+			}
+		}
+		if opts.AfterEvent != nil {
+			minutes, _ := event.Timeframe.Minutes()
+			opts.AfterEvent(event.Candle.Time + int64(minutes)*60)
 		}
 	}
 	return result, nil

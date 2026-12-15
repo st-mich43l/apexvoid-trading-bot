@@ -41,7 +41,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install fakeredis lupa   # test-only: the Algo Bot admission tests run against an in-memory Redis
+          pip install fakeredis lupa time-machine   # test-only: the Algo Bot admission tests run against an in-memory Redis; time-machine pins the clock of the PAR1 plan replay
           python -m compileall -q app tools scripts
 
       - name: Unit tests
@@ -62,6 +62,14 @@ jobs:
       - name: KL14 Key Level attribution script self-test
         working-directory: algo-bot
         run: python scripts/kl_attribution.py --selftest
+
+      - name: PAR1 study self-test (read-only study, stage-fair comparison)
+        working-directory: algo-bot
+        run: python scripts/par1_study.py --selftest
+
+      - name: PAR1 Go plan replay self-test (production admission and plan builder, offline)
+        working-directory: algo-bot
+        run: python scripts/par1_go_plans.py --selftest
 
   go-analysis:
     name: Go analysis engine builds
