@@ -23,6 +23,7 @@ Wired into worker.py's live publish path behind AUTO_TRADE_CONTRACT_MODE
 
 from __future__ import annotations
 
+import logging
 import math
 from dataclasses import replace
 from decimal import Decimal, ROUND_FLOOR, ROUND_HALF_UP
@@ -34,6 +35,7 @@ from app.autotrade.execution_policy import (
 from app.autotrade.execution_route import ENTRY_BEYOND_PROJECTED_LINE, PROJECTION_STALE
 from app.analysis_client.provenance import GO_ORIGIN_TAG
 from app.autotrade.card_prices import snap_measured_to_card_prices
+from app.autotrade.live_gate import floor_percent_to_min_lot, scale_leg_lots, scale_multiplier
 from app.autotrade.risk_leg import plan_risk_leg
 from app.autotrade.risk_capped_entry import (
   RISK_CAP_EXCEEDED, RISK_LADDER_UNAVAILABLE, RISK_REJECTION_CODES, adverse_slippage_headroom_ticks, entry_risk_settings, first_leg_violation, max_stop_distance,
@@ -68,6 +70,9 @@ from app.autotrade.trade_plan import (
 
 
 PLANNING_REJECTIONS = frozenset({ENTRY_ZONE_BELOW_MINIMUM_WIDTH, LADDER_UNAVAILABLE, PROJECTION_STALE, ENTRY_BEYOND_PROJECTED_LINE}) | RISK_REJECTION_CODES
+
+
+log = logging.getLogger(__name__)
 
 
 class TradePlanBuildRejected(Exception):
@@ -150,6 +155,7 @@ def pack_risk_sizing(
   stop_price: Decimal,
   pip_size: Any,
   pip_value_per_lot: float | None = None,
+  risk_scale: Decimal = Decimal("1"),
 ) -> tuple[Decimal, Decimal] | None:
   """(main risk percent, total risk percent) when the instrument pack sizes by risk, else None (the owner equity table applies).
 
@@ -168,7 +174,7 @@ def pack_risk_sizing(
   total = _tiered_risk_percent(tiers, account_equity) if tiers else getattr(sizing, "risk_percent", None)
   if total is None or float(total) <= 0:
     return None
-  total_percent = Decimal(str(total))
+  total_percent = Decimal(str(total)) * risk_scale  # GATE1: the XAU risk leg's lots are scaled by the caller, so the remainder below scales with it
   main_percent = total_percent
   if risk_leg is not None and account_equity and account_equity > 0:
     # ``pip_value_per_lot`` is the live value for a JPY-quoted pair (app.autotrade.units); absent, the configured one.
@@ -177,6 +183,18 @@ def pack_risk_sizing(
       leg_loss = float(risk_leg.lots) * abs(float(risk_leg.price) - float(stop_price)) / float(pip_size) * float(pip_value)
       main_percent = max(Decimal("0.1"), total_percent - Decimal(str(round(100.0 * leg_loss / float(account_equity), 4))))
   return main_percent, total_percent
+
+
+def _worst_leg_stop_pips(entry: Any, direction: str, stop_price: Decimal, pip_size: Any) -> float:
+  prices = [float(price) for price in entry.entry_prices()]  # the ladder's legs, or the one order price
+  if not prices or not float(pip_size):
+    return 0.0
+  worst = max(prices) if direction == "BUY" else min(prices)
+  return abs(worst - float(stop_price)) / float(pip_size)
+
+
+def _floored_percent(percent: Decimal, equity: float | None, stop_pips: float, pip_value: float | None) -> tuple[Decimal, bool]:
+  return floor_percent_to_min_lot(percent, equity=equity, stop_pips=stop_pips, pip_value_per_lot=pip_value)
 
 
 def _estimated_lots(
@@ -642,8 +660,13 @@ def build_trade_plan_from_strategy_match(
   same_direction_size_fraction: float = 0.60,
   account_equity: float | None = None,
   pip_value_per_lot: float | None = None,
+  risk_scale: Decimal = Decimal("1"),
+  risk_tags: Sequence[str] = (),
 ) -> TradePlan:
   """Translate a CONFIRMED StrategyMatch into a TradePlan V8.
+
+  ``risk_scale`` (GATE1, ``app.autotrade.live_gate``) multiplies the plan's SIZE only: ``risk_percent`` of a risk-sized plan, ``risk_multiplier`` of an owner-equity-table
+  plan, the XAU risk leg's lots. It never touches the stop, entry, targets or ladder. A size that would fall below the broker minimum lot is raised to exactly the minimum.
 
   Raises TradePlanBuildRejected only for hard contract failures (missing
   thesis identity, empty targets, unresolved route, or unavailable stop).
@@ -899,7 +922,7 @@ def build_trade_plan_from_strategy_match(
     bias=match.htf_bias,
     regime=match.regime_kind or regime or "unknown",
     reasons=match.reasons,
-    tags=_plan_tags(match),
+    tags=_plan_tags(match) + tuple(risk_tags),
     confluence_v1=match.confluence_v1,
     confluence_v2=match.confluence_v2,
     confluence_v2_raw=match.confluence_v2_raw,
@@ -1101,6 +1124,8 @@ def build_trade_plan_from_strategy_match(
     account_equity=account_equity,
     cfg=cfg_resolved,
   )
+  if risk_leg is not None and risk_scale != 1:
+    risk_leg = replace(risk_leg, lots=scale_leg_lots(risk_leg.lots, risk_scale))
   if risk_leg is not None:
     entry = replace(entry, risk_leg=risk_leg)
   entry, risk_leg = _declare_ladder_spacing(
@@ -1187,19 +1212,37 @@ def build_trade_plan_from_strategy_match(
     None if is_scalp_plan
     else pack_risk_sizing(
       cfg_resolved, account_equity=account_equity, risk_leg=risk_leg, stop_price=stop.price, pip_size=pip_size, pip_value_per_lot=pip_value_per_lot,
+      risk_scale=risk_scale,
     )
   )
   pack_risk_sized = pack_sizing_result is not None
   pack_risk_percent = pack_sizing_result[1] if pack_sizing_result else None
   pack_main_percent = pack_sizing_result[0] if pack_sizing_result else Decimal("1.0")
+  base_multiplier = Decimal(str(measured.get("effective_risk_multiplier", match.risk_multiplier)))
+  plan_risk_percent = scalp_risk_percent if is_scalp_plan else pack_main_percent
+  plan_risk_multiplier = base_multiplier
+  size_floored = False
+  if risk_scale != 1:
+    # GATE1: only size moves. Risk-sized plans scale their percent, owner-equity-table plans their multiplier (the executor reads the one its sizing mode names).
+    leg_pip_value = pip_value_per_lot or getattr(getattr(cfg_resolved, "units", None), "pip_value_per_lot", None)
+    leg_stop_pips = _worst_leg_stop_pips(entry, direction, stop.price, pip_size)
+    if is_scalp_plan and scalp_sizing_mode == "risk":
+      plan_risk_percent, size_floored = _floored_percent(scalp_risk_percent * risk_scale, account_equity, leg_stop_pips, leg_pip_value)
+    elif pack_risk_sized:
+      plan_risk_percent, size_floored = _floored_percent(pack_main_percent, account_equity, leg_stop_pips, leg_pip_value)
+      if size_floored and pack_risk_percent is not None:
+        pack_risk_percent = pack_risk_percent + (plan_risk_percent - pack_main_percent)
+      pack_main_percent = plan_risk_percent
+    else:
+      plan_risk_multiplier, size_floored = scale_multiplier(base_multiplier, risk_scale, symbol=str(match.symbol), equity=account_equity)
+    if size_floored:
+      log.info(
+        "live gate size floored to the minimum lot symbol=%s strategy=%s scale=%s effective_risk_percent=%s effective_multiplier=%s",
+        match.symbol, match.strategy, risk_scale, plan_risk_percent, plan_risk_multiplier,
+      )
   risk = TradePlanRisk(
-    risk_percent=(
-      scalp_risk_percent if is_scalp_plan
-      else pack_main_percent
-    ),
-    risk_multiplier=Decimal(str(measured.get(
-      "effective_risk_multiplier", match.risk_multiplier,
-    ))),
+    risk_percent=plan_risk_percent,
+    risk_multiplier=plan_risk_multiplier,
     max_volume=max_volume,
     max_group_risk_percent=(
       max(max_group_risk_percent, Decimal(str(pack_risk_percent))) if pack_risk_sized else max_group_risk_percent

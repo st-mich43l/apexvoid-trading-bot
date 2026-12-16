@@ -136,6 +136,26 @@ execution:
 recon:
   alert_usd: 20
 
+# GATE1 (owner rule 16 Dec 2026: nothing is switched off). Auto Algo risk follows each strategy's SETTLED expectancy (broker-deal rows of the algo_auto stream, per
+# strategy x symbol, current strategy version): fewer than min_trades is "new", a mean net_r over the last window_trades at or above min_expectancy_r is "full", below
+# it the strategy is on "probation" and every new plan is sized at probation_multiplier of its normal risk. Recovery: recover_trades settled trades after entering
+# probation whose own mean net_r is not negative (or a new strategy version). Only size moves; stop, entry, targets and ladder are unchanged. Manual /algo is never touched.
+# mode: off restores the previous behaviour exactly.
+live_risk_tiers:
+  mode: enforce
+  window_trades: 30
+  min_trades: 15
+  min_expectancy_r: 0.0
+  probation_multiplier: 0.25
+  recover_trades: 10
+
+# Day risk brake: once the realized net_r of algo_auto since the 21:00 UTC roll is at or below r, every new Auto plan of the rest of that trading day is sized at
+# multiplier on top of its tier. Trading continues, open groups are untouched, the brake is released only by the roll (a later settlement does not release it).
+day_brake:
+  mode: enforce
+  r: -2.0
+  multiplier: 0.5
+
 # Operator workflow and journaling are execution-adjacent policies. They live
 # in this file so the root has one execution policy include.
 manual_algo:

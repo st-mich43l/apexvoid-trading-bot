@@ -151,6 +151,14 @@ def load_runtime_config(path: str | os.PathLike[str] | None = None) -> ConfigNod
     parse_recon(getattr(config, "recon", None))
   except ReconConfigError as exc:
     raise ConfigurationError(str(exc)) from exc
+  # GATE1: a bad live_risk_tiers / day_brake section fails loading, never a silently different risk.
+  from app.autotrade.live_gate import GateConfigError, parse_brake, parse_tiers
+
+  try:
+    parse_tiers(getattr(config, "live_risk_tiers", None))
+    parse_brake(getattr(config, "day_brake", None))
+  except GateConfigError as exc:
+    raise ConfigurationError(str(exc)) from exc
   # PR-SW1: the swing lane's risk is the owner's fixed 2%; any other value (or an unknown key) fails loading.
   from app.autotrade.swing_config import SwingConfigError, swing_settings
 

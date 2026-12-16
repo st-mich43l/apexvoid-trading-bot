@@ -152,6 +152,7 @@ def card(day: str, result: dict, config: ReconSettings) -> str:
   if result["unattributed"]:
     lines.append(f"Closed positions with no known plan: {result['unattributed']}")
   lines.append(f"Estimated rows in the day: {result['rows_estimated']}")
+  lines.extend(result.get("gate_lines") or ())
   if result["unsettled"]:
     lines.append(f"Still estimated after 24h: {result['rows_unsettled']}")
     for row in result["unsettled"][:10]:
@@ -188,6 +189,7 @@ async def run_daily(client, *, now: float | None = None, send=None) -> dict:
       day, end, result["balance_open"], result["balance_close"], result["broker_delta"], result["recorded_delta"], result["gap"],
       result["rows_estimated"], result["rows_unsettled"], int(now),
     )
+  result["gate_lines"] = await _gate_lines(client, now)
   if needs_alert(result, config):
     await client.hincrby("auto_trade:metrics:XAU", "recon_gap_alert", 1)
     await (send or _send_owner)(card(day, result, config))
@@ -208,13 +210,26 @@ async def on_demand(client, *, now: float | None = None) -> str:
     result = await measure(
       store._connect, start=end - DAY, end=end, balance_open=_float(row["balance_open"]), balance_close=_float(row["balance_close"]), now=now,
     )
+    result["gate_lines"] = await _gate_lines(client, now)
     return card(day_label(end), result, config)
   balance_now = await read_balance(client, now=now, symbols=_symbols())
   async with store._connect() as db:
     previous = await db.fetchrow("SELECT balance_close FROM daily_balance_recon WHERE balance_close IS NOT NULL ORDER BY day DESC LIMIT 1")
   opened = None if previous is None else float(previous["balance_close"])
   result = await measure(store._connect, start=end, end=int(now), balance_open=opened, balance_close=balance_now, now=now)
+  result["gate_lines"] = await _gate_lines(client, now)
   return card(f"since {day_label(end)} {ROLL_HOUR_UTC}:00 UTC", result, config)
+
+
+async def _gate_lines(client, now: float) -> list[str]:
+  """GATE1: the tier table, the day's realized R and the brake state ride on this card; a failure here never hides the reconciliation."""
+  try:
+    from app.autotrade import live_gate
+
+    return await live_gate.recon_lines(client, now=now)
+  except Exception:
+    log.exception("recon: risk tier lines unavailable")
+    return []
 
 
 def _float(value: Any) -> float | None:

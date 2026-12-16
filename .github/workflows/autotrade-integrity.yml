@@ -63,6 +63,10 @@ jobs:
         working-directory: algo-bot
         run: python scripts/kl_attribution.py --selftest
 
+      - name: GATE1 risk tier table self-test (read-only)
+        working-directory: algo-bot
+        run: python scripts/gate_tiers.py --selftest
+
       - name: PAR1 study self-test (read-only study, stage-fair comparison)
         working-directory: algo-bot
         run: python scripts/par1_study.py --selftest

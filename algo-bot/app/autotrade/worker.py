@@ -79,6 +79,7 @@ from app.autotrade.entry_overlap import (
 from app.autotrade.risk_leg import load_account_equity
 from app.autotrade.units import effective_units, live_pip_value_per_lot
 from app.autotrade import scalp_outcome
+from app.autotrade import live_gate
 from app.autotrade import reaction_freshness
 from app.autotrade import swing_cards, swing_lane
 from app.autotrade.strategy_catalog import exposure_lane
@@ -2365,6 +2366,11 @@ async def _publish_trade_plan_v8(
     # plans still leave be_after unset via closes_at_first_target.
     # F1: measured on every plan the rule bounds; the builder refuses one whose entry window is already over.
     publication_ts = int(datetime.now(timezone.utc).timestamp())
+    # GATE1: the size of this plan follows its strategy's settled expectancy and the day's realized R. Only size moves; nothing is refused here.
+    risk_decision = await live_gate.decide(client, symbol, live_gate.strategy_id_of(match_for_plan), now=publication_ts)
+    gate_measured["risk_tier"] = risk_decision.tier
+    gate_measured["risk_multiplier"] = float(risk_decision.multiplier)
+    gate_measured["day_brake"] = risk_decision.brake
     if reaction_freshness.applies(match_for_plan, freshness):
       gate_measured["confirmation_age_seconds_at_publish"] = reaction_freshness.age_seconds(match_for_plan, publication_ts)
       gate_measured["reaction_freshness_max_minutes"] = freshness.max_minutes
@@ -2396,6 +2402,8 @@ async def _publish_trade_plan_v8(
       account_equity=await load_account_equity(client, symbol),
       # FX3: a JPY-quoted pair is estimated with the live USDJPY pip value (the executor's rule); any other pair keeps the configured one.
       pip_value_per_lot=await live_pip_value_per_lot(client, symbol, instrument_geometry.instrument_runtime(symbol).units),
+      risk_scale=risk_decision.multiplier,
+      risk_tags=risk_decision.tags() if risk_decision.tier != "off" or risk_decision.brake else (),
     )
   except TradePlanBuildRejected as exc:
     await _release_claims()
@@ -2823,6 +2831,10 @@ async def _publish_trade_plan_v8(
   except Exception:
     log.exception("v8 plan snapshot not persisted plan_id=%s", plan.plan_id)
     await increment_metric(client, "plan_snapshot_failed", symbol=symbol)
+  try:
+    await live_gate.count_plan(client, symbol, risk_decision)
+  except Exception:
+    log.exception("plan_risk_tier counter failed plan_id=%s", plan.plan_id)
   await emit_lifecycle(
     client,
     "candidate_published",

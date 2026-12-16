@@ -159,6 +159,8 @@ def build_swing_plan(
   settings: SwingSettings,
   entry_expires_at: int,
   now: int,
+  risk_scale: Decimal = Decimal("1"),
+  risk_tags: tuple[str, ...] = (),
 ) -> SwingDraft:
   """Pure: the TradePlan of one executable swing match, or a SwingPlanRejected."""
   swing = match.swing
@@ -200,6 +202,15 @@ def build_swing_plan(
       VOLUME_BELOW_MIN, f"2% of equity {account_equity:.2f} cannot buy 0.01 lot with a {stop_pips:.0f} pip stop",
       {"equity": account_equity, "stop_pips": stop_pips},
     )
+  risk_percent = settings.risk_percent
+  if risk_scale != 1:
+    # GATE1: the swing lane follows the tiers like every Auto plan; only the size moves, and never below the minimum lot (the refusal above is judged at the full 2%).
+    from app.autotrade.live_gate import floor_percent_to_min_lot
+
+    risk_percent, _ = floor_percent_to_min_lot(
+      settings.risk_percent * risk_scale, equity=account_equity, stop_pips=stop_pips, pip_value_per_lot=pip_value_per_lot,
+    )
+    lots = max(MINIMUM_LOTS, swing_lots(equity=account_equity, risk_percent=risk_percent, stop_pips=stop_pips, pip_value_per_lot=pip_value_per_lot))
   risk_amount = float(lots) * stop_pips * float(pip_value_per_lot)
 
   legs = tuple(
@@ -246,7 +257,7 @@ def build_swing_plan(
       bias=str(d1["bias"]),
       regime="go_owned",
       reasons=tuple(match.reasons),
-      tags=tuple(match.tags),
+      tags=tuple(match.tags) + tuple(risk_tags),
     ),
     source_structure=TradePlanSourceStructure(
       structure_id=structure_id,
@@ -263,7 +274,7 @@ def build_swing_plan(
     ),
     targets=targets,
     risk=TradePlanRisk(
-      risk_percent=settings.risk_percent, risk_multiplier=Decimal("1.0"), max_volume=max_volume, max_group_risk_percent=settings.risk_percent,
+      risk_percent=risk_percent, risk_multiplier=Decimal("1.0"), max_volume=max_volume, max_group_risk_percent=settings.risk_percent,
     ),
     management=TradePlanManagement(
       be_after_target_id=targets[0].target_id if len(targets) > 1 else None, be_buffer_ticks=BE_BUFFER_TICKS, never_worsen_stop=True,
@@ -292,7 +303,7 @@ def build_swing_plan(
     (price, round(float(abs(price - worst) / risk_per_lot), 2), label, source) for price, label, source in technical
   )
   return SwingDraft(
-    plan=plan, stop_pips=round(stop_pips, 1), lots=lots, risk_percent=settings.risk_percent, risk_amount=round(risk_amount, 2), targets_r=targets_r,
+    plan=plan, stop_pips=round(stop_pips, 1), lots=lots, risk_percent=risk_percent, risk_amount=round(risk_amount, 2), targets_r=targets_r,
   )
 
 
@@ -480,6 +491,9 @@ async def _publish_one(client: Any, symbol: str, spot: Any, match: Any, *, now: 
   units = instrument_geometry.instrument_runtime(symbol).units
   bid = float(getattr(spot, "bid", None) or spot.price)
   ask = float(getattr(spot, "ask", None) or spot.price)
+  from app.autotrade import live_gate
+
+  risk_decision = await live_gate.decide(client, symbol, live_gate.strategy_id_of(match), now=now)
   try:
     draft = build_swing_plan(
       match,
@@ -498,6 +512,8 @@ async def _publish_one(client: Any, symbol: str, spot: Any, match: Any, *, now: 
       settings=settings,
       entry_expires_at=entry_expires_at,
       now=now,
+      risk_scale=risk_decision.multiplier,
+      risk_tags=risk_decision.tags() if risk_decision.tier != "off" or risk_decision.brake else (),
     )
   except SwingPlanRejected as exc:
     if exc.wait:
@@ -532,7 +548,7 @@ async def _publish_one(client: Any, symbol: str, spot: Any, match: Any, *, now: 
       await release_active_thesis(client, symbol=symbol, thesis_id=match.thesis_id, setup_id=setup_id)
       return None
   await count(client, symbol, "published", once=setup_id)
-  await _after_publish(client, symbol, spot, match, draft, now=now)
+  await _after_publish(client, symbol, spot, match, draft, risk_decision, now=now)
   log.info(
     "swing plan published id=%s symbol=%s direction=%s entry=%s stop=%s stop_pips=%.0f lots=%s",
     plan_id, symbol, match.direction, draft.plan.entry.type, draft.plan.stop.price, draft.stop_pips, draft.lots,
@@ -560,7 +576,7 @@ def snapshot_admission(draft: SwingDraft, match: Any, narrative: str) -> dict[st
   }
 
 
-async def _after_publish(client: Any, symbol: str, spot: Any, match: Any, draft: SwingDraft, *, now: int) -> None:
+async def _after_publish(client: Any, symbol: str, spot: Any, match: Any, draft: SwingDraft, risk_decision: Any, *, now: int) -> None:
   """Evidence and the trade card: neither may undo the published plan."""
   from app.autotrade import swing_cards
   from app.autotrade.go_opportunity_policy import opportunity_id_for_match_id
@@ -576,8 +592,15 @@ async def _after_publish(client: Any, symbol: str, spot: Any, match: Any, draft:
       gate_measured={"planned_execution_route": draft.plan.entry.type, "planned_final_stop_pips": draft.stop_pips},
       spot=spot, pip_size=float(units.pip_size),
     )
-    snapshot["admission"] = snapshot_admission(draft, match, narrative)
+    snapshot["admission"] = {
+      **snapshot_admission(draft, match, narrative),
+      "risk_tier": risk_decision.tier, "risk_multiplier": float(risk_decision.multiplier), "day_brake": risk_decision.brake,
+    }
     await record_plan_snapshot(snapshot)
   except Exception:
     log.exception("swing plan snapshot not persisted plan_id=%s", draft.plan.plan_id)
+  try:
+    await live_gate.count_plan(client, symbol, risk_decision)
+  except Exception:
+    log.exception("plan_risk_tier counter failed plan_id=%s", draft.plan.plan_id)
   await swing_cards.post_executing(client, match, draft, narrative)

@@ -108,8 +108,12 @@ class DatabaseTests(unittest.IsolatedAsyncioTestCase):
       await db.execute("TRUNCATE auto_trade_results, auto_trade_fills, auto_trade_position_settlements, daily_balance_recon")
     self.redis = mock.patch.object(settlement_store, "_count_slippage", mock.AsyncMock())
     self.redis.start()
+    # GATE1 recomputes the risk tiers after a settlement; these cases have no Redis.
+    self.gate = mock.patch.object(store, "_refresh_live_gate", mock.AsyncMock())
+    self.gate.start()
 
   async def asyncTearDown(self):
+    self.gate.stop()
     self.redis.stop()
     await store.close_pool()
 
