@@ -71,6 +71,13 @@ jobs:
         working-directory: algo-bot
         run: python scripts/par1_go_plans.py --selftest
 
+      - name: PAR1c self-tests (September executor model, broker deals reader, calibration report)
+        working-directory: algo-bot
+        run: |
+          python scripts/par1_model.py --selftest
+          python scripts/par1_broker.py --selftest
+          python scripts/par1_calibrate.py --selftest
+
   go-analysis:
     name: Go analysis engine builds
     runs-on: ubuntu-latest
