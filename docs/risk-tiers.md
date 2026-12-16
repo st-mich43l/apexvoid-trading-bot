@@ -1,0 +1,49 @@
+# GATE1: risk follows settled expectancy (nothing is switched off)
+
+Owner rule, 16 Dec 2026: no symbol, strategy or lane stops trading. A strategy that loses keeps trading at a lower risk while it is diagnosed and fixed, and returns to
+full risk when its own settled results recover. Code: `algo-bot/app/autotrade/live_gate.py`; config: `live_risk_tiers` and `day_brake` in `config/execution.yml`.
+
+## Tiers (per strategy x symbol)
+
+Source: `auto_trade_results`, `trade_stream = 'algo_auto'`, `exit_source = 'broker_deal'` (ACC1, `docs/settlement.md`). Estimated rows (`estimated_quote`, `estimated_stop`,
+`runtime_reconcile`, NULL) and `unattributed:*` positions never count. The strategy is the catalog id of the plan's opportunity (`auto_trade_plan_snapshots.opportunity_id` ->
+`analysis_opportunities.strategy`); a row with no snapshot cannot be named and is not judged.
+
+| Tier | Rule | Risk |
+|---|---|---|
+| `new` | fewer than `min_trades` (15) settled trades of the current version | 1.0 |
+| `full` | mean `net_r` of the last `window_trades` (30) at or above `min_expectancy_r` (0.0) | 1.0 |
+| `probation` | mean below `min_expectancy_r` | `probation_multiplier` (0.25) |
+
+- **Recovery:** `recover_trades` (10) settled trades after the strategy entered probation whose own mean `net_r` is not negative. The expectancy window then restarts at the
+  first of those trades, so the old losses cannot send it straight back (no flapping). The tier is a pure function of the ordered settled rows: a restart or a lost Redis key changes nothing.
+- **Version:** `analysis.strategies.<id>.version`. The database stores no version per trade, so the bot records the versions it sees (`auto_trade:gate:versions:<id>`). The first time
+  it sees a strategy, all its settled rows belong to the version live now; when the configured version changes, the new one starts at that moment and a row belongs to the version live at its close
+  time. A new version starts at `new`.
+- **State:** Redis `auto_trade:gate:{symbol}:{strategy}` (n, expectancy, win rate, net R, tier, multiplier, since, version), recomputed at the 21:00 UTC roll, after every settlement/close, and at startup.
+
+## Day brake
+
+Realized `net_r` of `algo_auto` since the latest 21:00 UTC roll (settled rows, and estimated ones until they settle: the brake must act on the day). At or below `day_brake.r` (-2.0)
+every new Auto plan of the rest of the trading day is sized at `day_brake.multiplier` (0.5) on top of its tier. Trading continues, open groups are untouched. The brake is latched in
+Redis until the next roll: a later settlement that lifts the day above -2R does not release it before the roll.
+
+## What moves, what does not
+
+Only size. The executor sizes from `risk.risk_percent` (risk-sized plans: FX, scalps in risk mode, the swing lane) or `risk.risk_multiplier` (owner-equity-table plans: XAU), so that is what is
+scaled; the XAU risk leg's lots scale with it. Stop, entry, targets, management and the ladder are the plan builder's decision and are byte-identical between tiers (pinned by test), with one
+physical exception: `fit_entry_legs_to_volume` already drops ladder legs that a volume too small to give each leg 0.01 lot could not fill; a smaller size can reach that limit.
+
+- The executor refuses a plan whose volume is below the broker minimum. A scaled size below 0.01 lot is therefore published at exactly the minimum lot (the percent / multiplier is raised just enough),
+  logged as `live gate size floored ...`, and the plan carries the effective risk.
+- The owner equity table rounds half away from zero to two decimals (`VolumePlanner.EquityTableLots`), so XAU at $1,100 (table 0.12) is 0.03 lots at x0.25, 0.02 at x0.125.
+- Manual `/algo` and manual trades never come here (`manual_plan.py` does not import the gate). The HTF swing lane follows its own tiers; its 2% refusal ("cannot buy 0.01 lot") is judged at full size.
+- Plans carry `risk_tier:`, `risk_multiplier:` (and `day_brake:engaged`) in `analysis.tags` and in the snapshot's `admission`; the trade card shows `Risk: probation x0.25` whenever the plan is below full size.
+
+## Visibility
+
+`/recon` card: tier table (probation first), the day's realized R and the brake state. Telegram: a card per tier change and one when the brake engages; the first start after a deploy sends the
+table computed from the settled history. Counters: `plan_risk_tier{tier,strategy,symbol}`, `day_brake_engaged`, gauge `strategy_tier{strategy}` (1 = probation) under `auto_trade:metrics:<SYMBOL>`.
+Before the deploy, `python algo-bot/scripts/gate_tiers.py --db-url "$READONLY_DATABASE_URL"` prints that table from a read-only session.
+
+`mode: off` in either section restores the previous behaviour exactly.

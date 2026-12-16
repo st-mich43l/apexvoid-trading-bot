@@ -1023,10 +1023,23 @@ async def record_auto_trade_event(event: dict) -> None:
     await _record_auto_trade_fill(event)
   elif event_type in {"group_result", "position_closed", "manual_closed"}:
     await _record_auto_trade_result(event)
+    await _refresh_live_gate()  # the day brake counts a close at its estimated value until it settles
   elif event_type == "position_close_settled":
-    await settlement_store.record_position_settlement(_connect, event)
+    if await settlement_store.record_position_settlement(_connect, event):
+      await _refresh_live_gate()
   elif event_type == "position_close_settlement_failed":
     log.warning("close settlement failed group_id=%s position_id=%s: the booked exit stays an estimate", event.get("group_id"), event.get("position_id"))
+
+
+async def _refresh_live_gate() -> None:
+  """GATE1: a settled group changes a strategy's tier or the day's R. Best effort: it never fails the event that carried it."""
+  try:
+    from app.autotrade import live_gate
+    from app.persistence import redis_state
+
+    await live_gate.on_settlement(redis_state.get_client())
+  except Exception:
+    log.exception("live gate refresh after settlement failed")
 
 
 def _resolve_auto_trade_stream(event: dict) -> str:
