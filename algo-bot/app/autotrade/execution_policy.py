@@ -151,6 +151,31 @@ def _instrument_fixed_targeting(
   return targeting
 
 
+def _room_reduced_ladder(targeting: Any) -> tuple[tuple[float, ...], tuple[float, ...]] | None:
+  """The instrument's shorter exit ladder (``targeting.room_reduced_*``), or None when it declares none."""
+  multiples = getattr(targeting, "room_reduced_target_r_multiples", None)
+  ratios = getattr(targeting, "room_reduced_close_ratios", None)
+  if not multiples or not ratios:
+    return None
+  return tuple(float(v) for v in multiples), tuple(float(v) for v in ratios)
+
+
+def room_cap_pips(targeting: Any, target_room: Any, *, scalp: bool) -> float | None:
+  """The structural room (pips from the planned entry to the nearest opposing technical barrier) that bounds a non-scalp plan's exit ladder, or None.
+
+  Only an instrument that declares a reduced ladder is affected, and only when an opposing barrier stands in front of the entry: with no barrier the full ladder stands.
+  """
+  if scalp or _room_reduced_ladder(targeting) is None:
+    return None
+  if getattr(target_room, "opposing_entry", None) is None:
+    return None
+  try:
+    room = float((getattr(target_room, "measured", None) or {}).get("room_pips"))
+  except (TypeError, ValueError):
+    return None
+  return room if math.isfinite(room) else None
+
+
 def _instrument_volume_multiplier(instrument_cfg: Any) -> float:
   """Pack volume scale for autonomous fixed_rr (FX) instruments.
 
@@ -1510,8 +1535,23 @@ def evaluate_execution_policy(
     )
     fallback_target_pips = fallback_pips_values[-1]
     fallback_used = False
+    reduced_ladder_used = False
     if (
       available_room is not None
+      and available_room + 1e-9 < float(preferred_target_pips)
+    ):
+      # Dynamic exits (owner, 16 Dec 2026): when the structure in front of a non-scalp plan leaves room for the full ladder it keeps it (XAU: 1R-4R); when it does
+      # not, the plan takes the shorter ladder the instrument declares (XAU: 1R and 2R) if the room reaches its last target, then the single 1R below.
+      reduced = _room_reduced_ladder(fixed_targeting) if not scalp_ladder_trimmed else None
+      if reduced is not None:
+        reduced_values, reduced_pips = _fixed_target_geometry(reduced[0])
+        if available_room + 1e-9 >= float(reduced_pips[-1]):
+          target_r_multiples, target_close_ratios = reduced
+          target_values, target_pips_values = reduced_values, reduced_pips
+          reduced_ladder_used = True
+    if (
+      not reduced_ladder_used
+      and available_room is not None
       and available_room + 1e-9 < float(preferred_target_pips)
     ):
       if available_room + 1e-9 >= float(fallback_target_pips):
@@ -1570,6 +1610,7 @@ def evaluate_execution_policy(
       "target_preferred_reward_risk": preferred_reward_risk,
       "target_fallback_reward_risk": fallback_reward_risk,
       "target_room_fallback_used": fallback_used,
+      "target_room_reduced_ladder": reduced_ladder_used,
       "planned_target_r_multiples": [
         format(Decimal(str(value)), "f")
         for value in target_r_multiples
