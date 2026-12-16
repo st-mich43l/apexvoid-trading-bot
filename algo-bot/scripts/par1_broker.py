@@ -111,6 +111,7 @@ def parse(data: dict) -> dict:
       order = closing_orders.get(deal["order_id"])
       row = {
         "ts": deal["executed_ms"] / 1000, "entry": detail["entry_price"], "exit": deal["price"], "volume": volume, "net": net,
+        "gross": money(detail["gross_profit"], detail), "swap": money(detail["swap"], detail), "commission": commission,
         "balance": money(detail["balance"], detail) if "balance" in detail else None, "order_type": order["type"] if order else "",
       }
       out.append(row)
@@ -170,7 +171,11 @@ def plans(broker: dict) -> list[dict]:
     booked = sum(1 for _, c in closes if c["order_type"] == "Market" and (c["exit"] - c["entry"]) * sign > 0)
     stopped = any(c["order_type"] == "StopLossTakeProfit" for _, c in closes)
     outcome = ("tp_then_stop" if booked else "stop") if stopped else "all_targets" if booked else "closed_at_market"
+    moved = sum(c["volume"] * abs(c["exit"] - c["entry"]) for _, c in closes)
+    money_per_unit = sum(abs(c["gross"]) for _, c in closes if c["exit"] != c["entry"]) / moved if moved else None  # price-unit money of one volume unit
     rows.append({
+      "gross": sum(c["gross"] for _, c in closes), "swap": sum(c["swap"] for _, c in closes), "commission": sum(c["commission"] for _, c in closes),
+      "risked_units": risked, "money_per_unit": money_per_unit, "targets_booked": booked,
       "lane": lane, "plan_id": plan_id, "symbol_id": symbol_id, "direction": direction, "opened": positions[0]["opened"],
       "sent": min((o["opened_ms"] for o in orders), default=positions[0]["opened"] * 1000) / 1000, "closed": max(c["ts"] for _, c in closes),
       "entry": positions[0]["closing"][0]["entry"], "stop": stop, "legs": sorted(p["leg"] for p in positions),
