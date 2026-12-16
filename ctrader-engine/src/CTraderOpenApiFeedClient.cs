@@ -5,7 +5,7 @@ using OpenAPI.Net;
 
 namespace ApexVoid.CTraderFeed;
 
-public sealed class CTraderOpenApiFeedClient : ICTraderFeedClient, ICTraderTradeClient
+public sealed partial class CTraderOpenApiFeedClient : ICTraderFeedClient, ICTraderTradeClient
 {
   private readonly FeedOptions options;
   private readonly Channel<IMessage> _responses = Channel.CreateUnbounded<IMessage>();

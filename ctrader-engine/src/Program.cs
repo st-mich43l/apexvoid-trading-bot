@@ -30,6 +30,11 @@ public static class Program
       return await BarExport.RunAsync(args);
     }
 
+    if (args.Contains(DealExport.Flag, StringComparer.OrdinalIgnoreCase))
+    {
+      return await DealExport.RunAsync(args);
+    }
+
     DailyFileLog.Install();
 
     var resetTokenCache = args.Contains(

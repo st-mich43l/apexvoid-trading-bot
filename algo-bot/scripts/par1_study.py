@@ -6,8 +6,12 @@ The two sides are compared at the same stage, plans with plans, and both are put
   Python   TradePlans published by the September code (commit 7a66207, ``par1_python_replay.py``): after admission, activation and the plan builder.
   Go       TradePlans the current Algo Bot builds from the Go envelopes (``par1_go_plans.py``): the same stages, the production code of current master:
            opportunity policy, F1 60-minute reaction freshness, XAU zone ladder, 50-70 pip stop envelope, RC-1. A refusal is a row with its reason code.
-  Live     what the account actually did on 21-25 Sep (``--db-url``, read-only SELECTs): ``auto_trade_results`` of the ``algo_auto`` stream, settled by ACC1.
-           Only rows booked from the broker's own deals (``exit_source = 'broker_deal'``) count as settled.
+  Live     what the account actually did: ``--deals``, the broker's own deals and orders (``ctrader-feed --export-deals``, a file that stays out of the
+           repository; one account, or the run fails). The books start on 29 Sep, so ``--db-url`` cannot supply September: it only feeds the replay
+           faithfulness check and the shadow decisions there.
+
+The simulation below is the simple one (first touch of the entry band). ``par1_calibrate.py`` (PAR1c) is the comparison under the executor model that was
+calibrated on the broker's deals; prefer it.
 
 It reads files and, with ``--db-url`` only, selects from the database inside a read-only transaction. It writes only under ``--out`` (and runs ``cmd/replay`` for the
 setup PNGs when ``--replay-bin`` is given). It touches no strategy, configuration, execution path, schema or live service.
@@ -348,6 +352,22 @@ def live_summary(rows: list[dict]) -> dict:
     },
     "net_usd": round(sum(float(r["net_usd"]) for r in settled if r.get("net_usd") is not None), 2),
     "estimated_by_source": Counter(str(r.get("exit_source")) for r in estimated),
+  }
+
+
+def broker_live(plans: list[dict], start: int, end: int) -> dict:
+  """The live column from the broker's deals: the auto XAU plans first filled in the window. R is money over money at risk on what filled."""
+  rows = [p for p in plans if p["lane"] == "auto" and p["symbol_id"] == 41 and start <= p["opened"] < end]
+  settled = [p for p in rows if p["r"] is not None]
+  net = sum(p["r"] for p in settled)
+  return {
+    "totals": {
+      "setups": len(rows), "trades": len(settled),
+      "win_rate": round(100 * sum(p["r"] > 0 for p in settled) / len(settled), 1) if settled else 0.0,
+      "net_r": round(net, 2), "expectancy_r": round(net / len(settled), 3) if settled else 0.0,
+      "median_stop_pips": median([abs(p["entry"] - p["stop"]) / PIP for p in settled]),
+    },
+    "net_usd": round(sum(p["net"] for p in rows), 2),
   }
 
 
@@ -699,6 +719,10 @@ def selftest() -> None:
   assert summary["totals"]["trades"] == 2 and summary["totals"]["net_r"] == 1.0 and summary["totals"]["win_rate"] == 50.0
   assert summary["net_usd"] == 20.0 and len(summary["unattributed"]) == 1
   assert summary["estimated_by_source"] == Counter({"estimated_quote": 1, "estimated_stop": 1, "runtime_reconcile": 1, "None": 1, "broker_deal": 1})
+  broker = [{"lane": "auto", "symbol_id": 41, "opened": 5, "r": 1.0, "entry": 100.0, "stop": 95.0, "net": 10.0},
+            {"lane": "go", "symbol_id": 41, "opened": 5, "r": 9.0, "entry": 100.0, "stop": 95.0, "net": 90.0}]
+  column = broker_live(broker, 0, 10)
+  assert column["totals"]["trades"] == 1 and column["totals"]["net_r"] == 1.0 and column["net_usd"] == 10.0 and column["totals"]["median_stop_pips"] == 50.0
   assert faithfulness([setup], [Setup("go", "demand", "demand", "BUY", 100, 700, 99.5, 100.5, 95.0, False)])["rate"] == 1.0
   assert faithfulness([setup], [Setup("go", "demand", "demand", "SELL", 100, 700, 99.5, 100.5, 95.0, False)])["rate"] == 0.0
 
@@ -745,7 +769,8 @@ def main() -> None:
   parser.add_argument("--go-plans", help="par1_go_plans.py output: the Go side at the plan stage (main input)")
   parser.add_argument("--go", help="cmd/replay -envelopes-out: raw Go opportunities, for the detection-level table and the faithfulness check only")
   parser.add_argument("--refusals", help="cmd/replay -refusals-out (optional)")
-  parser.add_argument("--db-url", help="optional read-only connection: the live column and the faithfulness check")
+  parser.add_argument("--deals", help="ctrader-feed --export-deals file: the live column (keep it out of the repository)")
+  parser.add_argument("--db-url", help="optional read-only connection: the faithfulness check and shadow decisions (and the live column without --deals)")
   parser.add_argument("--config-python")
   parser.add_argument("--config-go")
   parser.add_argument("--config-algo")
@@ -771,7 +796,14 @@ def main() -> None:
   envelopes = go_envelope_setups(Path(args.go).read_text(encoding="utf-8").splitlines()) if args.go else []
   engine_refusals = [json.loads(line) for line in Path(args.refusals).read_text(encoding="utf-8").splitlines()] if args.refusals else []
   live_data = asyncio.run(read_live(args.db_url, start, end)) if args.db_url else None
-  live = live_summary(live_data["results"]) if live_data else None
+  if args.deals:
+    import par1_broker
+
+    deals = par1_broker.load(args.deals)
+    print(f"accounts in the deals file: {deals['account_id']}; moneyDigits: {deals['money_digits']}", file=sys.stderr)
+    live = broker_live(par1_broker.plans(deals), start, end)
+  else:
+    live = live_summary(live_data["results"]) if live_data else None
 
   out = Path(args.out)
   parts = []
@@ -807,11 +839,16 @@ def main() -> None:
             sha256_line("Algo Bot plan path (current ansible-rendered production)", args.config_algo), ""]
   lead = []
   checks = []
-  if live is not None:
+  if args.deals:
+    t = live["totals"]
+    lead.append(f"**Live, from the broker's deals: {t['trades']} auto XAU plans, win rate {t['win_rate']}%, net {t['net_r']:+.2f}R, "
+                f"expectancy {t['expectancy_r']:+.3f}R, net ${live['net_usd']:+.2f}.** Account …{deals['account_id'] % 1000}, moneyDigits {deals['money_digits']}.")
+  elif live is not None:
     t = live["totals"]
     lead.append(f"**Live, settled by the broker's deals (`exit_source = 'broker_deal'`): {t['trades']} trades, win rate {t['win_rate']}%, net {t['net_r']:+.2f}R, "
                 f"expectancy {t['expectancy_r']:+.3f}R, net ${live['net_usd']:+.2f}.** Not yet settled (shown, never counted): "
                 f"{sum(live['estimated_by_source'].values())} rows {dict(live['estimated_by_source'])}; unattributed positions: {len(live['unattributed'])}.")
+  if live_data:
     if live_data["opportunities"] and envelopes:
       f = faithfulness(shadow_setups(live_data["opportunities"]), envelopes)
       rate = f["rate"] or 0.0
@@ -822,11 +859,14 @@ def main() -> None:
                     "Every Go number below rests on a replay that is not faithful to production; read them as indicative.**")
     else:
       checks.append("Replay faithfulness: not run (needs --db-url with September `analysis_opportunities` and --go).")
+  else:
+    checks.append("Replay faithfulness check: not run (no --db-url).")
+  if live is not None and not args.deals:
     with_live = live_vs_python(live["settled"] + live["estimated"], sorted(python, key=lambda s: s.created), [simulate(s, [b for b in capture["timeframes"]["M1"] if b[0] < end]) for s in sorted(python, key=lambda s: s.created)])
     checks.append(f"Live vs simulated Python: {with_live['matched']} of {with_live['of']} live trades matched a simulated Python plan ({dict(with_live['basis'])}); "
                   f"median R difference (live − simulated) {with_live['median_diff_r']}R over {with_live['diffs']} pairs.")
-  else:
-    checks.append("Live column and faithfulness check: not run (no --db-url). Python and Go are compared with each other only.")
+  elif live is None:
+    checks.append("Live column: not run (no --deals or --db-url). Python and Go are compared with each other only.")
   scalp_rows = Counter((s.side, s.family, s.scalp) for s in [*python, *go] if s.scalp)
   checks.append("Setups classified as scalps (Python by name/mode, Go by the catalog): "
                 + (", ".join(f"{side} {fam} ×{n}" for (side, fam, _), n in sorted(scalp_rows.items())) or "none"))
