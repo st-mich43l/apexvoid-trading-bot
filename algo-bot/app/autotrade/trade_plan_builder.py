@@ -1222,8 +1222,10 @@ def build_trade_plan_from_strategy_match(
   plan_risk_percent = scalp_risk_percent if is_scalp_plan else pack_main_percent
   plan_risk_multiplier = base_multiplier
   size_floored = False
-  if risk_scale != 1:
+  risk_sized_plan = pack_risk_sized or (is_scalp_plan and scalp_sizing_mode == "risk")
+  if risk_scale != 1 or risk_sized_plan:
     # GATE1: only size moves. Risk-sized plans scale their percent, owner-equity-table plans their multiplier (the executor reads the one its sizing mode names).
+    # A risk-sized volume below the broker minimum lot is raised to exactly the minimum, scaled or not: the executor refuses such a plan (a small account at 2%).
     leg_pip_value = pip_value_per_lot or getattr(getattr(cfg_resolved, "units", None), "pip_value_per_lot", None)
     leg_stop_pips = _worst_leg_stop_pips(entry, direction, stop.price, pip_size)
     if is_scalp_plan and scalp_sizing_mode == "risk":
@@ -1233,7 +1235,7 @@ def build_trade_plan_from_strategy_match(
       if size_floored and pack_risk_percent is not None:
         pack_risk_percent = pack_risk_percent + (plan_risk_percent - pack_main_percent)
       pack_main_percent = plan_risk_percent
-    else:
+    elif risk_scale != 1:
       plan_risk_multiplier, size_floored = scale_multiplier(base_multiplier, risk_scale, symbol=str(match.symbol), equity=account_equity)
     if size_floored:
       log.info(

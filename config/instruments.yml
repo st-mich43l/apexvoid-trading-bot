@@ -206,19 +206,14 @@ instrument_packs:
     # Gold retains the separately tuned scale-in and optional XAU-only risk leg.
     auto_entry:
       mode: scale
-    # Owner decision 2026-11-06: XAU risk per trade follows equity. 5% of equity from $500 to $5,000, tapering linearly to 2% at $6,000 and staying 2% above;
-    # below $500 the owner equity table still applies. The percent is the TOTAL loss at the stop: the separately-sized XAU risk leg (execution.reaction_risk_leg,
-    # its own fixed lots) is taken out of the budget and the 80/20 entry ladder carries the rest. Lots = budget / (stop pips x pip value per lot), floored to
-    # the broker step; a volume too small to split across both legs collapses to one entry (VolumePlanner.SplitEntryVolume).
+    # Owner decision 16 Dec 2026 (replaces the 6 Nov table of 5% tapering to 2%, which was never applied: XAU ran the owner equity table, about 7-9% of equity at the stop
+    # on a small account): a standard XAU plan risks 2% of equity, TOTAL loss at the stop. The separately-sized XAU risk leg (execution.reaction_risk_leg, its own fixed
+    # lots) is taken out of the budget and the entry ladder carries the rest. Lots = budget / (stop pips x pip value per lot), floored to the broker step; a volume too
+    # small to split across the legs collapses to fewer legs (trade_plan_builder.fit_entry_legs_to_volume). Scalps keep their own risk
+    # (auto_algo.strategies.scalping.risk), the HTF swing lane its own 2%. GATE1 tiers and the day brake scale this size, never raise it.
     sizing:
       mode: risk
-      # FX1: declared but NOT applied: XAU keeps the owner equity table (byte-identical) until the owner confirms the 6 Nov rule for it. Until FX1 the planner never
-      # read any pack's sizing, so this rule has never been in force either; set apply: true (or delete this line) to enable it.
-      apply: false
-      risk_percent_by_equity:
-        - {equity: 500, risk_percent: 5.0}
-        - {equity: 5000, risk_percent: 5.0}
-        - {equity: 6000, risk_percent: 2.0}
+      risk_percent: 2.0
     # XAU is not gated by the clock: Asia earned +1240 pips of the profitable week
     # (London +296, NY +1569). No session or kill-zone gate exists; session is
     # analysis context and a quality input only.
