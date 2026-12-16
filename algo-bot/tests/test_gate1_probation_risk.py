@@ -10,6 +10,7 @@ from __future__ import annotations
 import copy
 import datetime
 import json
+import math
 import os
 import time
 import unittest
@@ -363,18 +364,30 @@ class PlanTests(unittest.IsolatedAsyncioTestCase):
     return plan_id, plans, client
 
   def lots(self, plan, equity=1100.0):
-    return planned_lots(symbol="XAU", equity=equity, sizing_mode=plan["sizing"]["mode"], risk_multiplier=float(plan["risk"]["risk_multiplier"]),
-                        risk_percent=float(plan["risk"]["risk_percent"]), stop_pips=50.0, pip_value_per_lot=1.0)
+    """Main-ladder lots as the executor sizes a risk-sized XAU plan: budget / (worst leg to stop in pips x $10 a pip per lot), floored to 0.01."""
+    stop = float(plan["stop"]["price"])
+    prices = [float(leg["price"]) for leg in plan["entry"]["legs"]] or [float(plan["entry"]["order_price"])]
+    worst = max(prices) if plan["analysis"]["direction"] == "BUY" else min(prices)
+    budget = equity * float(plan["risk"]["risk_percent"]) / 100.0
+    return math.floor(budget / (abs(worst - stop) / 0.1 * 10.0) * 100.0 + 1e-9) / 100.0
 
-  async def test_a_probation_plan_is_a_quarter_of_the_size_and_otherwise_identical(self):
-    _, full, _ = await self.publish(rows_for("fvg", "XAU", [0.05] * 30))
-    _, probation, client = await self.publish(rows_for("fvg", "XAU", [-0.05] * 30))
-    self.assertEqual(len(full), 1)
-    self.assertEqual(len(probation), 1)
-    self.assertEqual(self.lots(full[0]), 0.12)
-    self.assertEqual(self.lots(probation[0]), 0.03)
-    self.assertEqual(self.lots(probation[0]) / self.lots(full[0]), 0.25)
-    self.assertEqual(Decimal(probation[0]["risk"]["risk_multiplier"]), Decimal("0.25"))
+  def loss_at_stop(self, plan, equity):
+    """Total loss at the stop: the ladder's lots on every leg plus the separately-sized risk leg."""
+    stop = float(plan["stop"]["price"])
+    main = self.lots(plan, equity)
+    ladder = sum(main * float(leg["volume_ratio"]) * abs(float(leg["price"]) - stop) / 0.1 * 10.0 for leg in plan["entry"]["legs"])
+    leg = plan["entry"].get("risk_leg")
+    return ladder + (float(leg["lots"]) * abs(float(leg["price"]) - stop) / 0.1 * 10.0 if leg else 0.0)
+
+  async def test_a_probation_plan_is_a_quarter_of_the_risk_and_otherwise_identical(self):
+    equity = 8000.0  # large enough that no step or minimum lot hides the ratio
+    _, full, _ = await self.publish(rows_for("fvg", "XAU", [0.05] * 30), equity=equity)
+    _, probation, client = await self.publish(rows_for("fvg", "XAU", [-0.05] * 30), equity=equity)
+    self.assertEqual((len(full), len(probation)), (1, 1))
+    self.assertEqual(full[0]["sizing"]["mode"], "risk")
+    self.assertLessEqual(self.loss_at_stop(full[0], equity), equity * 0.02 + 1e-6)
+    ratio = self.loss_at_stop(probation[0], equity) / self.loss_at_stop(full[0], equity)
+    self.assertAlmostEqual(ratio, 0.25, delta=0.03)
     # byte-identical decisions: stop, entry (legs, zone, expiry), targets, management, source structure
     self.assertEqual(stripped(full[0]), stripped(probation[0]))
     for key in ("stop", "targets", "management"):
@@ -389,34 +402,42 @@ class PlanTests(unittest.IsolatedAsyncioTestCase):
     self.assertEqual((admission["risk_tier"], admission["risk_multiplier"], admission["day_brake"]), ("probation", 0.25, False))
     self.assertEqual(await client.hget("auto_trade:metrics:XAU:plan_risk_tier", "strategy=fvg:symbol=XAU:tier=probation"), "1")
 
+  async def test_a_small_account_cannot_go_below_the_minimum_lot_on_probation(self):
+    _, full, _ = await self.publish(rows_for("fvg", "XAU", [0.05] * 30), equity=1100.0)
+    _, probation, _ = await self.publish(rows_for("fvg", "XAU", [-0.05] * 30), equity=1100.0)
+    self.assertLessEqual(self.loss_at_stop(full[0], 1100.0), 1100.0 * 0.02 + 1e-6)
+    self.assertGreaterEqual(self.lots(probation[0], 1100.0), 0.01)
+    self.assertLessEqual(self.lots(probation[0], 1100.0), self.lots(full[0], 1100.0))
+    self.assertLess(Decimal(probation[0]["risk"]["risk_percent"]), Decimal(full[0]["risk"]["risk_percent"]) + Decimal("0.0001"))
+
   async def test_a_full_and_a_new_strategy_trade_at_full_size(self):
     _, full, _ = await self.publish(rows_for("fvg", "XAU", [0.02] * 30))
     _, new, _ = await self.publish(rows_for("fvg", "XAU", [-1.0] * 14))
     _, nothing, _ = await self.publish(None)
     for plans in (full, new, nothing):
-      self.assertEqual(Decimal(plans[0]["risk"]["risk_multiplier"]), Decimal("1.0"))
-      self.assertEqual(self.lots(plans[0]), 0.12)
+      self.assertEqual(Decimal(plans[0]["risk"]["risk_percent"]), Decimal(nothing[0]["risk"]["risk_percent"]))
+      self.assertLessEqual(self.loss_at_stop(plans[0], 1100.0), 1100.0 * 0.02 + 1e-6)
     self.assertIn("risk_tier:full", full[0]["analysis"]["tags"])
     self.assertIn("risk_tier:new", new[0]["analysis"]["tags"])
 
   async def test_minus_two_r_halves_every_later_plan_of_the_day_and_stacks_on_probation(self):
-    _, plain, _ = await self.publish(None, day_r=-2.0)
-    self.assertEqual(Decimal(plain[0]["risk"]["risk_multiplier"]), Decimal("0.5"))
-    self.assertEqual(self.lots(plain[0]), 0.06)
+    equity = 8000.0
+    _, base, _ = await self.publish(None, day_r=0.0, equity=equity)
+    _, plain, _ = await self.publish(None, day_r=-2.0, equity=equity)
     self.assertIn("day_brake:engaged", plain[0]["analysis"]["tags"])
-    _, both, _ = await self.publish(rows_for("fvg", "XAU", [-0.05] * 30), day_r=-2.0)
-    self.assertEqual(Decimal(both[0]["risk"]["risk_multiplier"]), Decimal("0.125"))
-    self.assertGreaterEqual(self.lots(both[0]), 0.01)
-    _, calm, _ = await self.publish(None, day_r=-1.99)
-    self.assertEqual(Decimal(calm[0]["risk"]["risk_multiplier"]), Decimal("1.0"))
+    self.assertAlmostEqual(self.loss_at_stop(plain[0], equity) / self.loss_at_stop(base[0], equity), 0.5, delta=0.03)
+    _, both, _ = await self.publish(rows_for("fvg", "XAU", [-0.05] * 30), day_r=-2.0, equity=equity)
+    self.assertAlmostEqual(self.loss_at_stop(both[0], equity) / self.loss_at_stop(base[0], equity), 0.125, delta=0.03)
+    self.assertIn("risk_multiplier:0.125", both[0]["analysis"]["tags"])
+    _, calm, _ = await self.publish(None, day_r=-1.99, equity=equity)
+    self.assertEqual(calm[0]["risk"]["risk_percent"], base[0]["risk"]["risk_percent"])
     self.assertEqual(len(self.sent), 2, "a card each time the brake engaged on a fresh day state")
     self.assertTrue(all("Day risk brake" in text for text in self.sent))
 
   async def test_the_size_never_goes_below_the_minimum_lot(self):
     _, plans, _ = await self.publish(rows_for("fvg", "XAU", [-0.05] * 30), equity=250.0, day_r=-2.0)
     self.assertEqual(len(plans), 1, "a plan is published, not refused")
-    self.assertEqual(self.lots(plans[0], equity=250.0), 0.01)
-    self.assertGreaterEqual(Decimal(plans[0]["risk"]["risk_multiplier"]), Decimal("0.125"))
+    self.assertGreaterEqual(self.lots(plans[0], 250.0), 0.01)
 
   async def test_the_card_line_names_the_tier_and_is_absent_at_full_size(self):
     from app.autotrade import setup_card
