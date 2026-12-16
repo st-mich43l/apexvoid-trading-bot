@@ -473,6 +473,28 @@ def _technical_targeting_table(instrument_id: str, declared: Any) -> dict[str, d
   return table
 
 
+def _validate_room_reduced_ladder(instrument_id: str, targeting: dict[str, Any]) -> None:
+  """``targeting.room_reduced_target_r_multiples`` / ``room_reduced_close_ratios`` (optional, together): the shorter exit ladder a non-scalp plan takes when the structure in front
+  of it leaves room for it but not for the full ladder. Ascending and positive, one ratio each, ratios positive summing to 1, and the last multiple below the full ladder's last.
+  Invalid values fail at configuration load, never at trade time."""
+  multiples, ratios = targeting.get("room_reduced_target_r_multiples"), targeting.get("room_reduced_close_ratios")
+  if multiples is None and ratios is None:
+    return
+  owner = f"{instrument_id}: targeting.room_reduced"
+  if not isinstance(multiples, (list, tuple)) or not multiples or not isinstance(ratios, (list, tuple)) or len(ratios) != len(multiples):
+    raise EffectiveInstrumentError(f"{owner}: room_reduced_target_r_multiples and room_reduced_close_ratios must be given together, one ratio per multiple")
+  values = tuple(_finite_number(v, "room_reduced_target_r_multiples entry", owner) for v in multiples)
+  shares = tuple(_finite_number(v, "room_reduced_close_ratios entry", owner) for v in ratios)
+  if any(v <= 0 for v in values) or any(b <= a for a, b in zip(values, values[1:])):
+    raise EffectiveInstrumentError(f"{owner}: room_reduced_target_r_multiples must be positive and strictly ascending")
+  if any(r <= 0 for r in shares) or abs(sum(shares) - 1.0) > 1e-9:
+    raise EffectiveInstrumentError(f"{owner}: room_reduced_close_ratios must be positive and sum to 1 (got {sum(shares)})")
+  full = targeting.get("target_r_multiples") or ()
+  if full and values[-1] >= float(full[-1]) - 1e-9:
+    raise EffectiveInstrumentError(f"{owner}: the reduced ladder must end below the full ladder's last target ({full[-1]})")
+  targeting["room_reduced_target_r_multiples"], targeting["room_reduced_close_ratios"] = values, shares
+
+
 def _scoped_targeting_table(instrument_id: str, base: Mapping[str, Any], declared: Any) -> dict[str, dict[str, Any]]:
   """Validate ``execution.targeting_by_strategy`` and resolve each block over the instrument's ``targeting``.
 
@@ -582,6 +604,7 @@ class EffectiveInstrument:
     targeting.setdefault("trail_to_r", None)
     if "mode" in targeting:
       targeting["mode"] = InstrumentTargetMode(str(targeting["mode"]))
+    _validate_room_reduced_ladder(instrument_id, targeting)
     self.targeting = ConfigNode(targeting)
     self.auto_entry = ConfigNode(raw.get("auto_entry", {}))
     # FX1: the pack's sizing block (``sizing: {mode: risk, risk_percent: N}``, or ``risk_percent_by_equity``). It was in instruments.yml since 2026-11-06 but never

@@ -52,6 +52,7 @@ from app.autotrade.arbitration import (
 )
 from app.autotrade.execution_policy import (
   evaluate_execution_policy,
+  room_cap_pips,
 )
 from app.autotrade.active_exposure import (
   XAU_OPPOSITE_SEPARATION_SATISFIED,
@@ -2251,6 +2252,11 @@ async def _publish_trade_plan_v8(
   # own "available_room is not None" guard already treats that as
   # unconstrained, matching today's behavior) or when the flag is off.
   available_target_room_pips = None
+  # Dynamic exits (owner, 16 Dec 2026): a non-scalp plan on an instrument that declares a shorter ladder (XAU) keeps the full ladder unless the opposing technical barrier
+  # in front of its entry (the room measured above) cannot hold it; then the policy takes the reduced ladder, the single 1R, or refuses (execution_policy.room_cap_pips).
+  available_target_room_pips = room_cap_pips(
+    getattr(inst, "targeting", None), target_room, scalp=is_scalp_strategy(str(getattr(match_for_plan, "strategy", "") or ""), strategy_mode=str(getattr(match_for_plan, "strategy_mode", "") or "") or None),
+  )
   gate_policy = evaluate_execution_policy(
     match_for_plan,
     spot_price=spot.price,

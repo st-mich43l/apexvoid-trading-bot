@@ -281,6 +281,16 @@ instrument_packs:
       # BE follows the first (1R) target, matching manual /algo.
       breakeven_after_r: 1.0
       entry_clips: 2
+      # Dynamic exits (owner, 16 Dec 2026): the 4-level ladder only where the technical structure in front of the entry can hold it. A non-scalp plan whose room to the
+      # nearest opposing barrier reaches 4R keeps 1R/2R/3R/4R; when it does not it takes this reduced ladder (1R and 2R, 50/50, break-even after 1R) if the room reaches 2R,
+      # a single 1R target from 1R of room, and below 1R the plan is refused as before. No opposing barrier: the full ladder. Scalps keep their own 1R/2R. Remove both keys
+      # to restore the fixed 4-level ladder.
+      room_reduced_target_r_multiples:
+        - 1.0
+        - 2.0
+      room_reduced_close_ratios:
+        - 0.5
+        - 0.5
     manual:
       enabled: true
       algo_enabled: true
