@@ -22,6 +22,12 @@ Source: `auto_trade_results`, `trade_stream = 'algo_auto'`, `exit_source = 'brok
   time. A new version starts at `new`.
 - **State:** Redis `auto_trade:gate:{symbol}:{strategy}` (n, expectancy, win rate, net R, tier, multiplier, since, version), recomputed at the 21:00 UTC roll, after every settlement/close, and at startup.
 
+## Owner probation list
+
+`live_risk_tiers.probation_strategies` (catalog ids, validated against the catalog at load) puts a strategy on probation before its first settled trade, on every symbol. It leaves
+probation the way any strategy does: `recover_trades` settled trades after it whose own mean `net_r` is not negative (the old, forced losses of an unlisted strategy do not apply, the list does).
+Remove the id from the list when its fix is deployed. 16 Dec 2026: `demand` and `flip_zone`.
+
 ## Day brake
 
 Realized `net_r` of `algo_auto` since the latest 21:00 UTC roll (settled rows, and estimated ones until they settle: the brake must act on the day). At or below `day_brake.r` (-2.0)

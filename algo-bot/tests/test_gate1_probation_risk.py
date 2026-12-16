@@ -8,6 +8,7 @@ The database cases run against a real Postgres when ``ACC1_TEST_DSN`` is set (CI
 from __future__ import annotations
 
 import copy
+import dataclasses
 import datetime
 import json
 import math
@@ -58,7 +59,7 @@ def rows_for(strategy, symbol, values, *, start=1000):
 
 class ConfigTests(unittest.TestCase):
   def test_the_shipped_configuration_parses_and_enforces(self):
-    self.assertEqual(gate.tier_settings(), CFG)
+    self.assertEqual(gate.tier_settings(), dataclasses.replace(CFG, probation_strategies=("demand", "flip_zone")))  # the owner list of 16 Dec 2026
     self.assertEqual(gate.brake_settings(), gate.BrakeSettings(mode="enforce", r=-2.0, multiplier=0.5))
 
   def test_bad_values_fail_closed(self):
@@ -138,6 +139,31 @@ class TierTests(unittest.TestCase):
     grouped = gate.group_rows(rows)
     self.assertEqual(list(grouped), [("XAU", "fvg")])
     self.assertEqual(len(grouped[("XAU", "fvg")]), 20)
+
+
+class OwnerListTests(unittest.TestCase):
+  LISTED = gate.TierSettings(probation_strategies=("demand",))
+
+  def test_the_shipped_configuration_lists_demand_and_flip_zone(self):
+    self.assertEqual(gate.tier_settings().probation_strategies, ("demand", "flip_zone"))
+
+  def test_a_listed_strategy_is_on_probation_before_its_first_trade(self):
+    tier = gate.evaluate([], self.LISTED, forced=True)
+    self.assertEqual((tier.tier, tier.multiplier, tier.n), ("probation", 0.25, 0))
+    self.assertEqual(gate.evaluate([], self.LISTED, forced=False).tier, "new")
+
+  def test_it_leaves_probation_after_ten_settled_trades_with_a_non_negative_mean(self):
+    good = [0.2] * 10
+    self.assertEqual(gate.evaluate(series(*good[:9]), self.LISTED, forced=True).tier, "probation")
+    self.assertEqual(gate.evaluate(series(*good), self.LISTED, forced=True).tier, "full")
+    self.assertEqual(gate.evaluate(series(*([-0.5] * 5 + [0.3] * 5)), self.LISTED, forced=True).tier, "probation", "the last ten average below zero")
+    self.assertEqual(gate.evaluate(series(*([-1.0] * 12)), self.LISTED, forced=True).tier, "probation")
+
+  def test_bad_lists_fail_closed(self):
+    for listed in ("demand", ["demand", "demand"], [""], [1], ["not_a_strategy"], [["demand"]]):
+      with self.subTest(listed=listed), self.assertRaises(gate.GateConfigError):
+        gate.parse_tiers({"probation_strategies": listed})
+    self.assertEqual(gate.parse_tiers({"probation_strategies": ["demand", "flip_zone"]}).probation_strategies, ("demand", "flip_zone"))
 
 
 class SizeTests(unittest.TestCase):
@@ -274,6 +300,23 @@ class StateTests(unittest.IsolatedAsyncioTestCase):
     self.assertEqual(one.label(), "probation + day brake ×0.125")
     self.assertIn("day_brake:engaged", one.tags())
 
+  async def test_a_listed_strategy_trades_at_probation_size_with_no_history_and_other_symbols_too(self):
+    listed = gate.TierSettings(probation_strategies=("demand",))
+
+    async def calm(**kwargs):
+      return {"roll": 0, "r": 0.0, "trades": 0, "usd": 0.0}
+
+    with mock.patch.object(gate, "tier_settings", lambda: listed), mock.patch.object(gate, "day_realized", calm):
+      demand = await gate.decide(self.client, "XAU", "demand", now=NOW, send=self.send)
+      other = await gate.decide(self.client, "XAU", "fvg", now=NOW, send=self.send)
+      await gate.recompute(self.client, loader=self.loader(rows_for("demand", "EURUSD", [0.1] * 10)), now=NOW)
+      recovered = await gate.decide(self.client, "EURUSD", "demand", now=NOW, send=self.send)
+      lines = "\n".join(await gate.recon_lines(self.client, now=NOW, loader=lambda start: calm()))
+    self.assertEqual((demand.tier, demand.multiplier), ("probation", Decimal("0.25")))
+    self.assertEqual((other.tier, other.multiplier), ("new", Decimal("1")))
+    self.assertEqual((recovered.tier, recovered.multiplier), ("full", Decimal("1")))
+    self.assertIn("Owner probation list", lines)
+
   async def test_mode_off_is_full_size(self):
     off = gate.TierSettings(mode="off")
     with mock.patch.object(gate, "tier_settings", lambda: off), mock.patch.object(gate, "brake_settings", lambda: gate.BrakeSettings(mode="off")):
@@ -401,6 +444,15 @@ class PlanTests(unittest.IsolatedAsyncioTestCase):
     admission = self.snapshots[-1]["admission"]
     self.assertEqual((admission["risk_tier"], admission["risk_multiplier"], admission["day_brake"]), ("probation", 0.25, False))
     self.assertEqual(await client.hget("auto_trade:metrics:XAU:plan_risk_tier", "strategy=fvg:symbol=XAU:tier=probation"), "1")
+
+  async def test_a_plan_of_a_listed_strategy_is_sized_down_before_any_trade(self):
+    equity = 8000.0
+    _, full, _ = await self.publish(None, equity=equity)
+    with mock.patch.object(gate, "tier_settings", lambda: gate.TierSettings(probation_strategies=("fvg",))):
+      _, listed, _ = await self.publish(None, equity=equity)
+    self.assertAlmostEqual(self.loss_at_stop(listed[0], equity) / self.loss_at_stop(full[0], equity), 0.25, delta=0.03)
+    self.assertIn("risk_tier:probation", listed[0]["analysis"]["tags"])
+    self.assertEqual(stripped(full[0]), stripped(listed[0]))
 
   async def test_a_small_account_cannot_go_below_the_minimum_lot_on_probation(self):
     _, full, _ = await self.publish(rows_for("fvg", "XAU", [0.05] * 30), equity=1100.0)

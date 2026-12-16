@@ -62,6 +62,9 @@ class TierSettings:
   min_expectancy_r: float = 0.0
   probation_multiplier: float = 0.25
   recover_trades: int = 10
+  # Owner list (16 Dec 2026): catalog ids that start on probation whatever their settled history says, and leave it the way any strategy does (``recover_trades`` settled
+  # trades whose own mean ``net_r`` is not negative) or when the owner removes them from the list.
+  probation_strategies: tuple[str, ...] = ()
 
   @property
   def enforced(self) -> bool:
@@ -118,7 +121,7 @@ def _multiplier(name: str, value: Any) -> float:
 
 
 def parse_tiers(section: Any) -> TierSettings:
-  keys = ("mode", "window_trades", "min_trades", "min_expectancy_r", "probation_multiplier", "recover_trades")
+  keys = ("mode", "window_trades", "min_trades", "min_expectancy_r", "probation_multiplier", "recover_trades", "probation_strategies")
   values = _section(section, "live_risk_tiers", keys)
   defaults = TierSettings()
   window = _count("live_risk_tiers.window_trades", values.get("window_trades", defaults.window_trades))
@@ -128,7 +131,16 @@ def parse_tiers(section: Any) -> TierSettings:
     raise GateConfigError(f"live_risk_tiers needs window_trades >= min_trades >= 5, got {window} and {minimum}")
   if not 1 <= recover <= window:
     raise GateConfigError(f"live_risk_tiers.recover_trades must be between 1 and window_trades, got {recover}")
+  listed = values.get("probation_strategies", ())
+  if not isinstance(listed, (list, tuple)) or any(not isinstance(item, str) or not item for item in listed) or len(set(listed)) != len(listed):
+    raise GateConfigError(f"live_risk_tiers.probation_strategies must be a list of distinct strategy ids, got {listed!r}")
+  from app.analysis_client.provenance import CATALOG_STRATEGY_IDS
+
+  unknown = sorted(set(listed) - set(CATALOG_STRATEGY_IDS))
+  if unknown:
+    raise GateConfigError(f"live_risk_tiers.probation_strategies names strategies that are not in the catalog: {unknown}")
   return TierSettings(
+    probation_strategies=tuple(listed),
     mode=_mode("live_risk_tiers", values.get("mode", defaults.mode)),
     window_trades=window,
     min_trades=minimum,
@@ -184,13 +196,16 @@ class Tier:
     }
 
 
-def evaluate(trades: Sequence[tuple[int, float]], config: TierSettings) -> Tier:
-  """The tier of one strategy x symbol from its settled trades of the current version, oldest first as ``(closed_at, net_r)``. A pure function of the history."""
+def evaluate(trades: Sequence[tuple[int, float]], config: TierSettings, *, forced: bool = False) -> Tier:
+  """The tier of one strategy x symbol from its settled trades of the current version, oldest first as ``(closed_at, net_r)``. A pure function of the history.
+
+  ``forced`` (the strategy is on the owner's ``probation_strategies`` list) starts it on probation before its first trade; the recovery rule is the usual one.
+  """
   results = [float(r) for _, r in trades]
   epoch = 0  # the expectancy window starts here (restarted by a recovery)
-  probation_from: int | None = None
+  probation_from: int | None = 0 if forced else None
   entered_at: int | None = None
-  ever_probation = False
+  ever_probation = forced
   for i in range(len(results)):
     if probation_from is None:
       window = results[max(epoch, i + 1 - config.window_trades): i + 1]
@@ -280,11 +295,12 @@ async def recompute(client: Any, *, loader: Loader | None = None, now: float | N
     version = configured_version(strategy)
     started = await version_start(client, strategy, version=version, now=now)
     trades = [(int(r["closed_at"]), float(r["net_r"])) for r in items if int(r["closed_at"]) >= started][-HISTORY_LIMIT:]
-    tier = evaluate(trades, config)
+    forced = strategy in config.probation_strategies
+    tier = evaluate(trades, config, forced=forced)
     key = _state_key(symbol, strategy)
     previous_raw = await client.get(key)
     previous = json.loads(previous_raw) if previous_raw else None
-    state = {**tier.to_dict(), "version": version, "symbol": symbol, "strategy": strategy, "updated_at": int(now)}
+    state = {**tier.to_dict(), "version": version, "symbol": symbol, "strategy": strategy, "updated_at": int(now), "owner_list": forced}
     await client.set(key, json.dumps(state))
     await client.sadd(INDEX_KEY, f"{symbol}|{strategy}")
     await client.hset(f"auto_trade:metrics:{symbol}:strategy_tier", f"strategy={strategy}", 1 if tier.tier == PROBATION else 0)
@@ -389,7 +405,9 @@ async def decide(client: Any, symbol: str, strategy_id: str, *, now: float | Non
         tier_name, n, expectancy, version = state["tier"], state.get("n"), state.get("expectancy_r"), state.get("version")
         tier_multiplier = tiers.probation_multiplier if tier_name == PROBATION else 1.0
       else:
-        tier_name = NEW
+        # no settled trade yet: a strategy on the owner's list is on probation from its first plan, any other starts new
+        tier_name = PROBATION if strategy_id in tiers.probation_strategies else NEW
+        tier_multiplier = tiers.probation_multiplier if tier_name == PROBATION else 1.0
     except Exception:  # noqa: BLE001
       log.exception("live gate tier unavailable symbol=%s strategy=%s: full size", symbol, strategy_id)
       tier_name = NEW
@@ -490,6 +508,9 @@ async def recon_lines(client: Any, *, now: float | None = None, loader: Callable
   lines = ["", "<b>Risk tiers</b>"]
   states = await read_states(client)
   lines += tier_table(states) or ["no settled attributed trades yet: every strategy is new (full size)"]
+  listed = tier_settings().probation_strategies
+  if listed:
+    lines.append(f"Owner probation list (x{tier_settings().probation_multiplier:g} until 10 settled trades with a non-negative mean): {', '.join(listed)}")
   brake = brake_settings()
   try:
     day = await day_realized(now=now, loader=loader)
