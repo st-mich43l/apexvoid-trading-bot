@@ -37,7 +37,7 @@ class SizingBlockTests(unittest.TestCase):
         sized = pack_risk_sizing(ctx, account_equity=708.0, risk_leg=None, stop_price=Decimal("1.0"), pip_size=Decimal("0.0001"))
         self.assertEqual(sized, (Decimal("2.0"), Decimal("2.0")))
 
-  def test_xau_auto_plans_risk_four_percent_and_manual_plans_two(self):
+  def test_xau_auto_plans_risk_four_percent_and_manual_plans_five(self):
     # Owner 16 Dec 2026: XAU is risk-sized at a flat 2% of equity, raised to 3% (the maximum) on 17 Dec 2026 (it kept the owner equity table, about 7-9% at the stop, while the 6 Nov table was never applied).
     ctx = _instrument_context("XAU", runtime_config)
     self.assertEqual(str(ctx.sizing.mode), "risk")
@@ -46,7 +46,7 @@ class SizingBlockTests(unittest.TestCase):
       with self.subTest(equity=equity):
         kwargs = dict(account_equity=equity, risk_leg=None, stop_price=Decimal("3900"), pip_size=Decimal("0.1"))
         self.assertEqual(pack_risk_sizing(ctx, auto=True, **kwargs), (Decimal("4.0"), Decimal("4.0")))  # the Algo Bot's own plans
-        self.assertEqual(pack_risk_sizing(ctx, **kwargs), (Decimal("2.0"), Decimal("2.0")))  # manual plans keep risk_percent
+        self.assertEqual(pack_risk_sizing(ctx, **kwargs), (Decimal("5.0"), Decimal("5.0")))  # manual plans use risk_percent (5%)
         self.assertEqual(pack_risk_sizing(_instrument_context("EURUSD", runtime_config), auto=True, **kwargs), (Decimal("2.0"), Decimal("2.0")))  # FX has no auto_risk_percent
 
 

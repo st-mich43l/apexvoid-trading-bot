@@ -48,7 +48,7 @@ physical exception: `fit_entry_legs_to_volume` already drops ladder legs that a 
 
 - The executor refuses a plan whose volume is below the broker minimum. A scaled size below 0.01 lot is therefore published at exactly the minimum lot (the percent / multiplier is raised just enough),
   logged as `live gate size floored ...`, and the plan carries the effective risk.
-- XAU is risk-sized at a 4% of equity for auto plans (the owner maximum, 17 Dec 2026; manual plans 2%) and flat 2% from 16 Dec (`instruments.yml`, XAU `sizing`; table below); before that it used the owner equity table (these two lines describe the equity-table plans that remain, none on XAU). The owner equity table rounds half away from zero to two decimals (`VolumePlanner.EquityTableLots`), so XAU at $1,100 (table 0.12) is 0.03 lots at x0.25, 0.02 at x0.125.
+- XAU is risk-sized at a 4% of equity for auto plans (the owner maximum, 17 Dec 2026; manual plans 5%) and flat 2% from 16 Dec (`instruments.yml`, XAU `sizing`; table below); before that it used the owner equity table (these two lines describe the equity-table plans that remain, none on XAU). The owner equity table rounds half away from zero to two decimals (`VolumePlanner.EquityTableLots`), so XAU at $1,100 (table 0.12) is 0.03 lots at x0.25, 0.02 at x0.125.
 - Manual `/algo` and manual trades never come here (`manual_plan.py` does not import the gate). The HTF swing lane follows its own tiers; its 2% refusal ("cannot buy 0.01 lot") is judged at full size.
 - Plans carry `risk_tier:`, `risk_multiplier:` (and `day_brake:engaged`) in `analysis.tags` and in the snapshot's `admission`. The trade card shows no risk line (owner, 17 Dec 2026); the tier is on the plan, the snapshot and the `/recon` card.
 
@@ -62,7 +62,7 @@ Before the deploy, `python algo-bot/scripts/gate_tiers.py --db-url "$READONLY_DA
 
 ## XAU size at 4% for auto plans (owner maximum, 17 Dec 2026)
 
-Applies to the Algo Bot's own (auto) XAU plans only (`sizing.auto_risk_percent`); manual XAU plans keep `risk_percent` (2%). Lots = floor(equity x 4% / (stop pips x $10 per pip per lot), 0.01), never below 0.01. Total loss at the stop, one entry at the stop distance shown (the ladder and the separately sized
+Applies to the Algo Bot's own (auto) XAU plans only (`sizing.auto_risk_percent`); manual XAU plans use `risk_percent` (5%, owner 17 Dec 2026). Lots = floor(equity x 4% / (stop pips x $10 per pip per lot), 0.01), never below 0.01. Total loss at the stop, one entry at the stop distance shown (the ladder and the separately sized
 risk leg share the same budget). 4% is a ceiling: a stop that does not fill a lot step risks less, and below about $175 (70-pip stop) the 0.01 minimum lot itself is above 4%.
 GATE1 probation sizes this at x0.25, the day brake at x0.5, never above. The day brake (-2R) is now about -8% of equity.
 
