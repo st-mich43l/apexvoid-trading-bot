@@ -13,14 +13,26 @@ Source: `auto_trade_results`, `trade_stream = 'algo_auto'`, `exit_source = 'brok
 |---|---|---|
 | `new` | fewer than `min_trades` (15) settled trades of the current version | 1.0 |
 | `full` | mean `net_r` of the last `window_trades` (30) at or above `min_expectancy_r` (0.0) | 1.0 |
-| `probation` | mean below `min_expectancy_r` | `probation_multiplier` (0.25) |
+| `probation` | mean below `min_expectancy_r` with at least `min_trades`, **or** P(true mean < `min_expectancy_r`) >= `confidence` (0.90) with at least `confidence_min_trades` (8) | `probation_multiplier` (0.25) |
 
+- **The statistical trigger.** A mean over a few trades is mostly luck (an R series has sd about 1.2), so a strategy is also put on probation as soon as the data say it is probably losing, before `min_trades`.
+  For the window `r_1..r_n` (n >= `confidence_min_trades`) with mean `m` and sample sd `s` (floored at 0.1R): the true mean has a normal posterior with precision `1/tau^2 + n/s^2` and mean
+  `(n m / s^2) / precision`, prior N(0, tau^2), tau = `prior_sd_r` (0.5R: most strategies are worth little). Probation when `P(true mean < min_expectancy_r) = Phi((min_expectancy_r - posterior mean) * sqrt(precision)) >= confidence`.
+  Eight stops in a row: P = 1. Seven or fewer trades: nothing is judged. A noisy record with a slightly negative mean (for example -1.0, +0.9 alternating over 14 trades, P about 0.55) is not
+  evidence and stays `new`. It only ever adds an earlier way in; the `min_trades` rule is unchanged. `p_below` is stored in the state. `confidence: 1.0` switches it off. `scripts/strategy_math.py`
+  uses the same formulas for research (and shows how many trades each strategy needs before its edge can be known).
 - **Recovery:** `recover_trades` (10) settled trades after the strategy entered probation whose own mean `net_r` is not negative. The expectancy window then restarts at the
   first of those trades, so the old losses cannot send it straight back (no flapping). The tier is a pure function of the ordered settled rows: a restart or a lost Redis key changes nothing.
 - **Version:** `analysis.strategies.<id>.version`. The database stores no version per trade, so the bot records the versions it sees (`auto_trade:gate:versions:<id>`). The first time
   it sees a strategy, all its settled rows belong to the version live now; when the configured version changes, the new one starts at that moment and a row belongs to the version live at its close
   time. A new version starts at `new`.
 - **State:** Redis `auto_trade:gate:{symbol}:{strategy}` (n, expectancy, win rate, net R, tier, multiplier, since, version), recomputed at the 21:00 UTC roll, after every settlement/close, and at startup.
+
+## Owner probation list
+
+`live_risk_tiers.probation_strategies` (catalog ids, validated against the catalog at load) puts a strategy on probation before its first settled trade, on every symbol. It leaves
+probation the way any strategy does: `recover_trades` settled trades after it whose own mean `net_r` is not negative (the old, forced losses of an unlisted strategy do not apply, the list does).
+Remove the id from the list when its fix is deployed. 16 Dec 2026: `demand` and `flip_zone`; 17 Dec 2026: `order_block` (replay: no independent fill reached 2R; the sample is about 9 fills, too small to tune).
 
 ## Day brake
 
