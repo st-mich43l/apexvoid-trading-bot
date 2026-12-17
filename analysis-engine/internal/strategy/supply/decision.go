@@ -330,7 +330,7 @@ func (s *Strategy) planned(v *view, in instance, conf *confirmation, res *result
 	}
 	plan := strategyutil.PlanEntry(strategyutil.EntrySpec{
 		Sell: true, StructLow: structLow, StructHigh: structHigh, BodyEdge: in.Formation.BodyLow, Invalidation: invalidation,
-		MaxBandWidth: s.cfg.EntryMaxWidthPrice, MinBandWidth: s.cfg.EntryMinimumWidthPrice, MaxDepthFraction: s.cfg.Formation.EntryMaxDepthFraction, Budget: budget,
+		MaxBandWidth: widthCapOrUnbounded(in.EntryWidthCap), MinBandWidth: s.cfg.EntryMinimumWidthPrice, MaxDepthFraction: s.cfg.Formation.EntryMaxDepthFraction, Budget: budget,
 		MinimumTargetR: s.cfg.MinimumTargetR, FallbackTargetR: s.cfg.FallbackTargetR, Tick: tick,
 		Obstacles: func(reference float64) []float64 { return v.obstacles(in, reference) }, LimitTarget: v.limitTarget(),
 	})

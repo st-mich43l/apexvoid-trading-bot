@@ -320,7 +320,12 @@ analysis:
       # judged on M5's own bars and ATR; one nested inside this strategy's own qualifying zone on M15 or H1 is the same thesis and the higher frame publishes (duplicate_thesis).
       # A published zone is withdrawn by a close of ITS OWN frame beyond its far edge by more than structure_close_buffer_atr ATRs of that frame.
       # Rollback: require_confirmation: false and structure_timeframes: [M15, H1] restore v14's behaviour.
-      version: v15
+      # v16 (PR-MATH1, owner rule 17 Dec 2026): the entry slice of a wide zone is max(entry_max_width_atr x the structure frame's simple ATR, entry_max_width_spread_multiple x calibrated spread), no longer the
+      # instrument's fixed entry_max_width_price. entry_max_width_atr = fvg_width_cap k=0.87 (noise_calibration 17 Dec 2026, docs/research/math1/report.md, pool ALL, simple-ATR variant, n=20990; the
+      # report's Wilder-variant 90% interval is 0.83-0.85). Rollback: none by config alone (the price_scale key is no longer read here); see the PR.
+      version: v16
+      entry_max_width_atr: 0.87
+      entry_max_width_spread_multiple: 1.0
       enabled: true
       structure_timeframes: [M5, M15, H1]
       require_confirmation: true
@@ -392,7 +397,12 @@ analysis:
       # judged on M5's own bars and ATR; one nested inside this strategy's own qualifying zone on M15 or H1 is the same thesis and the higher frame publishes (duplicate_thesis).
       # A published zone is withdrawn by a close of ITS OWN frame beyond its far edge by more than structure_close_buffer_atr ATRs of that frame.
       # Rollback: require_confirmation: false and structure_timeframes: [M15, H1] restore v12's behaviour.
-      version: v13
+      # v14 (PR-MATH1, owner rule 17 Dec 2026): the entry slice of a wide zone is max(entry_max_width_atr x the structure frame's simple ATR, entry_max_width_spread_multiple x calibrated spread), no longer the
+      # instrument's fixed entry_max_width_price. entry_max_width_atr = fvg_width_cap k=0.87 (noise_calibration 17 Dec 2026, docs/research/math1/report.md, pool ALL, simple-ATR variant, n=20990; the
+      # report's Wilder-variant 90% interval is 0.83-0.85). Rollback: none by config alone (the price_scale key is no longer read here); see the PR.
+      version: v14
+      entry_max_width_atr: 0.87
+      entry_max_width_spread_multiple: 1.0
       enabled: true
       structure_timeframes: [M5, M15, H1]
       require_confirmation: true
@@ -465,7 +475,12 @@ analysis:
       # judged on M5's own bars and ATR; one nested inside this strategy's own qualifying zone on M15 or H1 is the same thesis and the higher frame publishes (duplicate_thesis).
       # The structure-close withdrawal is this block's confirmed_break_buffer_atr (unchanged).
       # Rollback: require_confirmation: false and structure_timeframes: [M15, H1] restore v12's behaviour.
-      version: v13
+      # v14 (PR-MATH1, owner rule 17 Dec 2026): the entry slice of a wide zone is max(entry_max_width_atr x the structure frame's simple ATR, entry_max_width_spread_multiple x calibrated spread), no longer the
+      # instrument's fixed entry_max_width_price. entry_max_width_atr = fvg_width_cap k=0.87 (noise_calibration 17 Dec 2026, docs/research/math1/report.md, pool ALL, simple-ATR variant, n=20990; the
+      # report's Wilder-variant 90% interval is 0.83-0.85). Rollback: none by config alone (the price_scale key is no longer read here); see the PR.
+      version: v14
+      entry_max_width_atr: 0.87
+      entry_max_width_spread_multiple: 1.0
       enabled: true
       structure_timeframes: [M5, M15, H1]
       require_confirmation: true
@@ -514,7 +529,12 @@ analysis:
       # judged on M5's own bars and ATR; one nested inside this strategy's own qualifying zone on M15 or H1 is the same thesis and the higher frame publishes (duplicate_thesis).
       # A published zone is withdrawn by a close of ITS OWN frame beyond its far edge by more than structure_close_buffer_atr ATRs of that frame.
       # Rollback: require_confirmation: false and structure_timeframes: [M15, H1] restore v12's behaviour.
-      version: v13
+      # v14 (PR-MATH1, owner rule 17 Dec 2026): the entry slice of a wide zone is max(entry_max_width_atr x the structure frame's simple ATR, entry_max_width_spread_multiple x calibrated spread), no longer the
+      # instrument's fixed entry_max_width_price. entry_max_width_atr = fvg_width_cap k=0.87 (noise_calibration 17 Dec 2026, docs/research/math1/report.md, pool ALL, simple-ATR variant, n=20990; the
+      # report's Wilder-variant 90% interval is 0.83-0.85). Rollback: none by config alone (the price_scale key is no longer read here); see the PR.
+      version: v14
+      entry_max_width_atr: 0.87
+      entry_max_width_spread_multiple: 1.0
       enabled: true
       structure_timeframes: [M5, M15, H1]
       require_confirmation: true

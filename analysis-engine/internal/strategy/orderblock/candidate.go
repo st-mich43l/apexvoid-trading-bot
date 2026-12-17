@@ -179,6 +179,7 @@ func (s *Strategy) quality(ctx candidateContext, d *decision, reference, invalid
 	m.Measure("room_r", d.room.RoomR)
 	m.Measure("room_r_structural", d.room.RoomStructuralR)
 	m.Measure("deep_entry_pips", deepEntryPips(d))
+	measureEntryWidthCap(m, d.inst, pip)
 	// The break that made the block and the sweep before its leg are measured facts, never scores: nothing reads them to rank or to refuse.
 	m.Measure("break_kind", breakKindMeasure(d.inst.BreakKind))
 	m.Measure("prior_sweep", boolMeasure(d.sweep.Found))

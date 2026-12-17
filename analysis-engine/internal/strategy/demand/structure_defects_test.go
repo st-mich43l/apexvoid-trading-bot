@@ -12,7 +12,7 @@ const frameStep = 900 // M15
 
 func testStrategy() *Strategy {
 	return &Strategy{cfg: Config{
-		DisplacementATRMult: 1.5, MomentumBodyFraction: 0.6, MaximumZoneATR: 3, EntryMaxWidthPrice: 5, PipSize: 0.1, RoundStep: 5, StructurePivotBars: 2,
+		DisplacementATRMult: 1.5, MomentumBodyFraction: 0.6, MaximumZoneATR: 3, EntryMaxWidthATR: 1e-9, SpreadPips: 1, EntryMaxWidthSpreadMultiple: 50, PipSize: 0.1, RoundStep: 5, StructurePivotBars: 2,
 	}}
 }
 
@@ -52,7 +52,7 @@ func appendBars(frame *analysiscontext.LegacyFrame, bars ...[4]float64) {
 
 func clippedStrategy() *Strategy {
 	s := testStrategy()
-	s.cfg.EntryMaxWidthPrice = 1.0 // the entry band is the proximal 1.0 of a 3.0 zone
+	s.cfg.capAt(1.0) // the entry band is the proximal 1.0 of a 3.0 zone
 	return s
 }
 

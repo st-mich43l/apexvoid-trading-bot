@@ -180,6 +180,7 @@ func (s *Strategy) quality(ctx candidateContext, d *decision, reference, invalid
 	m.Measure("room_r", d.room.RoomR)
 	m.Measure("room_r_structural", d.room.RoomStructuralR)
 	m.Measure("deep_entry_pips", deepEntryPips(d))
+	measureEntryWidthCap(m, d.inst, pip)
 	m.Measure("leg_retracement", d.room.Retracement)
 	m.Measure("formation_steepness_atr_per_bar", v.steepness(d.inst))
 	// The sweep and the structure break are measured facts of the impulse, never scores: nothing reads them to rank or to refuse (the sweep refuses only as

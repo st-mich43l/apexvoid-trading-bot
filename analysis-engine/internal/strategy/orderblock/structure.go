@@ -80,6 +80,8 @@ type instance struct {
 	FrameConfirmed int                          // the later of the block's candle and its structure break on that frame
 	LegStart       int                          // the displacement leg's first candle on that frame
 	BreakKind      string                       // the kind of the causal break that qualified the block
+	// EntryWidthCap is the widest entry slice this zone's frame allows, max(k x frame ATR, m x spread) in price (0 = none); FrameATR is the ATR it was measured against (PR-MATH1).
+	EntryWidthCap, FrameATR float64
 }
 
 func (i instance) structural() (float64, float64) {
@@ -434,7 +436,9 @@ func (s *Strategy) structureInstances(frame *analysiscontext.LegacyFrame, tf mar
 			Side: b.Side, Low: b.Low, High: b.High, Touches: b.Touches, Mitigated: b.Mitigated, Score: b.Score, Timeframe: tf, Frame: frame,
 			FrameOrigin: b.Origin, FrameConfirmed: maxInt(b.Origin, b.BreakIndex), LegStart: b.LegStart, BreakKind: b.BreakKind,
 		}
-		if low, high, clipped := clipEntry(b.Side, b.Low, b.High, s.cfg.EntryMaxWidthPrice); clipped && s.cfg.EntryMaxWidthPrice > 0 {
+		in.FrameATR = frameATR(frame)
+		in.EntryWidthCap = s.cfg.entryWidthCap(in.FrameATR)
+		if low, high, clipped := clipEntry(b.Side, b.Low, b.High, in.EntryWidthCap); clipped && in.EntryWidthCap > 0 {
 			in.StructuralLow, in.StructuralHigh, in.EntryClipped = b.Low, b.High, true
 			in.Low, in.High = low, high
 		}
