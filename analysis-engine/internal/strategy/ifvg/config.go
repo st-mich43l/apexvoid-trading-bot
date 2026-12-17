@@ -19,45 +19,49 @@ type Config struct {
 	EpisodeLookback int // inversions older than this many M5 periods are not evaluated
 
 	// The original fair-value gap.
-	MinimumGapATR        float64
-	MinimumGapPips       float64
-	MinimumOriginBodyATR float64
-	MinimumOriginBody    float64 // middle candle body / range
-	MaximumInversionBars int     // the gap must invert within this many periods of forming
+	// PR-MATH1: every distance below is max(<name>_atr x the frame's ATR, <name>_spread_multiple x spread) (strategyutil.NoiseThreshold). The ATR multiples are measured on
+	// closed bars (algo-bot/scripts/noise_calibration.py); SpreadPips is the instrument's calibrated spread (injected spread_pips; the engine has no quote).
+	MinimumGapATR               float64
+	MinimumGapSpreadMultiple    float64
+	SpreadPips                  float64
+	EntryMaxWidthATR            float64 // the widest slice of the inverted gap that may be entered, in ATR (the v3 per-instrument price cap's replacement)
+	EntryMaxWidthSpreadMultiple float64
+	MinimumOriginBodyATR        float64
+	MinimumOriginBody           float64 // middle candle body / range
+	MaximumInversionBars        int     // the gap must invert within this many periods of forming
 
 	// The inversion close.
-	MinimumBreakPips      float64
-	MinimumBreakATR       float64
-	MinInversionBody      float64
-	MinInversionCloseStr  float64
-	MinInversionDisp      float64
-	DisplacementGradeATR  float64
-	RoleFlipFailPips      float64
-	RoleFlipFailATR       float64
-	RetestMaxBars         int
-	RetestTouchPips       float64
-	RetestTouchATR        float64
-	ConfirmationWindow    int
-	ConfirmationMaxAge    int
-	RejectionCloseStr     float64
-	RejectionWickRatio    float64
-	RejectionBodyRatio    float64
-	MaxRetestsPerInverse  int
-	RetestDepartureATR    float64
-	EntryTolerancePips    float64
-	EntryToleranceATR     float64
-	MaximumEntryDistATR   float64
-	InvalidationBufferATR float64
-	TargetLookbackBars    int
-	TargetSwingBars       int
-	TargetSwingATR        float64
-	MinimumTargetRoomATR  float64
-	MinimumRewardRisk     float64
-	ExpiryHours           float64
+	MinimumBreakSpreadMultiple   float64
+	MinimumBreakATR              float64
+	MinInversionBody             float64
+	MinInversionCloseStr         float64
+	MinInversionDisp             float64
+	DisplacementGradeATR         float64
+	RoleFlipFailSpreadMultiple   float64
+	RoleFlipFailATR              float64
+	RetestMaxBars                int
+	RetestTouchSpreadMultiple    float64
+	RetestTouchATR               float64
+	ConfirmationWindow           int
+	ConfirmationMaxAge           int
+	RejectionCloseStr            float64
+	RejectionWickRatio           float64
+	RejectionBodyRatio           float64
+	MaxRetestsPerInverse         int
+	RetestDepartureATR           float64
+	EntryToleranceSpreadMultiple float64
+	EntryToleranceATR            float64
+	MaximumEntryDistATR          float64
+	InvalidationBufferATR        float64
+	TargetLookbackBars           int
+	TargetSwingBars              int
+	TargetSwingATR               float64
+	MinimumTargetRoomATR         float64
+	MinimumRewardRisk            float64
+	ExpiryHours                  float64
 
 	// Instrument facts the engine injects.
 	PipSize              float64
-	EntryMaxWidthPrice   float64 // proximal slice of the inverted gap that may be entered; 0 = whole gap
 	ExecutionStopMaxPips float64 // 0 disables the pre-check
 	// CandleConfirmationOptional: the first touch of the inverted gap is enough, a rejecting candle is not required. It is the negation of RequireConfirmation.
 	CandleConfirmationOptional bool
@@ -81,16 +85,17 @@ type Config struct {
 func parseConfig(params map[string]any) (Config, error) {
 	var c Config
 	floats := map[string]*float64{
-		"minimum_gap_atr": &c.MinimumGapATR, "minimum_gap_pips": &c.MinimumGapPips,
+		"minimum_gap_atr": &c.MinimumGapATR, "minimum_gap_spread_multiple": &c.MinimumGapSpreadMultiple, "spread_pips": &c.SpreadPips,
+		"entry_max_width_atr": &c.EntryMaxWidthATR, "entry_max_width_spread_multiple": &c.EntryMaxWidthSpreadMultiple,
 		"minimum_origin_body_atr": &c.MinimumOriginBodyATR, "minimum_origin_body_ratio": &c.MinimumOriginBody,
-		"minimum_break_pips": &c.MinimumBreakPips, "minimum_break_atr": &c.MinimumBreakATR,
+		"minimum_break_spread_multiple": &c.MinimumBreakSpreadMultiple, "minimum_break_atr": &c.MinimumBreakATR,
 		"minimum_inversion_body_ratio": &c.MinInversionBody, "minimum_inversion_close_strength": &c.MinInversionCloseStr,
 		"minimum_inversion_displacement_atr": &c.MinInversionDisp, "displacement_grade_atr": &c.DisplacementGradeATR,
-		"role_flip_fail_pips": &c.RoleFlipFailPips, "role_flip_fail_atr": &c.RoleFlipFailATR,
-		"retest_touch_pips": &c.RetestTouchPips, "retest_touch_atr": &c.RetestTouchATR,
+		"role_flip_fail_spread_multiple": &c.RoleFlipFailSpreadMultiple, "role_flip_fail_atr": &c.RoleFlipFailATR,
+		"retest_touch_spread_multiple": &c.RetestTouchSpreadMultiple, "retest_touch_atr": &c.RetestTouchATR,
 		"rejection_close_strength": &c.RejectionCloseStr, "rejection_wick_ratio": &c.RejectionWickRatio,
 		"rejection_body_ratio": &c.RejectionBodyRatio, "retest_departure_atr": &c.RetestDepartureATR,
-		"entry_tolerance_pips": &c.EntryTolerancePips, "entry_tolerance_atr": &c.EntryToleranceATR,
+		"entry_tolerance_spread_multiple": &c.EntryToleranceSpreadMultiple, "entry_tolerance_atr": &c.EntryToleranceATR,
 		"maximum_entry_distance_atr": &c.MaximumEntryDistATR, "invalidation_buffer_atr": &c.InvalidationBufferATR,
 		"target_swing_atr": &c.TargetSwingATR, "minimum_target_room_atr": &c.MinimumTargetRoomATR,
 		"minimum_reward_risk": &c.MinimumRewardRisk, "expiry_hours": &c.ExpiryHours, "pip_size": &c.PipSize,
@@ -115,15 +120,6 @@ func parseConfig(params map[string]any) (Config, error) {
 			return c, fmt.Errorf("ifvg: %w", err)
 		}
 		*dst = value
-	}
-	// The proximal-slice width is the instrument's entry cap (the same leaf the
-	// engine injects for every clipped technique); absent means the whole gap.
-	if _, present := params["fvg_entry_max_width_price"]; present {
-		v, err := strategyutil.Float(params, "fvg_entry_max_width_price")
-		if err != nil {
-			return c, fmt.Errorf("ifvg: %w", err)
-		}
-		c.EntryMaxWidthPrice = v
 	}
 	// The execution stop cap is a per-instrument fact the engine injects; absent
 	// disables the pre-check (the Algo Bot still rejects an over-envelope stop).
@@ -190,13 +186,14 @@ func (c Config) validate() error {
 		return fmt.Errorf("ifvg: confirmation_max_age_bars must be >= 0")
 	}
 	for name, v := range map[string]float64{
-		"minimum_gap_atr": c.MinimumGapATR, "minimum_gap_pips": c.MinimumGapPips, "minimum_origin_body_atr": c.MinimumOriginBodyATR,
-		"minimum_break_pips": c.MinimumBreakPips, "minimum_break_atr": c.MinimumBreakATR, "minimum_inversion_displacement_atr": c.MinInversionDisp,
-		"role_flip_fail_pips": c.RoleFlipFailPips, "role_flip_fail_atr": c.RoleFlipFailATR, "retest_touch_pips": c.RetestTouchPips,
-		"retest_touch_atr": c.RetestTouchATR, "retest_departure_atr": c.RetestDepartureATR, "entry_tolerance_pips": c.EntryTolerancePips,
+		"minimum_gap_atr": c.MinimumGapATR, "minimum_gap_spread_multiple": c.MinimumGapSpreadMultiple, "minimum_origin_body_atr": c.MinimumOriginBodyATR,
+		"minimum_break_spread_multiple": c.MinimumBreakSpreadMultiple, "minimum_break_atr": c.MinimumBreakATR, "minimum_inversion_displacement_atr": c.MinInversionDisp,
+		"role_flip_fail_spread_multiple": c.RoleFlipFailSpreadMultiple, "role_flip_fail_atr": c.RoleFlipFailATR, "retest_touch_spread_multiple": c.RetestTouchSpreadMultiple,
+		"retest_touch_atr": c.RetestTouchATR, "retest_departure_atr": c.RetestDepartureATR, "entry_tolerance_spread_multiple": c.EntryToleranceSpreadMultiple,
+		"spread_pips": c.SpreadPips, "entry_max_width_atr": c.EntryMaxWidthATR, "entry_max_width_spread_multiple": c.EntryMaxWidthSpreadMultiple,
 		"entry_tolerance_atr": c.EntryToleranceATR, "invalidation_buffer_atr": c.InvalidationBufferATR, "target_swing_atr": c.TargetSwingATR,
 		"minimum_target_room_atr": c.MinimumTargetRoomATR, "minimum_reward_risk": c.MinimumRewardRisk,
-		"displacement_grade_atr": c.DisplacementGradeATR, "fvg_entry_max_width_price": c.EntryMaxWidthPrice,
+		"displacement_grade_atr": c.DisplacementGradeATR,
 	} {
 		if v < 0 {
 			return fmt.Errorf("ifvg: %s must be >= 0", name)

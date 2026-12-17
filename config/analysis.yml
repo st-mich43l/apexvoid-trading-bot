@@ -565,7 +565,12 @@ analysis:
       # extreme and the widened band (only outward), the result fitted with the instrument stop budget (a deeper entry, or risk_exceeds_execution_envelope; never a compressed
       # stop), the target room judged on the final entry. ROLLBACK: require_confirmation: false, widen_to_minimum_zone: false and structure_timeframes: [M5] (candidate ids carry
       # the code's v4).
-      version: v4
+      # v5 (PR-MATH1, owner rule 17 Dec 2026): every distance is max(<name>_atr x the frame's Wilder ATR, <name>_spread_multiple x spread), the ATR multiples measured on
+      # closed bars of five symbols and the three structure frames (noise_calibration 17 Dec 2026, docs/research/math1/report.md): minimum_gap the Youden J gap that is respected (n=31990, 90% interval 0.14-0.21 (Wilder));
+      # minimum_break and role_flip_fail the Youden J close beyond a level that stays beyond it (n=58567, 90% interval 0.48-0.76 (Wilder)); retest_touch and entry_tolerance the q75
+      # miss of the retests that worked (n=13739, 90% interval 0.79-0.80 (Wilder)); entry_max_width the q90 width of respected gaps (n=20990, 90% interval 0.83-0.85 (Wilder)), which replaces the per-pair price constants.
+      # The spread is the instrument's calibrated one (the engine has no quote).
+      version: v5
       enabled: true
       require_confirmation: true
       structure_timeframes: [M5, M15, H1]
@@ -573,8 +578,8 @@ analysis:
       widen_to_minimum_zone: true
       # iFVG v3 technical contract (docs/strategies/ifvg.md). Every value is a
       # tunable default validated against captures, not a claimed constant.
-      # Distances are max(pips x pip size, ATR multiple); ATR is the Wilder ATR(14)
-      # over a fixed trailing window of M5 candles. Everything is read from closed
+      # Distances are max(ATR multiple x ATR, spread multiple x spread) (v5); ATR is the Wilder ATR(14)
+      # over a fixed trailing window of the structure frame's candles. Everything is read from closed
       # M5 candles; a wick through the gap is never an inversion.
       atr_length: 14
       atr_window_bars: 140
@@ -583,8 +588,10 @@ analysis:
       episode_lookback_bars: 48
       # The original gap: a real displacement candle between two candles whose outer
       # wicks leave a gap of at least this size (0.5 ATR is the v2 baseline).
-      minimum_gap_atr: 0.5
-      minimum_gap_pips: 2.0
+      minimum_gap_atr: 0.21
+      minimum_gap_spread_multiple: 1.0
+      entry_max_width_atr: 0.84
+      entry_max_width_spread_multiple: 1.0
       minimum_origin_body_atr: 0.5
       minimum_origin_body_ratio: 0.5
       # The gap must be inverted within this many periods of forming; an older gap is
@@ -592,21 +599,21 @@ analysis:
       maximum_inversion_bars: 72
       # The inversion: a candle that CLOSES through the gap's far bound by the
       # buffer, with measured body, close location and displacement.
-      minimum_break_pips: 1.0
-      minimum_break_atr: 0.05
+      minimum_break_atr: 0.56
+      minimum_break_spread_multiple: 1.0
       minimum_inversion_body_ratio: 0.5
       minimum_inversion_close_strength: 0.6
       minimum_inversion_displacement_atr: 0.5
       displacement_grade_atr: 1.0
       # A close this far back through the whole gap means the role flip failed.
-      role_flip_fail_pips: 2.0
-      role_flip_fail_atr: 0.30
+      role_flip_fail_atr: 0.56
+      role_flip_fail_spread_multiple: 1.0
       # The retest: strictly after the inversion, bounded, then a rejection candle
       # within a short window; fresh only for a few candles after it. A second retest
       # of the same inversion counts only after price has left the gap again.
       retest_max_bars: 24
-      retest_touch_pips: 1.0
-      retest_touch_atr: 0.15
+      retest_touch_atr: 0.8
+      retest_touch_spread_multiple: 1.0
       confirmation_window_bars: 3
       confirmation_max_age_bars: 2
       rejection_close_strength: 0.6
@@ -617,8 +624,8 @@ analysis:
       # Geometry: the stop sits beyond min(gap far bound, retest extreme); the target
       # is the nearest credible opposing swing with room. The execution stop cap is
       # injected per instrument and a stop beyond it is refused, never tightened.
-      entry_tolerance_pips: 1.0
-      entry_tolerance_atr: 0.15
+      entry_tolerance_atr: 0.8
+      entry_tolerance_spread_multiple: 1.0
       maximum_entry_distance_atr: 1.5
       invalidation_buffer_atr: 0.25
       target_lookback_bars: 96
