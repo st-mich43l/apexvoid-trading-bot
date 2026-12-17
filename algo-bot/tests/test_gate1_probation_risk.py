@@ -8,6 +8,7 @@ The database cases run against a real Postgres when ``ACC1_TEST_DSN`` is set (CI
 from __future__ import annotations
 
 import copy
+import dataclasses
 import datetime
 import json
 import math
@@ -45,6 +46,7 @@ with open(os.path.join(os.path.dirname(__file__), "fixtures", "f1_stale_fills_xa
   TRADES = json.load(handle)["trades"]
 BUY = next(t for t in TRADES if t["strategy"] == "FVG" and t["direction"] == "BUY")
 CFG = gate.TierSettings()
+LEGACY = dataclasses.replace(CFG, confidence=1.0)  # the min_trades rule alone, as shipped on 16 Dec
 NOW = 1_800_000_000  # a Tuesday in January 2027, 12:00 UTC-ish; only the roll arithmetic matters
 
 
@@ -58,7 +60,7 @@ def rows_for(strategy, symbol, values, *, start=1000):
 
 class ConfigTests(unittest.TestCase):
   def test_the_shipped_configuration_parses_and_enforces(self):
-    self.assertEqual(gate.tier_settings(), CFG)
+    self.assertEqual(gate.tier_settings(), dataclasses.replace(CFG, probation_strategies=("demand", "flip_zone", "order_block")))  # the owner list of 16-17 Dec 2026
     self.assertEqual(gate.brake_settings(), gate.BrakeSettings(mode="enforce", r=-2.0, multiplier=0.5))
 
   def test_bad_values_fail_closed(self):
@@ -102,10 +104,41 @@ class TierTests(unittest.TestCase):
     tier = gate.evaluate(series(*[0.02] * 30), CFG)
     self.assertEqual((tier.tier, tier.multiplier), ("full", 1.0))
 
-  def test_fourteen_losses_are_still_new_and_full_size(self):
-    tier = gate.evaluate(series(*[-1.0] * 14), CFG)
+  def test_fourteen_losses_are_still_new_and_full_size_by_the_min_trades_rule_alone(self):
+    tier = gate.evaluate(series(*[-1.0] * 14), LEGACY)
     self.assertEqual((tier.tier, tier.multiplier, tier.n), ("new", 1.0, 14))
-    self.assertEqual(gate.evaluate(series(*[-1.0] * 15), CFG).tier, "probation")
+    self.assertEqual(gate.evaluate(series(*[-1.0] * 15), LEGACY).tier, "probation")
+
+  def test_confidence_puts_a_clearly_losing_strategy_on_probation_before_fifteen_trades(self):
+    # the posterior of eight stops in a row: mean -1.0, sd floored at 0.1R, so P(true mean < 0) is 1
+    losing = gate.evaluate(series(*[-1.0] * 8), CFG)
+    self.assertEqual((losing.tier, losing.multiplier, losing.n), ("probation", 0.25, 8))
+    self.assertGreaterEqual(losing.p_below, 0.99)
+    self.assertEqual(gate.evaluate(series(*[-1.0] * 7), CFG).tier, "new")  # below confidence_min_trades nothing is judged
+    # a noisy record with a slightly negative mean is not evidence: the min_trades rule alone would decide at 15, the posterior does not
+    noisy = gate.evaluate(series(*[-1.0, 0.9] * 7), CFG)
+    self.assertEqual(noisy.tier, "new")
+    self.assertLess(noisy.p_below, 0.9)
+    self.assertEqual(gate.evaluate(series(*[-1.0, 0.9] * 7 + [-1.0]), CFG).tier, "probation")  # and at 15 the old rule still applies
+
+  def test_the_posterior_matches_the_formula(self):
+    window = [-1.0, 0.5, -1.0, 0.35, -0.2, 0.4, -1.0, 0.3]
+    n, m = len(window), sum(window) / len(window)
+    s = (sum((x - m) ** 2 for x in window) / (n - 1)) ** 0.5
+    precision = 1 / 0.5**2 + n / s**2
+    mean = (n * m / s**2) / precision
+    z = (0 - mean) * precision**0.5
+    expected = 0.5 * (1 + math.erf(z / 2**0.5))
+    self.assertAlmostEqual(gate.p_mean_below(window, 0.0, 0.5), expected, places=12)
+    self.assertIsNone(gate.p_mean_below([1.0], 0.0, 0.5))
+    self.assertAlmostEqual(gate.p_mean_below([0.35] * 9, 0.0, 0.5), 0.0, places=6)  # identical wins: the sd floor keeps it finite, and the answer is "not below zero"
+
+  def test_confidence_can_be_switched_off_and_is_validated(self):
+    self.assertEqual(gate.evaluate(series(*[-1.0] * 8), LEGACY).tier, "new")
+    for bad in ({"confidence": 0.5}, {"confidence": 1.5}, {"confidence_min_trades": 4}, {"confidence_min_trades": 31}, {"prior_sd_r": 0}):
+      with self.assertRaises(gate.GateConfigError, msg=bad):
+        gate.parse_tiers(bad)
+    self.assertEqual(gate.parse_tiers({"confidence": 1.0}).confidence, 1.0)
 
   def test_only_the_last_window_counts(self):
     self.assertEqual(gate.evaluate(series(*([-1.0] * 40 + [0.5] * 30)), CFG).tier, "full")  # probation while losing, recovered by ten good trades
@@ -138,6 +171,31 @@ class TierTests(unittest.TestCase):
     grouped = gate.group_rows(rows)
     self.assertEqual(list(grouped), [("XAU", "fvg")])
     self.assertEqual(len(grouped[("XAU", "fvg")]), 20)
+
+
+class OwnerListTests(unittest.TestCase):
+  LISTED = gate.TierSettings(probation_strategies=("demand",))
+
+  def test_the_shipped_configuration_lists_demand_flip_zone_and_order_block(self):
+    self.assertEqual(gate.tier_settings().probation_strategies, ("demand", "flip_zone", "order_block"))
+
+  def test_a_listed_strategy_is_on_probation_before_its_first_trade(self):
+    tier = gate.evaluate([], self.LISTED, forced=True)
+    self.assertEqual((tier.tier, tier.multiplier, tier.n), ("probation", 0.25, 0))
+    self.assertEqual(gate.evaluate([], self.LISTED, forced=False).tier, "new")
+
+  def test_it_leaves_probation_after_ten_settled_trades_with_a_non_negative_mean(self):
+    good = [0.2] * 10
+    self.assertEqual(gate.evaluate(series(*good[:9]), self.LISTED, forced=True).tier, "probation")
+    self.assertEqual(gate.evaluate(series(*good), self.LISTED, forced=True).tier, "full")
+    self.assertEqual(gate.evaluate(series(*([-0.5] * 5 + [0.3] * 5)), self.LISTED, forced=True).tier, "probation", "the last ten average below zero")
+    self.assertEqual(gate.evaluate(series(*([-1.0] * 12)), self.LISTED, forced=True).tier, "probation")
+
+  def test_bad_lists_fail_closed(self):
+    for listed in ("demand", ["demand", "demand"], [""], [1], ["not_a_strategy"], [["demand"]]):
+      with self.subTest(listed=listed), self.assertRaises(gate.GateConfigError):
+        gate.parse_tiers({"probation_strategies": listed})
+    self.assertEqual(gate.parse_tiers({"probation_strategies": ["demand", "flip_zone"]}).probation_strategies, ("demand", "flip_zone"))
 
 
 class SizeTests(unittest.TestCase):
@@ -274,6 +332,23 @@ class StateTests(unittest.IsolatedAsyncioTestCase):
     self.assertEqual(one.label(), "probation + day brake ×0.125")
     self.assertIn("day_brake:engaged", one.tags())
 
+  async def test_a_listed_strategy_trades_at_probation_size_with_no_history_and_other_symbols_too(self):
+    listed = gate.TierSettings(probation_strategies=("demand",))
+
+    async def calm(**kwargs):
+      return {"roll": 0, "r": 0.0, "trades": 0, "usd": 0.0}
+
+    with mock.patch.object(gate, "tier_settings", lambda: listed), mock.patch.object(gate, "day_realized", calm):
+      demand = await gate.decide(self.client, "XAU", "demand", now=NOW, send=self.send)
+      other = await gate.decide(self.client, "XAU", "fvg", now=NOW, send=self.send)
+      await gate.recompute(self.client, loader=self.loader(rows_for("demand", "EURUSD", [0.1] * 10)), now=NOW)
+      recovered = await gate.decide(self.client, "EURUSD", "demand", now=NOW, send=self.send)
+      lines = "\n".join(await gate.recon_lines(self.client, now=NOW, loader=lambda start: calm()))
+    self.assertEqual((demand.tier, demand.multiplier), ("probation", Decimal("0.25")))
+    self.assertEqual((other.tier, other.multiplier), ("new", Decimal("1")))
+    self.assertEqual((recovered.tier, recovered.multiplier), ("full", Decimal("1")))
+    self.assertIn("Owner probation list", lines)
+
   async def test_mode_off_is_full_size(self):
     off = gate.TierSettings(mode="off")
     with mock.patch.object(gate, "tier_settings", lambda: off), mock.patch.object(gate, "brake_settings", lambda: gate.BrakeSettings(mode="off")):
@@ -402,6 +477,15 @@ class PlanTests(unittest.IsolatedAsyncioTestCase):
     self.assertEqual((admission["risk_tier"], admission["risk_multiplier"], admission["day_brake"]), ("probation", 0.25, False))
     self.assertEqual(await client.hget("auto_trade:metrics:XAU:plan_risk_tier", "strategy=fvg:symbol=XAU:tier=probation"), "1")
 
+  async def test_a_plan_of_a_listed_strategy_is_sized_down_before_any_trade(self):
+    equity = 8000.0
+    _, full, _ = await self.publish(None, equity=equity)
+    with mock.patch.object(gate, "tier_settings", lambda: gate.TierSettings(probation_strategies=("fvg",))):
+      _, listed, _ = await self.publish(None, equity=equity)
+    self.assertAlmostEqual(self.loss_at_stop(listed[0], equity) / self.loss_at_stop(full[0], equity), 0.25, delta=0.03)
+    self.assertIn("risk_tier:probation", listed[0]["analysis"]["tags"])
+    self.assertEqual(stripped(full[0]), stripped(listed[0]))
+
   async def test_a_small_account_cannot_go_below_the_minimum_lot_on_probation(self):
     _, full, _ = await self.publish(rows_for("fvg", "XAU", [0.05] * 30), equity=1100.0)
     _, probation, _ = await self.publish(rows_for("fvg", "XAU", [-0.05] * 30), equity=1100.0)
@@ -412,7 +496,7 @@ class PlanTests(unittest.IsolatedAsyncioTestCase):
 
   async def test_a_full_and_a_new_strategy_trade_at_full_size(self):
     _, full, _ = await self.publish(rows_for("fvg", "XAU", [0.02] * 30))
-    _, new, _ = await self.publish(rows_for("fvg", "XAU", [-1.0] * 14))
+    _, new, _ = await self.publish(rows_for("fvg", "XAU", [-1.0, 0.9] * 7))
     _, nothing, _ = await self.publish(None)
     for plans in (full, new, nothing):
       self.assertEqual(Decimal(plans[0]["risk"]["risk_percent"]), Decimal(nothing[0]["risk"]["risk_percent"]))
