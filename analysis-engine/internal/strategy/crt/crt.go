@@ -33,7 +33,7 @@ const ID strategy.StrategyID = "crt"
 // the entry zone, the opposite edge as the objective on the effective risk, candle 2's close
 // rule through the published anchor structure, a per-frame expiry). With entry_model
 // reclaim_retest and structure_timeframes [H1] the output is v3's apart from the version.
-const Version = "v4"
+const Version = "v5"
 
 // reactionPattern is the closed reaction pattern a CRT carries downstream:
 // the shared vocabulary's sweep-then-reclaim.
@@ -248,6 +248,11 @@ func (s *Strategy) candidate(ctx *analysiscontext.MarketContext, setup Setup) (o
 		"reclaim_depth_atr":   setup.Reclaim.DepthATR,
 		"technical_rr":        setup.TechnicalRR,
 		"technical_risk_pips": setup.RiskPips,
+		// PR-MATH1: every threshold the setup was judged by, resolved, in pips and in the ATR it was resolved on.
+		"threshold_sweep_pips": setup.SweepThreshold.Pips, "threshold_sweep_atr": setup.SweepThreshold.ATR,
+		"threshold_reclaim_pips": setup.ReclaimThreshold.Pips, "threshold_reclaim_atr": setup.ReclaimThreshold.ATR,
+		"threshold_confirmation_buffer_pips": setup.ConfirmationBuffer.Pips, "threshold_confirmation_buffer_atr": setup.ConfirmationBuffer.ATR,
+		"threshold_entry_width_cap_pips": setup.EntryWidthCap.Pips, "threshold_entry_width_cap_atr": setup.EntryWidthCap.ATR,
 	}
 	if setup.Shift != nil {
 		measurements["mss_displacement_atr"] = setup.Shift.DisplacementATR

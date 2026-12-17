@@ -111,7 +111,6 @@ func applyCRTGeometry(settings *Settings) {
 			params[k] = v
 		}
 		params["technique_window_bars"] = float64(settings.TechniqueZones.WindowBars)
-		params["entry_max_width_price"] = settings.TechniqueZones.Technique.FVGEntryMaxWidthPrice
 		params["pip_size"] = settings.TechniqueZones.Technique.PipSize
 		// Only a RESOLVED instrument stop cap is injected: before an instrument is
 		// applied it is zero, and zero must not read as "a cap of zero pips".

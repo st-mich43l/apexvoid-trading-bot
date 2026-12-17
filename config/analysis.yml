@@ -645,7 +645,11 @@ analysis:
       # closed M15 or H1 candle and candle 2 the next one of the same frame; the entry zone is the reclaim leg (swept edge to the structure-shift close), fitted with
       # the instrument stop budget and never stretched; the objective is the opposite edge on the effective risk; the anchor range is the published structure, so a
       # close of the anchor frame beyond the swept edge withdraws it (candle 2's close rule). Rollback: entry_model reclaim_retest + structure_timeframes [H1] = v3.
-      version: v4
+      # v5 (PR-MATH1, owner rule 17 Dec 2026): the sweep depth, the reclaim buffer, the structure-shift buffer and the entry width cap are max(<name>_atr x M5 ATR,
+      # <name>_spread_multiple x spread), the ATR multiples measured on closed M5 bars of five symbols (noise_calibration 17 Dec 2026, docs/research/math1/report.md): minimum_sweep the Youden J depth of
+      # sweeps that reversed (n=20082, 90% interval 0.15-0.30 (Wilder)), minimum_reclaim the Youden J reclaim depth (n=20082, 90% interval 0.12-0.31 (Wilder)), confirmation_buffer the Youden J close beyond a level
+      # that stays beyond it (n=41003, 90% interval 0.48-0.76 (Wilder); v4 had none), entry_max_width the q90 width of respected gaps (n=14927, 90% interval 0.83-0.86 (Wilder)), which replaces entry_max_width_price.
+      version: v5
       enabled: true
       structure_timeframes: [M15, H1]
       # Anchor. Baseline kept from v2. ATR is Wilder ATR(atr_length) computed over a
@@ -661,12 +665,14 @@ analysis:
       # The sweep must start inside this many periods of the anchor frame after the anchor closes (1 = candle 2, the CRT "manipulation" candle). A wider
       # window is explicit. (sweep_window_h1_periods is still read as an alias for one release.)
       sweep_window_periods: 1
-      # Sweep threshold = max(pips x instrument pip size, ATR(M5) multiple); reclaim
-      # buffer likewise. Prices are never compared in another instrument's pips.
-      minimum_sweep_pips: 2.0
-      minimum_sweep_atr: 0.10
-      minimum_reclaim_pips: 1.0
-      minimum_reclaim_atr: 0.05
+      # Sweep threshold = max(ATR(M5) multiple x ATR, spread multiple x spread); reclaim
+      # buffer likewise (v5). Prices are never compared in another instrument's pips.
+      minimum_sweep_atr: 0.16
+      minimum_sweep_spread_multiple: 1.0
+      minimum_reclaim_atr: 0.27
+      minimum_reclaim_spread_multiple: 1.0
+      entry_max_width_atr: 0.85
+      entry_max_width_spread_multiple: 1.0
       # M5 candles after the sweep candle in which a close back inside must occur
       # (v2's reclaim window, kept).
       reclaim_max_bars: 6
@@ -680,7 +686,8 @@ analysis:
       minimum_mss_body_ratio: 0.5
       minimum_mss_displacement_atr: 0.5
       minimum_mss_close_strength: 0.6
-      confirmation_buffer_pips: 0.0
+      confirmation_buffer_atr: 0.56
+      confirmation_buffer_spread_multiple: 1.0
       # A confirmation older than this many M5 candles is stale (the Algo Bot treats
       # a reaction older than structural_reaction_lookback_bars - 1 as not current).
       confirmation_max_age_bars: 2

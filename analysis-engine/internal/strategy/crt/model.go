@@ -1,5 +1,6 @@
 package crt
 
+import "math"
 import "github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/market"
 
 // The typed CRT event chain. Every timestamp is a candle OPEN time in Unix
@@ -104,8 +105,10 @@ type Setup struct {
 	Candle2ClosedInside bool
 	EffectiveRiskPips   float64
 	StopBudgetCode      string
-	NearestObstacle     float64
-	HasObstacle         bool
+	// The thresholds the setup was judged by (PR-MATH1), resolved on the M5 bars they were read on, in pips and in ATR, published as evidence.
+	SweepThreshold, ReclaimThreshold, ConfirmationBuffer, EntryWidthCap Threshold
+	NearestObstacle                                                     float64
+	HasObstacle                                                         bool
 }
 
 // Target kinds. The label strings are published as they were in v3.
@@ -163,3 +166,13 @@ const (
 	ReasonExpiredBeforePublication   = "expired_before_publication"
 	ReasonDuplicateThesis            = "duplicate_thesis"
 )
+
+// Threshold is a resolved noise threshold (PR-MATH1): its price distance in pips and in the ATR it was resolved on.
+type Threshold struct{ Pips, ATR float64 }
+
+func resolveThreshold(value, atr, pip float64) Threshold {
+	if !(atr > 0) || !(pip > 0) {
+		return Threshold{Pips: value / math.Max(pip, 1e-12)}
+	}
+	return Threshold{Pips: value / pip, ATR: value / atr}
+}

@@ -7,6 +7,7 @@ import (
 
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/indicator"
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/market"
+	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/strategyutil"
 )
 
 // Input is the closed-candle data one evaluation reads. Both slices are
@@ -154,12 +155,20 @@ func (d *detector) anchorAt(a int) (Anchor, bool) {
 	return anchor, true
 }
 
+// spread is the instrument's calibrated spread as a price.
+func (d *detector) spread() float64 { return d.cfg.SpreadPips * d.cfg.PipSize }
+
+// entryMaxWidth is the widest entry band that is published: max(entry_max_width_atr x M5 ATR, entry_max_width_spread_multiple x spread).
+func (d *detector) entryMaxWidth(atr float64) float64 {
+	return strategyutil.NoiseThreshold(d.cfg.EntryMaxWidthATR, atr, d.cfg.EntryMaxWidthSpreadMultiple, d.spread())
+}
+
 func (d *detector) sweepThreshold(i int) (float64, bool) {
 	atr, ok := d.m5ATR.At(i)
 	if !ok {
 		return 0, false
 	}
-	return math.Max(d.cfg.MinimumSweepPips*d.cfg.PipSize, d.cfg.MinimumSweepATR*atr), true
+	return strategyutil.NoiseThreshold(d.cfg.MinimumSweepATR, atr, d.cfg.MinimumSweepSpreadMultiple, d.spread()), true
 }
 
 func (d *detector) reclaimBuffer(i int) (float64, bool) {
@@ -167,7 +176,7 @@ func (d *detector) reclaimBuffer(i int) (float64, bool) {
 	if !ok {
 		return 0, false
 	}
-	return math.Max(d.cfg.MinimumReclaimPips*d.cfg.PipSize, d.cfg.MinimumReclaimATR*atr), true
+	return strategyutil.NoiseThreshold(d.cfg.MinimumReclaimATR, atr, d.cfg.MinimumReclaimSpreadMultiple, d.spread()), true
 }
 
 // firstRaid is the first M5 candle at or after from, inside the sweep window,
@@ -296,7 +305,6 @@ func (d *detector) runEpisode(anchor Anchor, i0, s0 int) episode {
 	// candle, closing beyond the most recent in-range swing high that was
 	// confirmed before it, with real displacement. The reclaim and the shift are
 	// therefore always two different candles.
-	pip := cfg.PipSize
 	anyReference, sawBreakWithoutQuality := false, false
 	for j := r + 1; j <= d.asOf && d.barsBetween(r, j) <= cfg.MSSMaxBars; j++ {
 		c := d.m5[j]
@@ -311,11 +319,11 @@ func (d *detector) runEpisode(anchor Anchor, i0, s0 int) episode {
 			continue
 		}
 		anyReference = true
-		if !(c.Close > level+cfg.ConfirmationBufferPips*pip) {
-			continue
-		}
 		atr, ok := d.m5ATR.At(j)
 		if !ok {
+			continue
+		}
+		if !(c.Close > level+strategyutil.NoiseThreshold(cfg.ConfirmationBufferATR, atr, cfg.ConfirmationBufferSpreadMultiple, d.spread())) {
 			continue
 		}
 		body, strength := bodyRatio(c), closeStrength(c)
@@ -454,8 +462,8 @@ func (d *detector) finalize(anchor Anchor, i0 int, ep episode) (*Setup, string) 
 		default: // EntryReclaimRetest: a band centred on the reclaimed edge
 			lower, upper = anchor.Low-tolerance, anchor.Low+tolerance
 		}
-		if upper-lower > cfg.EntryMaxWidthPrice {
-			lower = upper - cfg.EntryMaxWidthPrice
+		if width := d.entryMaxWidth(atr); upper-lower > width {
+			lower = upper - width
 		}
 		if !(upper > lower) {
 			return nil, ReasonDegenerateEntryBand
@@ -512,6 +520,20 @@ func (d *detector) finalize(anchor Anchor, i0 int, ep episode) (*Setup, string) 
 	}
 	if thr, ok := d.sweepThreshold(s0); ok {
 		setup.Sweep.Threshold = thr
+		if a, ok := d.m5ATR.At(s0); ok {
+			setup.SweepThreshold = resolveThreshold(thr, a, pip)
+		}
+	}
+	if buf, ok := d.reclaimBuffer(ep.r); ok {
+		if a, ok := d.m5ATR.At(ep.r); ok {
+			setup.ReclaimThreshold = resolveThreshold(buf, a, pip)
+		}
+	}
+	setup.ConfirmationBuffer = resolveThreshold(strategyutil.NoiseThreshold(cfg.ConfirmationBufferATR, atr, cfg.ConfirmationBufferSpreadMultiple, d.spread()), atr, pip)
+	if cfg.v4() {
+		setup.EntryWidthCap = resolveThreshold(leg.widthCap, atr, pip)
+	} else {
+		setup.EntryWidthCap = resolveThreshold(d.entryMaxWidth(atr), atr, pip)
 	}
 	if atrSweep, ok := d.m5ATR.At(s0); ok {
 		setup.Sweep.DepthATR = (anchor.Low - extreme) / atrSweep
@@ -563,6 +585,7 @@ type legGeometry struct {
 	budgetCode                 string
 	obstacle                   float64
 	hasObstacle                bool
+	widthCap                   float64
 	candle2Close               int64
 	candle2Inside              bool
 }
@@ -614,8 +637,10 @@ func (d *detector) reclaimLeg(anchor Anchor, m int, atr, extreme float64) (legGe
 	}
 	// entry_max_width_price after the budget fit, from the (possibly deeper) proximal edge: cutting the width first would keep the top of the leg and the fit
 	// would then cut that same top away, leaving a sliver of the middle.
-	if upper-lower > cfg.EntryMaxWidthPrice {
-		lower = upper - cfg.EntryMaxWidthPrice
+	widthCap := d.entryMaxWidth(atr)
+	g.widthCap = widthCap
+	if upper-lower > widthCap {
+		lower = upper - widthCap
 	}
 	if min := cfg.EntryZoneMinimumWidthPips; min > 0 {
 		if width := (upper - lower) / cfg.budgetPip(); math.Round(width*1000)/1000 < min {
