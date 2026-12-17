@@ -37,7 +37,7 @@ class SizingBlockTests(unittest.TestCase):
         sized = pack_risk_sizing(ctx, account_equity=708.0, risk_leg=None, stop_price=Decimal("1.0"), pip_size=Decimal("0.0001"))
         self.assertEqual(sized, (Decimal("2.0"), Decimal("2.0")))
 
-  def test_xau_risks_three_percent_of_equity(self):
+  def test_xau_risks_four_percent_of_equity(self):
     # Owner 16 Dec 2026: XAU is risk-sized at a flat 2% of equity, raised to 3% (the maximum) on 17 Dec 2026 (it kept the owner equity table, about 7-9% at the stop, while the 6 Nov table was never applied).
     ctx = _instrument_context("XAU", runtime_config)
     self.assertEqual(str(ctx.sizing.mode), "risk")
@@ -45,7 +45,7 @@ class SizingBlockTests(unittest.TestCase):
     for equity in (708.0, 1057.0, 5000.0, 8000.0):
       with self.subTest(equity=equity):
         sized = pack_risk_sizing(ctx, account_equity=equity, risk_leg=None, stop_price=Decimal("3900"), pip_size=Decimal("0.1"))
-        self.assertEqual(sized, (Decimal("3.0"), Decimal("3.0")))
+        self.assertEqual(sized, (Decimal("4.0"), Decimal("4.0")))
 
 
 class PlanTests(unittest.TestCase):
@@ -66,13 +66,13 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(plan.risk.risk_percent, Decimal("2.0"))
         self.assertEqual(plan.risk.max_group_risk_percent, Decimal("2.0"))
 
-  def test_an_xau_plan_is_risk_sized_at_three_percent(self):
+  def test_an_xau_plan_is_risk_sized_at_four_percent(self):
     match, spot = kl_match()
     plan = build_plan(match, spot)
     self.assertEqual(plan.sizing.mode, "risk")
-    self.assertEqual((plan.risk.risk_percent, plan.risk.max_group_risk_percent), (Decimal("3.0"), Decimal("3.0")))
+    self.assertEqual((plan.risk.risk_percent, plan.risk.max_group_risk_percent), (Decimal("4.0"), Decimal("4.0")))
 
-  def test_the_total_loss_at_the_stop_of_an_xau_plan_never_exceeds_three_percent_of_equity(self):
+  def test_the_total_loss_at_the_stop_of_an_xau_plan_never_exceeds_four_percent_of_equity(self):
     # The ladder and the separately-sized risk leg together: lots x distance to the stop x $10 a pip per lot, every leg filled and stopped.
     match, spot = kl_match()
     ctx = _instrument_context("XAU", runtime_config)
@@ -88,7 +88,7 @@ class PlanTests(unittest.TestCase):
         ratios = [float(leg.volume_ratio) for leg in plan.entry.legs]
         ladder_loss = sum(main_lots * ratio * abs(float(leg.price) - stop) / 0.1 * 10.0 for ratio, leg in zip(ratios, plan.entry.legs))
         leg_loss = 0.0 if plan.entry.risk_leg is None else float(plan.entry.risk_leg.lots) * abs(float(plan.entry.risk_leg.price) - stop) / 0.1 * 10.0
-        self.assertLessEqual(ladder_loss + leg_loss, equity * 0.03 + 1e-6)
+        self.assertLessEqual(ladder_loss + leg_loss, equity * 0.04 + 1e-6)
 
 
 if __name__ == "__main__":

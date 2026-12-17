@@ -461,7 +461,7 @@ class PlanTests(unittest.IsolatedAsyncioTestCase):
     _, probation, client = await self.publish(rows_for("fvg", "XAU", [-0.05] * 30), equity=equity)
     self.assertEqual((len(full), len(probation)), (1, 1))
     self.assertEqual(full[0]["sizing"]["mode"], "risk")
-    self.assertLessEqual(self.loss_at_stop(full[0], equity), equity * 0.03 + 1e-6)
+    self.assertLessEqual(self.loss_at_stop(full[0], equity), equity * 0.04 + 1e-6)
     ratio = self.loss_at_stop(probation[0], equity) / self.loss_at_stop(full[0], equity)
     self.assertAlmostEqual(ratio, 0.25, delta=0.03)
     # byte-identical decisions: stop, entry (legs, zone, expiry), targets, management, source structure
@@ -490,7 +490,7 @@ class PlanTests(unittest.IsolatedAsyncioTestCase):
   async def test_a_small_account_cannot_go_below_the_minimum_lot_on_probation(self):
     _, full, _ = await self.publish(rows_for("fvg", "XAU", [0.05] * 30), equity=1100.0)
     _, probation, _ = await self.publish(rows_for("fvg", "XAU", [-0.05] * 30), equity=1100.0)
-    self.assertLessEqual(self.loss_at_stop(full[0], 1100.0), 1100.0 * 0.03 + 1e-6)
+    self.assertLessEqual(self.loss_at_stop(full[0], 1100.0), 1100.0 * 0.04 + 1e-6)
     self.assertGreaterEqual(self.lots(probation[0], 1100.0), 0.01)
     self.assertLessEqual(self.lots(probation[0], 1100.0), self.lots(full[0], 1100.0))
     self.assertLess(Decimal(probation[0]["risk"]["risk_percent"]), Decimal(full[0]["risk"]["risk_percent"]) + Decimal("0.0001"))
@@ -501,7 +501,7 @@ class PlanTests(unittest.IsolatedAsyncioTestCase):
     _, nothing, _ = await self.publish(None)
     for plans in (full, new, nothing):
       self.assertEqual(Decimal(plans[0]["risk"]["risk_percent"]), Decimal(nothing[0]["risk"]["risk_percent"]))
-      self.assertLessEqual(self.loss_at_stop(plans[0], 1100.0), 1100.0 * 0.03 + 1e-6)
+      self.assertLessEqual(self.loss_at_stop(plans[0], 1100.0), 1100.0 * 0.04 + 1e-6)
     self.assertIn("risk_tier:full", full[0]["analysis"]["tags"])
     self.assertIn("risk_tier:new", new[0]["analysis"]["tags"])
 

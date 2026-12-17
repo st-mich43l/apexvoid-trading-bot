@@ -48,7 +48,7 @@ physical exception: `fit_entry_legs_to_volume` already drops ladder legs that a 
 
 - The executor refuses a plan whose volume is below the broker minimum. A scaled size below 0.01 lot is therefore published at exactly the minimum lot (the percent / multiplier is raised just enough),
   logged as `live gate size floored ...`, and the plan carries the effective risk.
-- XAU is risk-sized at a flat 3% of equity (the owner maximum) from 17 Dec 2026, 2% from 16 Dec (`instruments.yml`, XAU `sizing`; table below); before that it used the owner equity table (these two lines describe the equity-table plans that remain, none on XAU). The owner equity table rounds half away from zero to two decimals (`VolumePlanner.EquityTableLots`), so XAU at $1,100 (table 0.12) is 0.03 lots at x0.25, 0.02 at x0.125.
+- XAU is risk-sized at a flat 4% of equity (the owner maximum) from 17 Dec 2026, 2% from 16 Dec (3% for a few hours) (`instruments.yml`, XAU `sizing`; table below); before that it used the owner equity table (these two lines describe the equity-table plans that remain, none on XAU). The owner equity table rounds half away from zero to two decimals (`VolumePlanner.EquityTableLots`), so XAU at $1,100 (table 0.12) is 0.03 lots at x0.25, 0.02 at x0.125.
 - Manual `/algo` and manual trades never come here (`manual_plan.py` does not import the gate). The HTF swing lane follows its own tiers; its 2% refusal ("cannot buy 0.01 lot") is judged at full size.
 - Plans carry `risk_tier:`, `risk_multiplier:` (and `day_brake:engaged`) in `analysis.tags` and in the snapshot's `admission`. The trade card shows no risk line (owner, 17 Dec 2026); the tier is on the plan, the snapshot and the `/recon` card.
 
@@ -60,18 +60,18 @@ Before the deploy, `python algo-bot/scripts/gate_tiers.py --db-url "$READONLY_DA
 
 `mode: off` in either section restores the previous behaviour exactly.
 
-## XAU size at 3% (owner maximum, 17 Dec 2026)
+## XAU size at 4% (owner maximum, 17 Dec 2026)
 
-Lots = floor(equity x 3% / (stop pips x $10 per pip per lot), 0.01), never below 0.01. Total loss at the stop, one entry at the stop distance shown (the ladder and the separately sized
-risk leg share the same budget). 3% is a ceiling: a stop that does not fill a lot step risks less, and below about $233 (70-pip stop) the 0.01 minimum lot itself is above 3%.
-GATE1 probation sizes this at x0.25, the day brake at x0.5, never above.
+Lots = floor(equity x 4% / (stop pips x $10 per pip per lot), 0.01), never below 0.01. Total loss at the stop, one entry at the stop distance shown (the ladder and the separately sized
+risk leg share the same budget). 4% is a ceiling: a stop that does not fill a lot step risks less, and below about $175 (70-pip stop) the 0.01 minimum lot itself is above 4%.
+GATE1 probation sizes this at x0.25, the day brake at x0.5, never above. The day brake (-2R) is now about -8% of equity.
 
 | Equity | Stop 50 pips | Stop 60 pips | Stop 70 pips |
 |---|---|---|---|
-| $300 | 0.01 lot, $5 (1.7%) | 0.01, $6 (2.0%) | 0.01, $7 (2.3%) |
-| $500 | 0.03, $15 (3.0%) | 0.02, $12 (2.4%) | 0.02, $14 (2.8%) |
-| $700 | 0.04, $20 (2.9%) | 0.03, $18 (2.6%) | 0.03, $21 (3.0%) |
-| $1,000 | 0.06, $30 (3.0%) | 0.05, $30 (3.0%) | 0.04, $28 (2.8%) |
-| $2,000 | 0.12, $60 (3.0%) | 0.10, $60 (3.0%) | 0.08, $56 (2.8%) |
-| $5,000 | 0.30, $150 (3.0%) | 0.25, $150 (3.0%) | 0.21, $147 (2.9%) |
-| $10,000 | 0.60, $300 (3.0%) | 0.50, $300 (3.0%) | 0.42, $294 (2.9%) |
+| $300 | 0.02, $10 (3.3%) | 0.02, $12 (4.0%) | 0.01, $7 (2.3%) |
+| $500 | 0.04, $20 (4.0%) | 0.03, $18 (3.6%) | 0.02, $14 (2.8%) |
+| $700 | 0.05, $25 (3.6%) | 0.04, $24 (3.4%) | 0.04, $28 (4.0%) |
+| $1,000 | 0.08, $40 (4.0%) | 0.06, $36 (3.6%) | 0.05, $35 (3.5%) |
+| $2,000 | 0.16, $80 (4.0%) | 0.13, $78 (3.9%) | 0.11, $77 (3.9%) |
+| $5,000 | 0.40, $200 (4.0%) | 0.33, $198 (4.0%) | 0.28, $196 (3.9%) |
+| $10,000 | 0.80, $400 (4.0%) | 0.66, $396 (4.0%) | 0.57, $399 (4.0%) |
