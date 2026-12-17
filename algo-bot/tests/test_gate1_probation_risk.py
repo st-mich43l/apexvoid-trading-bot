@@ -523,17 +523,14 @@ class PlanTests(unittest.IsolatedAsyncioTestCase):
     self.assertEqual(len(plans), 1, "a plan is published, not refused")
     self.assertGreaterEqual(self.lots(plans[0], 250.0), 0.01)
 
-  async def test_the_card_line_names_the_tier_and_is_absent_at_full_size(self):
+  async def test_the_trade_card_shows_no_risk_line_but_the_plan_still_carries_the_tier(self):
     from app.autotrade import setup_card
 
-    _, _, client = await self.publish(rows_for("fvg", "XAU", [-0.05] * 30))
+    plan_id, plans, _ = await self.publish(rows_for("fvg", "XAU", [-0.05] * 30))
     match = go.build_strategy_match(parse(copy.deepcopy(BUY["envelope"])), profile=go.REVIEWED_SCOPES["fvg"], now=BUY["envelope"]["payload"]["created_at"] + 330)
-    note = await setup_card.published_plan_risk_note(client, match.match_id)
-    self.assertEqual(note, "probation ×0.25")
-    self.assertIn("⚖️ Risk: probation ×0.25", setup_card.format_plan_published_root_card(match, risk_note=note))
     self.assertNotIn("Risk:", setup_card.format_plan_published_root_card(match))
-    _, _, full_client = await self.publish(rows_for("fvg", "XAU", [0.05] * 30))
-    self.assertIsNone(await setup_card.published_plan_risk_note(full_client, match.match_id))
+    self.assertFalse(hasattr(setup_card, "published_plan_risk_note"))
+    self.assertIn("risk_tier:probation", plans[0]["analysis"]["tags"])  # owner 17 Dec 2026: off the card, still on the plan and in /recon
 
 
 async def _async(value):
