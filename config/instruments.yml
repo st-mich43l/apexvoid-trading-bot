@@ -235,11 +235,11 @@ instrument_packs:
       # 30-50 pip entry band every XAU zone strategy now trades.
       min_pips: 50
       max_pips: 70
-      # PR-E1: when the structural stop is wider than max_pips from the proximal edge of the entry band, the band is cut to the part within the cap
-      # (the stop stays where structure puts it); a cut band narrower than this is refused.
-      # ZL-1: a non-scalping XAU opportunity needs a real entry zone of at least 30 pips (3.00 price units at pip_size 0.1), so a cut band thinner than that is
-      # refused too (it was 3.0).
-      deep_entry_minimum_width_pips: 30.0
+      # PR-SL60 (owner, 17 Dec 2026): a standard XAU setup is no longer refused, and its entry band no longer cut, because its structural stop is wider than max_pips. The stop
+      # is the Algo Bot's fixed 60 pips from the shallow leg and the entry moves to fit it (execution.entry_risk), so the Analysis Engine publishes the structure as it is
+      # (S and the level L). min_pips stays; max_pips stays as the published envelope hint only. refuse_wide: true (the default of every other instrument) restores the refusal;
+      # the PR-E1 deep_entry_minimum_width_pips band cut (it was 30.0) is gone for XAU because the recalculated entry replaces it. Scalps keep their own caps and book.
+      refuse_wide: false
       # ZL-1: the narrowest entry zone a non-scalping XAU opportunity may publish. The zone is what the strategy found, never stretched toward the stop and never
       # paired with a stop moved to make room: a thinner zone is refused (entry_zone_below_minimum_width). A scalp may enter at one price and is exempt.
       min_entry_zone_width_pips: 30.0
@@ -335,13 +335,17 @@ instrument_packs:
         actionability:
           target_room:
             barrier_buffer_atr: 0.15
-      # RC-1 (owner, corrected 2 Dec 2026): a standard XAU plan has its stop exactly 50 pips from the shallow entry, always the full three-leg ladder (50/40/30) and the risk leg 15
-      # pips from the stop. AE keeps publishing against stop_envelope (50-70 above); the Algo Bot refines the entry zone to the part within the ceiling before it rejects anything
-      # (execution.yml entry_risk documents every key). minimum_entry_zone_width_pips 0 = no refusal for a thin remainder. Rollback: mode "off".
+      # PR-SL60 (owner, 17 Dec 2026, replaces RC-1's 50): a standard XAU plan has its stop EXACTLY 60 pips from the shallow entry, always the full three-leg ladder (60/50/40) and the
+      # risk leg 15 pips from the stop. Structure sets the stop level; when it needs a wider stop the Algo Bot recalculates the ENTRY (a deeper ladder, even beyond Go's zone), never
+      # compresses the stop and never refuses a setup for being wide (execution.yml entry_risk documents every key). minimum_entry_zone_width_pips 0 = no refusal for a thin
+      # zone. Rollback: mode "off" (and stop_envelope.refuse_wide back to true).
       execution:
         entry_risk:
           mode: enforce
-          maximum_stop_pips: 50
+          fixed_stop_pips: 60
+          leg_offsets_pips: [60, 50, 40]
+          risk_leg_offset_pips: 15
+          allow_entry_beyond_zone: true
           minimum_entry_zone_width_pips: 0
         # F1 (9 Dec 2026 review, docs/strategies/f1-reaction-freshness.md): a confirmed reaction may be entered for 60 minutes after its confirmation bar closed.
         # Rollback: mode "off".

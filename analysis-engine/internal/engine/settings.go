@@ -77,6 +77,9 @@ type Settings struct {
 	InstrumentStopMinPips            float64
 	InstrumentStopMaxPips            float64
 	InstrumentStopEnvelopeConfigured bool
+	// InstrumentStopWideAllowed is true when the instrument's stop_envelope.refuse_wide is false (PR-SL60, standard XAU): a detector does not refuse a structural stop
+	// wider than InstrumentStopMaxPips and does not cut its entry band to fit it. The zero value is false: a wide stop is refused, as it was before.
+	InstrumentStopWideAllowed bool
 	// InstrumentDeepEntryMinimumWidthPips is the instrument's stop_envelope.deep_entry_minimum_width_pips (0 = absent: deep entry off). PR-E1.
 	InstrumentDeepEntryMinimumWidthPips float64
 	// InstrumentEntryZoneMinimumWidthPips is the instrument's stop_envelope.min_entry_zone_width_pips (0 = absent): the narrowest entry zone a

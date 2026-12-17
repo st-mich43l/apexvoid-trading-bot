@@ -242,6 +242,29 @@ func (d *Document) StopEnvelopeFor(symbol string) (minPips, maxPips float64, err
 	return minPips, maxPips, nil
 }
 
+// StopEnvelopeRefuseWideFor returns the optional stop_envelope.refuse_wide of the instrument. True (the default when the key is absent) keeps the rule every strategy
+// applied until PR-SL60: a structural stop wider than max_pips is refused by the detector. False lets the strategy publish the structure as it is (the structural
+// invalidation S and the level L untouched); the Algo Bot then fits the entry to its own fixed stop (execution.entry_risk). Only the standard XAU lane sets it false.
+func (d *Document) StopEnvelopeRefuseWideFor(symbol string) (bool, error) {
+	merged, err := d.mergedInstrument(symbol)
+	if err != nil {
+		return true, err
+	}
+	envelope, ok := merged["stop_envelope"].(stringMap)
+	if !ok {
+		return true, nil
+	}
+	raw, present := envelope["refuse_wide"]
+	if !present {
+		return true, nil
+	}
+	refuse, isBool := raw.(bool)
+	if !isBool {
+		return true, fmt.Errorf("config: instrument %q stop_envelope.refuse_wide must be true or false, got %v", symbol, raw)
+	}
+	return refuse, nil
+}
+
 // EntryZoneMinimumWidthPipsFor returns the optional stop_envelope.min_entry_zone_width_pips of the instrument: the narrowest entry zone a non-scalping
 // opportunity may publish (ZL-1: XAU 30 pips). It is a rule on the zone the strategy found, never a width to be manufactured: a zone below it is refused.
 // 0 means the key is absent (no minimum).

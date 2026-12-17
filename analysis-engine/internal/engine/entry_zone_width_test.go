@@ -83,9 +83,15 @@ func TestProductionConfigEntryZoneMinimum(t *testing.T) {
 			if got := minimum * settings.Geometry.PipSize; got < 2.999999 || got > 3.000001 {
 				t.Fatalf("XAU: 30 pips is %v price units, want 3.00", got)
 			}
-			if settings.InstrumentDeepEntryMinimumWidthPips != 30 {
-				t.Fatalf("XAU: a stop-budget cut band must keep 30 pips, got %v", settings.InstrumentDeepEntryMinimumWidthPips)
+			// PR-SL60: the PR-E1 band cut is gone for XAU (the Algo Bot recalculates the entry instead), and the detectors are given no cap to cut to.
+			if settings.InstrumentDeepEntryMinimumWidthPips != 0 {
+				t.Fatalf("XAU: no stop-budget band cut since PR-SL60, got %v", settings.InstrumentDeepEntryMinimumWidthPips)
 			}
+			if !settings.InstrumentStopWideAllowed {
+				t.Fatalf("XAU: stop_envelope.refuse_wide is false since PR-SL60")
+			}
+		} else if settings.InstrumentStopWideAllowed {
+			t.Fatalf("%s: only the standard XAU lane lets a wide structure through", symbol)
 		}
 	}
 }

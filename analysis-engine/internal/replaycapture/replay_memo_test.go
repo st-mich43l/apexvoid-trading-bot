@@ -45,6 +45,10 @@ func memoKey(doc *config.Document, capture *replaycapture.Capture, primary marke
 // memoReplay is replaycapture.Replay with the answer shared between identical requests. A request with a hook or a key-level source observes the run itself, so it is
 // never shared. The result is read-only; the caller's Telemetry recorder receives the replay's counters.
 func memoReplay(doc *config.Document, capture *replaycapture.Capture, primary market.Timeframe, opts replaycapture.Options) (*replaycapture.Result, error) {
+	// The strategy tests pin the detectors' decisions under the stop cap a standard XAU structure was held to (refuse a structural stop wider than 70 pips, cut a wide band to
+	// 30 pips). PR-SL60 lifts that cap in production (stop_envelope.refuse_wide: false: the Algo Bot fits the entry to the stop instead), so they run with the cap put back,
+	// the configuration's own rollback. TestSL60 below replays the same bars with the production envelope and pins what the lifted cap publishes.
+	opts.RefuseWideStops, opts.RefuseWideDeepEntryMinimumWidthPips = true, 30
 	if opts.OnEvaluation != nil || opts.OnWithdrawn != nil || opts.KeyLevelSource != nil {
 		return replaycapture.Replay(doc, capture, primary, opts)
 	}

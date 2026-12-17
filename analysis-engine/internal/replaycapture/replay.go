@@ -74,6 +74,11 @@ type Options struct {
 	// LegacyWindowBars overrides the detector frames' window per timeframe for this replay only (the configuration is not touched). The ageing study of
 	// docs/strategies/htf-zone-structure.md uses it to see which higher-timeframe zones the production window drops while they are still live.
 	LegacyWindowBars map[market.Timeframe]int
+	// RefuseWideStops puts back the stop envelope a standard XAU structure was held to before PR-SL60 (detectors refuse a structural stop wider than the instrument cap and
+	// cut a wide band to fit it; RefuseWideDeepEntryMinimumWidthPips is the narrowest band they may cut to, 0 = the configured one). It is the configuration's rollback
+	// (stop_envelope.refuse_wide: true) as an option, for the tests and studies that pin the detectors under that cap; an instrument that already refuses wide stops is unchanged.
+	RefuseWideStops                     bool
+	RefuseWideDeepEntryMinimumWidthPips float64
 	// KeyLevelSource replaces the levels the Key Level strategy reads for this replay only (the frame, and every other strategy, keep theirs). It is a test
 	// option like WithoutStopBudget with no production caller (test/architecture enforces that): docs/strategies/keylevel-edge-source.md measures whether
 	// Key Level's edge is in the level or in the reaction with it.
@@ -90,6 +95,9 @@ func Replay(doc *config.Document, capture *Capture, primary market.Timeframe, op
 	}
 	if err := engine.ApplyInstrument(&settings, doc, string(capture.Symbol)); err != nil {
 		return nil, err
+	}
+	if opts.RefuseWideStops {
+		engine.WithRefusedWideStops(&settings, opts.RefuseWideDeepEntryMinimumWidthPips)
 	}
 	if len(opts.LegacyWindowBars) > 0 {
 		windows := make(map[market.Timeframe]int, len(settings.LegacyRead.WindowBars))

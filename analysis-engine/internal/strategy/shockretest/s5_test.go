@@ -26,6 +26,9 @@ func xauParams(t *testing.T, overrides map[string]any) map[string]any {
 	if err := engine.ApplyInstrument(&settings, doc, "XAU"); err != nil {
 		t.Fatal(err)
 	}
+	// These tests pin the detector under the stop cap a standard XAU structure was held to before PR-SL60 (a structural stop wider than 70 pips is refused, a wide band is cut to
+	// 30 pips). Production lifts that cap (stop_envelope.refuse_wide: false; sl60_wide_structure_test.go in package engine pins that) and keeps this one as its rollback.
+	engine.WithRefusedWideStops(&settings, 30)
 	for _, s := range settings.Strategies {
 		if s.ID == shockretest.ID {
 			p := map[string]any{}
