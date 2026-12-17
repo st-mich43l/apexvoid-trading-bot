@@ -71,6 +71,10 @@ jobs:
         working-directory: algo-bot
         run: python scripts/fxr1_loss_attribution.py --selftest
 
+      - name: Strategy statistics self-test (read-only study)
+        working-directory: algo-bot
+        run: python scripts/strategy_math.py --selftest
+
       - name: PAR1 study self-test (read-only study, stage-fair comparison)
         working-directory: algo-bot
         run: python scripts/par1_study.py --selftest
