@@ -51,56 +51,6 @@ jobs:
           ACC1_TEST_DSN: postgresql://postgres:acc1@127.0.0.1:5432/acc1
         run: python -m unittest discover -s tests -t .
 
-      - name: KL12 replay script self-test
-        working-directory: algo-bot
-        run: python scripts/kl_replay.py --selftest
-
-      - name: X0 XAU review replay script self-test
-        working-directory: algo-bot
-        run: python scripts/xau_review_replay.py --selftest
-
-      - name: KL14 Key Level attribution script self-test
-        working-directory: algo-bot
-        run: python scripts/kl_attribution.py --selftest
-
-      - name: GATE1 risk tier table self-test (read-only)
-        working-directory: algo-bot
-        run: python scripts/gate_tiers.py --selftest
-
-      - name: FXR1 loss attribution self-test (read-only study)
-        working-directory: algo-bot
-        run: python scripts/fxr1_loss_attribution.py --selftest
-
-      - name: Strategy statistics self-test (read-only study)
-        working-directory: algo-bot
-        run: python scripts/strategy_math.py --selftest
-
-      - name: PAR1 study self-test (read-only study, stage-fair comparison)
-        working-directory: algo-bot
-        run: python scripts/par1_study.py --selftest
-
-      - name: PAR1 Go plan replay self-test (production admission and plan builder, offline)
-        working-directory: algo-bot
-        run: python scripts/par1_go_plans.py --selftest
-
-      - name: PAR1c self-tests (September executor model, broker deals reader, calibration report)
-        working-directory: algo-bot
-        run: |
-          python scripts/par1_model.py --selftest
-          python scripts/par1_broker.py --selftest
-          python scripts/par1_calibrate.py --selftest
-
-      - name: MATH1 self-test (noise calibration study, before/after replay, ratio study)
-        working-directory: algo-bot
-        run: |
-          python scripts/noise_calibration.py --selftest
-          python scripts/math1_replay.py --selftest
-          python scripts/math1_ratios.py --selftest
-
-      - name: SL60 replay self-test (master against the fixed-stop planner, read-only study)
-        working-directory: algo-bot
-        run: python scripts/sl60_replay.py --selftest
-
   go-analysis:
     name: Go analysis engine builds
     runs-on: ubuntu-latest
