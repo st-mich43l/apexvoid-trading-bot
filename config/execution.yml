@@ -148,6 +148,12 @@ live_risk_tiers:
   min_expectancy_r: 0.0
   probation_multiplier: 0.25
   recover_trades: 10
+  # Statistical trigger (docs/risk-tiers.md): with at least confidence_min_trades settled trades in the window, probation as soon as the probability that the strategy's TRUE mean
+  # net_r is below min_expectancy_r reaches confidence (normal posterior, prior N(0, prior_sd_r^2); P is shown as p_below in the state). It adds an earlier way in; the min_trades
+  # rule above still applies. confidence: 1.0 switches it off.
+  confidence: 0.90
+  confidence_min_trades: 8
+  prior_sd_r: 0.5
   # Owner list (16 Dec 2026, Order Block added 17 Dec): Demand and Flip Zone start on probation whatever their settled history says (Demand: 12 trades at 33% and -2.3R in December, negative in every
   # slice of its own replay, docs/strategies/demand.md; Flip Zone: -2.0R on 2 trades, too rare to judge; Order Block: replay -0.45R per independent fill, 0 of ~9 reached 2R, every BUY against H1 and M15 stopped, n too small to tune). They trade at probation_multiplier and leave it like any strategy:
   # recover_trades settled trades whose own mean net_r is not negative. Remove an id from this list when its fix is deployed. Nothing is switched off.

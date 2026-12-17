@@ -62,6 +62,12 @@ class TierSettings:
   min_expectancy_r: float = 0.0
   probation_multiplier: float = 0.25
   recover_trades: int = 10
+  # The statistical trigger (docs/risk-tiers.md): with at least ``confidence_min_trades`` settled trades in the window, probation as soon as the probability that the strategy's true
+  # mean ``net_r`` is below ``min_expectancy_r`` reaches ``confidence`` (normal posterior, prior N(0, prior_sd_r^2)). It only ever adds an earlier way in, never removes the
+  # ``min_trades`` rule above. ``confidence`` 1.0 switches it off.
+  confidence: float = 0.90
+  confidence_min_trades: int = 8
+  prior_sd_r: float = 0.5
   # Owner list (16 Dec 2026): catalog ids that start on probation whatever their settled history says, and leave it the way any strategy does (``recover_trades`` settled
   # trades whose own mean ``net_r`` is not negative) or when the owner removes them from the list.
   probation_strategies: tuple[str, ...] = ()
@@ -121,7 +127,7 @@ def _multiplier(name: str, value: Any) -> float:
 
 
 def parse_tiers(section: Any) -> TierSettings:
-  keys = ("mode", "window_trades", "min_trades", "min_expectancy_r", "probation_multiplier", "recover_trades", "probation_strategies")
+  keys = ("mode", "window_trades", "min_trades", "min_expectancy_r", "probation_multiplier", "recover_trades", "probation_strategies", "confidence", "confidence_min_trades", "prior_sd_r")
   values = _section(section, "live_risk_tiers", keys)
   defaults = TierSettings()
   window = _count("live_risk_tiers.window_trades", values.get("window_trades", defaults.window_trades))
@@ -131,6 +137,15 @@ def parse_tiers(section: Any) -> TierSettings:
     raise GateConfigError(f"live_risk_tiers needs window_trades >= min_trades >= 5, got {window} and {minimum}")
   if not 1 <= recover <= window:
     raise GateConfigError(f"live_risk_tiers.recover_trades must be between 1 and window_trades, got {recover}")
+  confidence = _number("live_risk_tiers.confidence", values.get("confidence", defaults.confidence))
+  if not 0.5 < confidence <= 1.0:
+    raise GateConfigError(f"live_risk_tiers.confidence must be in (0.5, 1], got {confidence}")
+  confidence_min = _count("live_risk_tiers.confidence_min_trades", values.get("confidence_min_trades", min(defaults.confidence_min_trades, window)))
+  if not 5 <= confidence_min <= window:
+    raise GateConfigError(f"live_risk_tiers.confidence_min_trades must be between 5 and window_trades, got {confidence_min}")
+  prior_sd = _number("live_risk_tiers.prior_sd_r", values.get("prior_sd_r", defaults.prior_sd_r))
+  if not prior_sd > 0:
+    raise GateConfigError(f"live_risk_tiers.prior_sd_r must be above 0, got {prior_sd}")
   listed = values.get("probation_strategies", ())
   if not isinstance(listed, (list, tuple)) or any(not isinstance(item, str) or not item for item in listed) or len(set(listed)) != len(listed):
     raise GateConfigError(f"live_risk_tiers.probation_strategies must be a list of distinct strategy ids, got {listed!r}")
@@ -147,6 +162,9 @@ def parse_tiers(section: Any) -> TierSettings:
     min_expectancy_r=_number("live_risk_tiers.min_expectancy_r", values.get("min_expectancy_r", defaults.min_expectancy_r)),
     probation_multiplier=_multiplier("live_risk_tiers.probation_multiplier", values.get("probation_multiplier", defaults.probation_multiplier)),
     recover_trades=recover,
+    confidence=confidence,
+    confidence_min_trades=confidence_min,
+    prior_sd_r=prior_sd,
   )
 
 
@@ -188,12 +206,29 @@ class Tier:
   win_rate: float | None
   net_r: float
   since: int | None  # close time of the trade at which the strategy entered probation
+  p_below: float | None = None  # P(true mean net_r < min_expectancy_r) of the window, None below confidence_min_trades
 
   def to_dict(self) -> dict:
     return {
       "tier": self.tier, "multiplier": self.multiplier, "n": self.n, "expectancy_r": self.expectancy_r, "win_rate": self.win_rate,
-      "net_r": round(self.net_r, 3), "since": self.since,
+      "net_r": round(self.net_r, 3), "since": self.since, "p_below": None if self.p_below is None else round(self.p_below, 3),
     }
+
+
+SD_FLOOR_R = 0.1  # a run of identical results has sd 0: never treat it as infinite certainty
+
+
+def p_mean_below(window: Sequence[float], threshold: float, prior_sd: float) -> float | None:
+  """P(true mean < threshold) for the R results of a window: the mean has a normal posterior with precision 1/prior_sd^2 + n/s^2 and mean (n m / s^2) / precision (prior N(0, prior_sd^2), s the
+  sample standard deviation floored at SD_FLOOR_R). None with fewer than two results."""
+  n = len(window)
+  if n < 2:
+    return None
+  m = sum(window) / n
+  s = max(math.sqrt(sum((x - m) ** 2 for x in window) / (n - 1)), SD_FLOOR_R)
+  precision = 1 / prior_sd**2 + n / s**2
+  posterior_mean = (n * m / s**2) / precision
+  return 0.5 * math.erfc(-(threshold - posterior_mean) * math.sqrt(precision) / math.sqrt(2))
 
 
 def evaluate(trades: Sequence[tuple[int, float]], config: TierSettings, *, forced: bool = False) -> Tier:
@@ -209,7 +244,12 @@ def evaluate(trades: Sequence[tuple[int, float]], config: TierSettings, *, force
   for i in range(len(results)):
     if probation_from is None:
       window = results[max(epoch, i + 1 - config.window_trades): i + 1]
-      if len(window) >= config.min_trades and sum(window) / len(window) < config.min_expectancy_r:
+      by_mean = len(window) >= config.min_trades and sum(window) / len(window) < config.min_expectancy_r
+      by_confidence = False
+      if config.confidence < 1.0 and len(window) >= config.confidence_min_trades:
+        p = p_mean_below(window, config.min_expectancy_r, config.prior_sd_r)
+        by_confidence = p is not None and p >= config.confidence
+      if by_mean or by_confidence:
         probation_from, entered_at, ever_probation = i + 1, int(trades[i][0]), True
     else:
       after = results[probation_from: i + 1]
@@ -225,8 +265,9 @@ def evaluate(trades: Sequence[tuple[int, float]], config: TierSettings, *, force
     tier, multiplier = NEW, 1.0
   else:
     tier, multiplier = FULL, 1.0
+  p_below = p_mean_below(window, config.min_expectancy_r, config.prior_sd_r) if len(window) >= config.confidence_min_trades else None
   return Tier(tier, multiplier, len(window), None if expectancy is None else round(expectancy, 4),
-              None if win_rate is None else round(win_rate, 1), sum(window), entered_at)
+              None if win_rate is None else round(win_rate, 1), sum(window), entered_at, p_below)
 
 
 def configured_version(strategy_id: str) -> str:

@@ -46,6 +46,7 @@ with open(os.path.join(os.path.dirname(__file__), "fixtures", "f1_stale_fills_xa
   TRADES = json.load(handle)["trades"]
 BUY = next(t for t in TRADES if t["strategy"] == "FVG" and t["direction"] == "BUY")
 CFG = gate.TierSettings()
+LEGACY = dataclasses.replace(CFG, confidence=1.0)  # the min_trades rule alone, as shipped on 16 Dec
 NOW = 1_800_000_000  # a Tuesday in January 2027, 12:00 UTC-ish; only the roll arithmetic matters
 
 
@@ -103,10 +104,41 @@ class TierTests(unittest.TestCase):
     tier = gate.evaluate(series(*[0.02] * 30), CFG)
     self.assertEqual((tier.tier, tier.multiplier), ("full", 1.0))
 
-  def test_fourteen_losses_are_still_new_and_full_size(self):
-    tier = gate.evaluate(series(*[-1.0] * 14), CFG)
+  def test_fourteen_losses_are_still_new_and_full_size_by_the_min_trades_rule_alone(self):
+    tier = gate.evaluate(series(*[-1.0] * 14), LEGACY)
     self.assertEqual((tier.tier, tier.multiplier, tier.n), ("new", 1.0, 14))
-    self.assertEqual(gate.evaluate(series(*[-1.0] * 15), CFG).tier, "probation")
+    self.assertEqual(gate.evaluate(series(*[-1.0] * 15), LEGACY).tier, "probation")
+
+  def test_confidence_puts_a_clearly_losing_strategy_on_probation_before_fifteen_trades(self):
+    # the posterior of eight stops in a row: mean -1.0, sd floored at 0.1R, so P(true mean < 0) is 1
+    losing = gate.evaluate(series(*[-1.0] * 8), CFG)
+    self.assertEqual((losing.tier, losing.multiplier, losing.n), ("probation", 0.25, 8))
+    self.assertGreaterEqual(losing.p_below, 0.99)
+    self.assertEqual(gate.evaluate(series(*[-1.0] * 7), CFG).tier, "new")  # below confidence_min_trades nothing is judged
+    # a noisy record with a slightly negative mean is not evidence: the min_trades rule alone would decide at 15, the posterior does not
+    noisy = gate.evaluate(series(*[-1.0, 0.9] * 7), CFG)
+    self.assertEqual(noisy.tier, "new")
+    self.assertLess(noisy.p_below, 0.9)
+    self.assertEqual(gate.evaluate(series(*[-1.0, 0.9] * 7 + [-1.0]), CFG).tier, "probation")  # and at 15 the old rule still applies
+
+  def test_the_posterior_matches_the_formula(self):
+    window = [-1.0, 0.5, -1.0, 0.35, -0.2, 0.4, -1.0, 0.3]
+    n, m = len(window), sum(window) / len(window)
+    s = (sum((x - m) ** 2 for x in window) / (n - 1)) ** 0.5
+    precision = 1 / 0.5**2 + n / s**2
+    mean = (n * m / s**2) / precision
+    z = (0 - mean) * precision**0.5
+    expected = 0.5 * (1 + math.erf(z / 2**0.5))
+    self.assertAlmostEqual(gate.p_mean_below(window, 0.0, 0.5), expected, places=12)
+    self.assertIsNone(gate.p_mean_below([1.0], 0.0, 0.5))
+    self.assertAlmostEqual(gate.p_mean_below([0.35] * 9, 0.0, 0.5), 0.0, places=6)  # identical wins: the sd floor keeps it finite, and the answer is "not below zero"
+
+  def test_confidence_can_be_switched_off_and_is_validated(self):
+    self.assertEqual(gate.evaluate(series(*[-1.0] * 8), LEGACY).tier, "new")
+    for bad in ({"confidence": 0.5}, {"confidence": 1.5}, {"confidence_min_trades": 4}, {"confidence_min_trades": 31}, {"prior_sd_r": 0}):
+      with self.assertRaises(gate.GateConfigError, msg=bad):
+        gate.parse_tiers(bad)
+    self.assertEqual(gate.parse_tiers({"confidence": 1.0}).confidence, 1.0)
 
   def test_only_the_last_window_counts(self):
     self.assertEqual(gate.evaluate(series(*([-1.0] * 40 + [0.5] * 30)), CFG).tier, "full")  # probation while losing, recovered by ten good trades
@@ -464,7 +496,7 @@ class PlanTests(unittest.IsolatedAsyncioTestCase):
 
   async def test_a_full_and_a_new_strategy_trade_at_full_size(self):
     _, full, _ = await self.publish(rows_for("fvg", "XAU", [0.02] * 30))
-    _, new, _ = await self.publish(rows_for("fvg", "XAU", [-1.0] * 14))
+    _, new, _ = await self.publish(rows_for("fvg", "XAU", [-1.0, 0.9] * 7))
     _, nothing, _ = await self.publish(None)
     for plans in (full, new, nothing):
       self.assertEqual(Decimal(plans[0]["risk"]["risk_percent"]), Decimal(nothing[0]["risk"]["risk_percent"]))
