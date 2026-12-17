@@ -23,7 +23,7 @@ import (
 const ID strategy.StrategyID = "round_number"
 
 // Version is the Round Number technical contract version.
-const Version = "v1"
+const Version = "v2"
 
 type Strategy struct {
 	strategyutil.RefusalCounter
@@ -197,6 +197,21 @@ func (s *Strategy) candidate(ctx *analysiscontext.MarketContext, setup Setup) (o
 	model := quality.New(QualityModel)
 	model.Measure("technical_rr", setup.TechnicalRR)
 	model.Measure("technical_risk_pips", setup.RiskPips)
+	model.Measure("threshold_stop_buffer_pips", setup.StopBufferPips)
+	model.Measure("threshold_stop_buffer_atr", setup.StopBufferATR)
+	if setup.Kind == KindSweepReclaim {
+		model.Measure("threshold_sweep_pips", setup.SweepThresholdPips)
+		model.Measure("threshold_sweep_atr", setup.SweepThresholdATR)
+		model.Measure("threshold_sweep_ceiling_pips", setup.SweepCeilingPips)
+		model.Measure("threshold_sweep_ceiling_atr", setup.SweepCeilingATR)
+		model.Measure("threshold_reclaim_pips", setup.ReclaimThresholdPips)
+		model.Measure("threshold_reclaim_atr", setup.ReclaimThresholdATR)
+	} else {
+		model.Measure("threshold_break_pips", setup.BreakThresholdPips)
+		model.Measure("threshold_break_atr", setup.BreakThresholdATR)
+		model.Measure("threshold_retest_tolerance_pips", setup.RetestToleranceThresholdPips)
+		model.Measure("threshold_retest_tolerance_atr", setup.RetestToleranceThresholdATR)
+	}
 	code, momentum, has := strategyutil.SessionMomentumEvidence(ctx, setup.ConfirmedAt, setup.Direction, s.cfg.SessionMomentumMinimumATR)
 	if has {
 		model.Measure("session_momentum_atr", momentum)

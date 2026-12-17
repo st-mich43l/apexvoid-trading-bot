@@ -951,7 +951,12 @@ analysis:
     round_number:
       # v1 (docs/strategies/round_number.md): stop runs at gold handles (Osler 2003/2005). The stop orders cluster just beyond a round number: a trade
       # through the band that is taken straight back is a stop run to fade, one that is accepted is a cascade to trade on the retest. Scoped to XAU.
-      version: v1
+      # v2 (PR-MATH1, owner rule 17 Dec 2026): no hand-picked pip number. Each of the sweep depth floor and ceiling, the reclaim buffer, the break buffer, the retest
+      # tolerance and the stop buffer is max(<key>_atr x M5 ATR, <key>_spread_multiple x spread), the ATR multiple measured on closed bars of five symbols (noise_calibration 17 Dec 2026 (docs/research/math1/report.md)):
+      # minimum_sweep Youden J depth of sweeps that reversed, maximum_sweep their q95, minimum_reclaim the Youden J reclaim depth, break_buffer and retest_tolerance the Youden J
+      # close beyond a level that stays beyond it (a close further below the handle than that is a failed break), stop_buffer the q90 wick that held beyond a swing.
+      # The spread is the instrument's calibrated one (the engine has no quote). entry_band_pips stays: it is the owner's 30-pip XAU minimum entry zone.
+      version: v2
       enabled: true
       symbols: [XAU]
       handle_step: 10.0
@@ -959,10 +964,14 @@ analysis:
       max_handle_distance_atr: 3.0
       atr_length: 14
       atr_window_bars: 140
-      # Setup A: sweep the handle by 5 to 40 pips, close back through it, then an M5 structure shift.
-      minimum_sweep_pips: 5.0
-      maximum_sweep_pips: 40.0
-      minimum_reclaim_pips: 2.0
+      # Setup A: sweep the handle by the noise-calibrated depth (min 0.16 ATR, max 1.39 ATR, floors of one spread), close back through it, then an M5 structure shift.
+      # Pooled M5 intervals (Wilder ATR): minimum_sweep n=20082, 90% interval 0.15-0.30 (Wilder); maximum_sweep n=8957, 90% interval 1.35-1.44 (Wilder); minimum_reclaim n=20082, 90% interval 0.12-0.31 (Wilder).
+      minimum_sweep_atr: 0.16
+      minimum_sweep_spread_multiple: 1.0
+      maximum_sweep_atr: 1.39
+      maximum_sweep_spread_multiple: 1.0
+      minimum_reclaim_atr: 0.27
+      minimum_reclaim_spread_multiple: 1.0
       reclaim_max_bars: 3
       acceptance_closes: 2
       confirmation_mode: mss
@@ -977,15 +986,18 @@ analysis:
       # entry_zone_below_minimum_width after ZL-1 (33 a week on the production bars; 6 published in total, none since 11 Nov). Replay: 0 -> 18 candidates a week.
       entry_band_pips: 30.0
       # Setup B: a forceful close through the handle, accepted by closes beyond it, the first retest rejected.
-      break_buffer_pips: 10.0
+      # break_buffer and retest_tolerance: the close beyond the handle that is a real break, 0.56 ATR (pooled M5, n=41003, 90% interval 0.51-0.76 (Wilder)).
+      break_buffer_atr: 0.56
+      break_buffer_spread_multiple: 1.0
       minimum_break_body_ratio: 0.6
       minimum_break_range_atr: 1.2
       retest_max_bars: 12
-      retest_tolerance_pips: 5.0
+      retest_tolerance_atr: 0.56
+      retest_tolerance_spread_multiple: 1.0
       displacement_grade_atr: 1.0
       minimum_wick_ratio: 0.4
-      stop_buffer_pips: 5.0
-      stop_buffer_atr: 0.10
+      stop_buffer_atr: 1.05
+      stop_buffer_spread_multiple: 1.0
       minimum_target_r: 1.0
       expiry_hours: 2
       # Evidence only (strategyutil.SessionMomentum): London's net move in M15 ATR, read for what is confirmed during New York.
@@ -996,7 +1008,10 @@ analysis:
       # v3 (S5, owner rule 2 Dec 2026): every non-scalp XAU entry zone is at least 30 pips. The entry band is centred on the level (+/- half), so entry_band_pips IS the zone
       # width: 20 was refused by the engine as entry_zone_below_minimum_width. The loader now fails a configured entry_band_pips below the injected instrument minimum
       # (entry_band_minimum_check, default true). ROLLBACK: entry_band_pips: 20, version: v2 and entry_band_minimum_check: false (the candidate id carries the code's v3).
-      version: v3
+      # v4 (PR-MATH1, owner rule 17 Dec 2026): the sweep depth floor, the reclaim buffer and the stop buffer are max(<key>_atr x M5 ATR, <key>_spread_multiple x spread), the
+      # ATR multiples measured on closed bars of five symbols (noise_calibration 17 Dec 2026 (docs/research/math1/report.md)): minimum_sweep the Youden J depth of sweeps that reversed (n=20082, 90% interval 0.15-0.30 (Wilder)),
+      # minimum_reclaim the Youden J reclaim depth (n=20082, 90% interval 0.12-0.31 (Wilder)), stop_buffer the q90 wick that held beyond a swing (n=6004, 90% interval 1.02-1.09 (Wilder)). Spread: the instrument's calibrated one.
+      version: v4
       enabled: true
       symbols: [XAU]
       atr_length: 14
@@ -1005,10 +1020,10 @@ analysis:
       # M15 ATR at London open is deflated by the Asia session; live Asia ranges 29 Oct-4 Nov were 5.6-7.6 of it (6.0 refused them as range_too_wide)
       maximum_range_atr: 9.0
       active_window_hours: 7
-      minimum_sweep_pips: 3.0
-      minimum_sweep_atr: 0.10
-      minimum_reclaim_pips: 1.0
-      minimum_reclaim_atr: 0.05
+      minimum_sweep_atr: 0.16
+      minimum_sweep_spread_multiple: 1.0
+      minimum_reclaim_atr: 0.27
+      minimum_reclaim_spread_multiple: 1.0
       reclaim_max_bars: 6
       structure_pivot_bars: 2
       structure_lookback_bars: 24
@@ -1025,8 +1040,8 @@ analysis:
       displacement_grade_atr: 1.0
       minimum_wick_ratio: 0.4
       measured_move_fraction: 0.5
-      stop_buffer_pips: 5.0
-      stop_buffer_atr: 0.10
+      stop_buffer_atr: 1.05
+      stop_buffer_spread_multiple: 1.0
       minimum_target_r: 1.0
       expiry_hours: 4
       session_momentum_minimum_atr: 1.0

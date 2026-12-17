@@ -1,8 +1,6 @@
 package strategyutil
 
 import (
-	"math"
-
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/indicator"
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/market"
 )
@@ -33,19 +31,22 @@ const (
 	levelBarSeconds              int64 = 300
 )
 
-// LevelSweepParams are the thresholds of a sweep episode. Prices are price units; pips are converted with PipSize.
+// LevelSweepParams are the thresholds of a sweep episode. Prices are price units. PR-MATH1: each of the sweep depth floor, its ceiling and the reclaim buffer is
+// NoiseThreshold(k x ATR of the bar, multiple x SpreadPrice): the k values come from the noise calibration, the spread is the instrument's calibrated one (price,
+// not pips; 0 = no spread floor). A ceiling with both terms zero is no ceiling.
 type LevelSweepParams struct {
-	PipSize                          float64
-	MinSweepPips, MinSweepATR        float64
-	MaxSweepPips                     float64 // 0: no ceiling
-	MinReclaimPips, MinReclaimATR    float64
-	ReclaimMaxBars, AcceptanceCloses int
-	PivotBars, LookbackBars          int
-	MSSMaxBars                       int
-	MinMSSBody, MinMSSDisplacement   float64
-	MinMSSCloseStrength              float64
-	ConfirmationMaxAge               int
-	MinWickRatio                     float64
+	PipSize                                 float64
+	SpreadPrice                             float64
+	MinSweepATR, MinSweepSpreadMultiple     float64
+	MaxSweepATR, MaxSweepSpreadMultiple     float64 // 0, 0: no ceiling
+	MinReclaimATR, MinReclaimSpreadMultiple float64
+	ReclaimMaxBars, AcceptanceCloses        int
+	PivotBars, LookbackBars                 int
+	MSSMaxBars                              int
+	MinMSSBody, MinMSSDisplacement          float64
+	MinMSSCloseStrength                     float64
+	ConfirmationMaxAge                      int
+	MinWickRatio                            float64
 	// RequireOrigin demands the candle before the sweep closed on the origin side of the level (above it, in the bullish orientation): the
 	// price came from there, so the excursion is a run through the level and not a market that already lives beyond it.
 	RequireOrigin bool
@@ -63,6 +64,10 @@ type LevelEpisode struct {
 	WickRejection bool
 	// Depth is how far past the level the manipulation went (price units).
 	Depth float64
+	// The thresholds this episode was judged by, resolved at its own bars (price units, and the ATR they were resolved on): the sweep floor and the ceiling (0 = none)
+	// at the sweep candle, the reclaim buffer at the reclaim candle. Published as evidence (threshold_sweep_pips, threshold_sweep_atr, ...).
+	SweepThreshold, SweepCeiling, ReclaimThreshold float64
+	SweepATR, ReclaimATR                           float64
 }
 
 // LevelRejection is a real excursion through the level that a rule refused.
@@ -111,7 +116,7 @@ func FindLevelSweeps(bars []market.Candle, atr *indicator.WilderWindow, level fl
 		if !ok {
 			return 0, false
 		}
-		return math.Max(p.MinSweepPips*p.PipSize, p.MinSweepATR*a), true
+		return NoiseThreshold(p.MinSweepATR, a, p.MinSweepSpreadMultiple, p.SpreadPrice), true
 	}
 	for i := from; i <= to; {
 		thr, ok := threshold(i)
@@ -146,19 +151,19 @@ const (
 
 func runSweep(bars []market.Candle, atr *indicator.WilderWindow, pivots []int, level float64, s0 int, p LevelSweepParams) (LevelEpisode, episodeKind, string, int) {
 	asOf := len(bars) - 1
-	pip := p.PipSize
 
 	// Reclaim: a completed close back above the level (by the buffer) inside the window. A run of closes below it for AcceptanceCloses candles
 	// before that is acceptance: the market is not taking the stop orders back, it is moving through them (the break setups are for that).
 	r, below := -1, 0
+	reclaimATR := 0.0
 	for j := s0; j <= asOf && barsBetween(bars, s0, j) <= p.ReclaimMaxBars; j++ {
 		a, ok := atr.At(j)
 		if !ok {
 			return LevelEpisode{}, episodeVoid, LevelReasonATRUnavailable, j + 1
 		}
-		buffer := math.Max(p.MinReclaimPips*pip, p.MinReclaimATR*a)
+		buffer := NoiseThreshold(p.MinReclaimATR, a, p.MinReclaimSpreadMultiple, p.SpreadPrice)
 		if bars[j].Close >= level+buffer {
-			r = j
+			r, reclaimATR = j, a
 			break
 		}
 		if bars[j].Close < level {
@@ -191,7 +196,9 @@ func runSweep(bars []market.Candle, atr *indicator.WilderWindow, pivots []int, l
 		}
 	}
 	depth := level - bars[extreme].Low
-	if p.MaxSweepPips > 0 && depth > p.MaxSweepPips*pip {
+	sweepATR, _ := atr.At(s0)
+	ceiling := NoiseThreshold(p.MaxSweepATR, sweepATR, p.MaxSweepSpreadMultiple, p.SpreadPrice)
+	if ceiling > 0 && depth > ceiling {
 		return LevelEpisode{}, episodeVoid, LevelReasonSweepTooDeep, r + 1
 	}
 	wick := false
@@ -230,6 +237,8 @@ func runSweep(bars []market.Candle, atr *indicator.WilderWindow, pivots []int, l
 		return LevelEpisode{
 			Sweep: s0, Reclaim: r, Confirm: j, Extreme: extreme, ShiftLevel: shift, ShiftPivot: pivot,
 			BodyRatio: body, DisplacementATR: displacement, CloseStrength: strength, WickRejection: wick, Depth: depth,
+			SweepThreshold: NoiseThreshold(p.MinSweepATR, sweepATR, p.MinSweepSpreadMultiple, p.SpreadPrice), SweepCeiling: ceiling, SweepATR: sweepATR,
+			ReclaimThreshold: NoiseThreshold(p.MinReclaimATR, reclaimATR, p.MinReclaimSpreadMultiple, p.SpreadPrice), ReclaimATR: reclaimATR,
 		}, episodeConfirmed, "", 0
 	}
 	if barsBetween(bars, r, asOf) < p.MSSMaxBars {

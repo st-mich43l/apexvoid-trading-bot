@@ -14,10 +14,14 @@ type Config struct {
 	ATRLength, ATRWindowBars                    int
 
 	// Setup A: the stop run.
-	MinimumSweepPips, MaximumSweepPips float64
-	MinimumReclaimPips                 float64
-	ReclaimMaxBars, AcceptanceCloses   int
-	ConfirmationMode                   string
+	// PR-MATH1: each of these is max(k x ATR, spread multiple x spread) (strategyutil.NoiseThreshold). The k (..._atr) are measured on closed bars
+	// (algo-bot/scripts/noise_calibration.py); SpreadPips is the instrument's calibrated spread (injected spread_pips; the engine has no quote).
+	MinimumSweepATR, MinimumSweepSpreadMultiple     float64
+	MaximumSweepATR, MaximumSweepSpreadMultiple     float64
+	MinimumReclaimATR, MinimumReclaimSpreadMultiple float64
+	SpreadPips                                      float64
+	ReclaimMaxBars, AcceptanceCloses                int
+	ConfirmationMode                                string
 	// CandleConfirmationOptional (analysis.require_candle_confirmation: false) applies to the accepted-break retest kind only: the first retest
 	// candle is the trigger. The sweep/reclaim/structure-shift kind is formation and is unchanged.
 	CandleConfirmationOptional bool
@@ -30,18 +34,19 @@ type Config struct {
 	ConfirmationMaxAgeBars     int
 
 	// Setup B: the accepted break.
-	EntryBandPips, BreakBufferPips float64
-	MinimumBreakBodyRatio          float64
-	MinimumBreakRangeATR           float64
-	RetestMaxBars                  int
-	RetestTolerancePips            float64
-	DisplacementGradeATR           float64
+	EntryBandPips                                     float64 // the owner's 30-pip XAU minimum entry zone: a definition, not a noise threshold
+	BreakBufferATR, BreakBufferSpreadMultiple         float64
+	MinimumBreakBodyRatio                             float64
+	MinimumBreakRangeATR                              float64
+	RetestMaxBars                                     int
+	RetestToleranceATR, RetestToleranceSpreadMultiple float64
+	DisplacementGradeATR                              float64
 
-	MinimumWickRatio float64
-	StopBufferPips   float64
-	StopBufferATR    float64
-	MinimumTargetR   float64
-	ExpiryHours      float64
+	MinimumWickRatio         float64
+	StopBufferSpreadMultiple float64
+	StopBufferATR            float64
+	MinimumTargetR           float64
+	ExpiryHours              float64
 
 	SessionMomentumMinimumATR float64
 	PipSize                   float64
@@ -56,12 +61,14 @@ func parseConfig(params map[string]any) (Config, error) {
 	var c Config
 	err := strategyutil.ParseNumbers("round_number", params, map[string]*float64{
 		"handle_step": &c.HandleStep, "major_step": &c.MajorStep, "max_handle_distance_atr": &c.MaxHandleDistanceATR,
-		"minimum_sweep_pips": &c.MinimumSweepPips, "maximum_sweep_pips": &c.MaximumSweepPips, "minimum_reclaim_pips": &c.MinimumReclaimPips,
+		"minimum_sweep_atr": &c.MinimumSweepATR, "minimum_sweep_spread_multiple": &c.MinimumSweepSpreadMultiple,
+		"maximum_sweep_atr": &c.MaximumSweepATR, "maximum_sweep_spread_multiple": &c.MaximumSweepSpreadMultiple,
+		"minimum_reclaim_atr": &c.MinimumReclaimATR, "minimum_reclaim_spread_multiple": &c.MinimumReclaimSpreadMultiple, "spread_pips": &c.SpreadPips,
 		"minimum_mss_body_ratio": &c.MinimumMSSBodyRatio, "minimum_mss_displacement_atr": &c.MinimumMSSDisplacementATR,
 		"minimum_mss_close_strength": &c.MinimumMSSCloseStrength,
-		"entry_band_pips":            &c.EntryBandPips, "break_buffer_pips": &c.BreakBufferPips, "minimum_break_body_ratio": &c.MinimumBreakBodyRatio,
-		"minimum_break_range_atr": &c.MinimumBreakRangeATR, "retest_tolerance_pips": &c.RetestTolerancePips, "displacement_grade_atr": &c.DisplacementGradeATR,
-		"minimum_wick_ratio": &c.MinimumWickRatio, "stop_buffer_pips": &c.StopBufferPips, "stop_buffer_atr": &c.StopBufferATR,
+		"entry_band_pips":            &c.EntryBandPips, "break_buffer_atr": &c.BreakBufferATR, "break_buffer_spread_multiple": &c.BreakBufferSpreadMultiple, "minimum_break_body_ratio": &c.MinimumBreakBodyRatio,
+		"minimum_break_range_atr": &c.MinimumBreakRangeATR, "retest_tolerance_atr": &c.RetestToleranceATR, "retest_tolerance_spread_multiple": &c.RetestToleranceSpreadMultiple, "displacement_grade_atr": &c.DisplacementGradeATR,
+		"minimum_wick_ratio": &c.MinimumWickRatio, "stop_buffer_spread_multiple": &c.StopBufferSpreadMultiple, "stop_buffer_atr": &c.StopBufferATR,
 		"minimum_target_r": &c.MinimumTargetR, "expiry_hours": &c.ExpiryHours,
 		"session_momentum_minimum_atr": &c.SessionMomentumMinimumATR, "pip_size": &c.PipSize,
 	}, map[string]*int{
@@ -92,9 +99,11 @@ func (c Config) validate() error {
 		return fmt.Errorf("round_number: max_handle_distance_atr must be > 0")
 	case c.ATRLength < 2 || c.ATRWindowBars < c.ATRLength+1:
 		return fmt.Errorf("round_number: atr_length must be >= 2 and atr_window_bars must exceed it")
-	case c.MinimumSweepPips <= 0 || c.MaximumSweepPips < c.MinimumSweepPips:
-		return fmt.Errorf("round_number: minimum_sweep_pips must be > 0 and maximum_sweep_pips >= it")
-	case c.MinimumReclaimPips < 0 || c.ReclaimMaxBars < 0 || c.ReclaimMaxBars > 24 || c.AcceptanceCloses < 1:
+	case c.MinimumSweepATR < 0 || c.MinimumSweepSpreadMultiple < 0 || c.MinimumSweepATR == 0 && c.MinimumSweepSpreadMultiple == 0 || c.SpreadPips < 0:
+		return fmt.Errorf("round_number: a sweep needs a positive minimum penetration (minimum_sweep_atr or minimum_sweep_spread_multiple) and a non-negative spread_pips")
+	case c.MaximumSweepATR < c.MinimumSweepATR || c.MaximumSweepSpreadMultiple < c.MinimumSweepSpreadMultiple || c.MaximumSweepATR == 0 && c.MaximumSweepSpreadMultiple == 0:
+		return fmt.Errorf("round_number: maximum_sweep_atr and maximum_sweep_spread_multiple must be at least the minimums")
+	case c.MinimumReclaimATR < 0 || c.MinimumReclaimSpreadMultiple < 0 || c.ReclaimMaxBars < 0 || c.ReclaimMaxBars > 24 || c.AcceptanceCloses < 1:
 		return fmt.Errorf("round_number: invalid reclaim window or acceptance_closes")
 	case c.ConfirmationMode != "mss":
 		return fmt.Errorf("round_number: confirmation_mode must be %q", "mss")
@@ -104,16 +113,16 @@ func (c Config) validate() error {
 		return fmt.Errorf("round_number: invalid mss_max_bars or confirmation_max_age_bars")
 	case c.MinimumMSSBodyRatio < 0 || c.MinimumMSSBodyRatio > 1 || c.MinimumMSSCloseStrength < 0 || c.MinimumMSSCloseStrength > 1 || c.MinimumMSSDisplacementATR < 0:
 		return fmt.Errorf("round_number: invalid MSS quality thresholds")
-	case c.EntryBandPips <= 0 || c.BreakBufferPips < 0 || c.RetestTolerancePips < 0:
-		return fmt.Errorf("round_number: entry_band_pips must be > 0 and the break/retest pips >= 0")
+	case c.EntryBandPips <= 0 || c.BreakBufferATR < 0 || c.BreakBufferSpreadMultiple < 0 || c.RetestToleranceATR < 0 || c.RetestToleranceSpreadMultiple < 0:
+		return fmt.Errorf("round_number: entry_band_pips must be > 0 and the break buffer and retest tolerance terms >= 0")
 	case c.MinimumBreakBodyRatio < 0 || c.MinimumBreakBodyRatio > 1 || c.MinimumBreakRangeATR < 0 || c.DisplacementGradeATR < 0:
 		return fmt.Errorf("round_number: invalid break thresholds")
 	case c.RetestMaxBars < 1:
 		return fmt.Errorf("round_number: retest_max_bars must be >= 1")
 	case c.MinimumWickRatio < 0 || c.MinimumWickRatio > 1:
 		return fmt.Errorf("round_number: minimum_wick_ratio must be in [0, 1]")
-	case c.StopBufferPips < 0 || c.StopBufferATR < 0 || c.StopBufferPips == 0 && c.StopBufferATR == 0:
-		return fmt.Errorf("round_number: a stop needs a positive buffer (pips or ATR)")
+	case c.StopBufferSpreadMultiple < 0 || c.StopBufferATR < 0 || c.StopBufferSpreadMultiple == 0 && c.StopBufferATR == 0:
+		return fmt.Errorf("round_number: a stop needs a positive buffer (stop_buffer_atr or stop_buffer_spread_multiple)")
 	case c.MinimumTargetR <= 0 || c.ExpiryHours <= 0 || c.PipSize <= 0 || c.SessionMomentumMinimumATR < 0:
 		return fmt.Errorf("round_number: minimum_target_r, expiry_hours and pip_size must be > 0")
 	case c.TradingDayRolloverHour < 0 || c.TradingDayRolloverHour > 23:

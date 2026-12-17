@@ -23,7 +23,7 @@ import (
 const ID strategy.StrategyID = "asia_range"
 
 // Version is the Asia Range technical contract version.
-const Version = "v3"
+const Version = "v4"
 
 type Strategy struct {
 	strategyutil.RefusalCounter
@@ -231,6 +231,14 @@ func (s *Strategy) candidate(ctx *analysiscontext.MarketContext, setup Setup) (o
 	model.Measure("technical_rr", setup.TechnicalRR)
 	model.Measure("technical_risk_pips", setup.RiskPips)
 	model.Measure("asia_range_atr", setup.Anchor.RangeATR)
+	model.Measure("threshold_stop_buffer_pips", setup.StopBufferPips)
+	model.Measure("threshold_stop_buffer_atr", setup.StopBufferATR)
+	if setup.Kind == KindSweepReclaim {
+		model.Measure("threshold_sweep_pips", setup.SweepThresholdPips)
+		model.Measure("threshold_sweep_atr", setup.SweepThresholdATR)
+		model.Measure("threshold_reclaim_pips", setup.ReclaimThresholdPips)
+		model.Measure("threshold_reclaim_atr", setup.ReclaimThresholdATR)
+	}
 	code, momentum, has := strategyutil.SessionMomentumEvidence(ctx, setup.ConfirmedAt, setup.Direction, s.cfg.SessionMomentumMinATR)
 	if has {
 		model.Measure("session_momentum_atr", momentum)

@@ -20,16 +20,19 @@ type Config struct {
 	ActiveWindowHours                float64
 
 	// Setup A: the London raid.
-	MinimumSweepPips, MinimumSweepATR     float64
-	MinimumReclaimPips, MinimumReclaimATR float64
-	ReclaimMaxBars                        int
-	StructurePivotBars                    int
-	StructureLookbackBars                 int
-	MSSMaxBars                            int
-	MinimumMSSBodyRatio                   float64
-	MinimumMSSDisplacementATR             float64
-	MinimumMSSCloseStrength               float64
-	ConfirmationMaxAgeBars                int
+	// PR-MATH1: the sweep depth floor, the reclaim buffer and the stop buffer are each max(k x ATR, spread multiple x spread) (strategyutil.NoiseThreshold). The k
+	// (..._atr) are measured on closed bars (algo-bot/scripts/noise_calibration.py); SpreadPips is the instrument's calibrated spread (injected spread_pips).
+	MinimumSweepATR, MinimumSweepSpreadMultiple     float64
+	MinimumReclaimATR, MinimumReclaimSpreadMultiple float64
+	SpreadPips                                      float64
+	ReclaimMaxBars                                  int
+	StructurePivotBars                              int
+	StructureLookbackBars                           int
+	MSSMaxBars                                      int
+	MinimumMSSBodyRatio                             float64
+	MinimumMSSDisplacementATR                       float64
+	MinimumMSSCloseStrength                         float64
+	ConfirmationMaxAgeBars                          int
 
 	// Setup B: the London acceptance.
 	BreakBufferATR       float64 // M15 ATR units
@@ -44,7 +47,7 @@ type Config struct {
 	EntryBandMinimumCheck     bool
 	MinimumWickRatio          float64
 	MeasuredMoveFraction      float64
-	StopBufferPips            float64
+	StopBufferSpreadMultiple  float64
 	StopBufferATR             float64
 	MinimumTargetR            float64
 	ExpiryHours               float64
@@ -61,13 +64,13 @@ func parseConfig(params map[string]any) (Config, error) {
 	var c Config
 	err := strategyutil.ParseNumbers("asia_range", params, map[string]*float64{
 		"minimum_range_atr": &c.MinimumRangeATR, "maximum_range_atr": &c.MaximumRangeATR, "active_window_hours": &c.ActiveWindowHours,
-		"minimum_sweep_pips": &c.MinimumSweepPips, "minimum_sweep_atr": &c.MinimumSweepATR,
-		"minimum_reclaim_pips": &c.MinimumReclaimPips, "minimum_reclaim_atr": &c.MinimumReclaimATR,
+		"minimum_sweep_spread_multiple": &c.MinimumSweepSpreadMultiple, "minimum_sweep_atr": &c.MinimumSweepATR,
+		"minimum_reclaim_spread_multiple": &c.MinimumReclaimSpreadMultiple, "minimum_reclaim_atr": &c.MinimumReclaimATR, "spread_pips": &c.SpreadPips,
 		"minimum_mss_body_ratio": &c.MinimumMSSBodyRatio, "minimum_mss_displacement_atr": &c.MinimumMSSDisplacementATR,
 		"minimum_mss_close_strength": &c.MinimumMSSCloseStrength,
 		"break_buffer_atr":           &c.BreakBufferATR, "displacement_grade_atr": &c.DisplacementGradeATR,
 		"entry_band_pips": &c.EntryBandPips, "minimum_wick_ratio": &c.MinimumWickRatio, "measured_move_fraction": &c.MeasuredMoveFraction,
-		"stop_buffer_pips": &c.StopBufferPips, "stop_buffer_atr": &c.StopBufferATR, "minimum_target_r": &c.MinimumTargetR,
+		"stop_buffer_spread_multiple": &c.StopBufferSpreadMultiple, "stop_buffer_atr": &c.StopBufferATR, "minimum_target_r": &c.MinimumTargetR,
 		"expiry_hours": &c.ExpiryHours, "session_momentum_minimum_atr": &c.SessionMomentumMinATR, "pip_size": &c.PipSize,
 	}, map[string]*int{
 		"atr_length": &c.ATRLength, "atr_window_bars": &c.ATRWindowBars, "reclaim_max_bars": &c.ReclaimMaxBars,
@@ -110,9 +113,9 @@ func (c Config) validate() error {
 		return fmt.Errorf("asia_range: minimum_range_atr must be > 0 and maximum_range_atr above it")
 	case c.ActiveWindowHours <= 0 || c.ActiveWindowHours > 12:
 		return fmt.Errorf("asia_range: active_window_hours must be in (0, 12]")
-	case c.MinimumSweepPips < 0 || c.MinimumSweepATR < 0 || c.MinimumSweepPips == 0 && c.MinimumSweepATR == 0:
-		return fmt.Errorf("asia_range: a sweep needs a positive minimum penetration (pips or ATR)")
-	case c.MinimumReclaimPips < 0 || c.MinimumReclaimATR < 0 || c.ReclaimMaxBars < 0 || c.ReclaimMaxBars > 24:
+	case c.MinimumSweepSpreadMultiple < 0 || c.MinimumSweepATR < 0 || c.SpreadPips < 0 || c.MinimumSweepSpreadMultiple == 0 && c.MinimumSweepATR == 0:
+		return fmt.Errorf("asia_range: a sweep needs a positive minimum penetration (minimum_sweep_atr or minimum_sweep_spread_multiple) and a non-negative spread_pips")
+	case c.MinimumReclaimSpreadMultiple < 0 || c.MinimumReclaimATR < 0 || c.ReclaimMaxBars < 0 || c.ReclaimMaxBars > 24:
 		return fmt.Errorf("asia_range: invalid reclaim thresholds")
 	case c.StructurePivotBars < 1 || c.StructurePivotBars > 5 || c.StructureLookbackBars < c.StructurePivotBars+1:
 		return fmt.Errorf("asia_range: invalid structure pivot or lookback")
@@ -128,8 +131,8 @@ func (c Config) validate() error {
 		return fmt.Errorf("asia_range: entry_band_pips %v is narrower than the instrument's minimum entry zone %v pips: every setup would be refused by the engine (set entry_band_pips to at least the minimum; entry_band_minimum_check: false only for the documented rollback)", c.EntryBandPips, c.EntryZoneMinimumWidthPips)
 	case c.MeasuredMoveFraction <= 0:
 		return fmt.Errorf("asia_range: measured_move_fraction must be > 0")
-	case c.StopBufferPips < 0 || c.StopBufferATR < 0 || c.StopBufferPips == 0 && c.StopBufferATR == 0:
-		return fmt.Errorf("asia_range: a stop needs a positive buffer (pips or ATR)")
+	case c.StopBufferSpreadMultiple < 0 || c.StopBufferATR < 0 || c.StopBufferSpreadMultiple == 0 && c.StopBufferATR == 0:
+		return fmt.Errorf("asia_range: a stop needs a positive buffer (stop_buffer_atr or stop_buffer_spread_multiple)")
 	case c.MinimumTargetR <= 0 || c.ExpiryHours <= 0 || c.PipSize <= 0 || c.SessionMomentumMinATR < 0:
 		return fmt.Errorf("asia_range: minimum_target_r, expiry_hours and pip_size must be > 0")
 	}

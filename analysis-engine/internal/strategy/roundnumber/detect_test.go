@@ -18,14 +18,16 @@ import (
 
 const day0 = int64(1_699_920_000) // 2023-11-14 00:00 UTC, a multiple of 86400
 
-// production returns the committed round_number parameters with the instrument facts the engine injects.
+// production returns the v1 parameters with the instrument facts the engine injects. PR-MATH1 made every pip threshold a formula, max(k x ATR, multiple x spread):
+// these scenarios were written for v1's fixed pips, so they are expressed as the spread term alone (a 1-pip spread, the multiple is the old pip count, no ATR term),
+// which resolves to exactly the same prices. The v2 formula is tested in noise_test.go.
 func production() Config {
 	return Config{
-		HandleStep: 10, MajorStep: 50, MaxHandleDistanceATR: 3, ATRLength: 14, ATRWindowBars: 140,
-		MinimumSweepPips: 5, MaximumSweepPips: 40, MinimumReclaimPips: 2, ReclaimMaxBars: 3, AcceptanceCloses: 2, ConfirmationMode: "mss",
+		HandleStep: 10, MajorStep: 50, MaxHandleDistanceATR: 3, ATRLength: 14, ATRWindowBars: 140, SpreadPips: 1,
+		MinimumSweepSpreadMultiple: 5, MaximumSweepSpreadMultiple: 40, MinimumReclaimSpreadMultiple: 2, ReclaimMaxBars: 3, AcceptanceCloses: 2, ConfirmationMode: "mss",
 		StructurePivotBars: 2, StructureLookbackBars: 24, MSSMaxBars: 6, MinimumMSSBodyRatio: 0.5, MinimumMSSDisplacementATR: 0.5, MinimumMSSCloseStrength: 0.6,
-		ConfirmationMaxAgeBars: 2, EntryBandPips: 15, BreakBufferPips: 10, MinimumBreakBodyRatio: 0.6, MinimumBreakRangeATR: 1.2, RetestMaxBars: 12,
-		RetestTolerancePips: 5, DisplacementGradeATR: 1, MinimumWickRatio: 0.4, StopBufferPips: 5, StopBufferATR: 0.1, MinimumTargetR: 1, ExpiryHours: 2,
+		ConfirmationMaxAgeBars: 2, EntryBandPips: 15, BreakBufferSpreadMultiple: 10, MinimumBreakBodyRatio: 0.6, MinimumBreakRangeATR: 1.2, RetestMaxBars: 12,
+		RetestToleranceSpreadMultiple: 5, DisplacementGradeATR: 1, MinimumWickRatio: 0.4, StopBufferSpreadMultiple: 5, StopBufferATR: 0.1, MinimumTargetR: 1, ExpiryHours: 2,
 		SessionMomentumMinimumATR: 1, PipSize: 0.1, TradingDayRolloverHour: 21, Symbols: []string{"XAU"},
 	}
 }
