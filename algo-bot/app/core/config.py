@@ -144,6 +144,7 @@ def load_runtime_config(path: str | os.PathLike[str] | None = None) -> ConfigNod
   except EntryRiskConfigError as exc:
     raise ConfigurationError(str(exc)) from exc
   _validate_reaction_freshness(config)
+  _validate_entry_risk_geometry(config)
   # ACC1: a bad recon section fails loading, never a silently different alert threshold.
   from app.autotrade.recon import ReconConfigError, parse_recon
 
@@ -180,6 +181,26 @@ def _validate_reaction_freshness(config: ConfigNode) -> None:
     for symbol in symbols:
       freshness_settings(for_instrument(config, symbol))
   except ReactionFreshnessConfigError as exc:
+    raise ConfigurationError(str(exc)) from exc
+
+
+def _validate_entry_risk_geometry(config: ConfigNode) -> None:
+  """SL60: every instrument's effective enforced ``execution.entry_risk`` must match the ladder step and the risk-leg distance the planner really uses."""
+  from app.autotrade.risk_capped_entry import EntryRiskConfigError, entry_risk_settings, validate_entry_risk_geometry
+  from app.autotrade.xau_ladder import ladder_settings
+  from app.runtime.instruments import enabled_instruments, for_instrument
+
+  symbols = () if getattr(config, "instruments", None) is None else enabled_instruments(config)
+  try:
+    for symbol in symbols:
+      instrument = for_instrument(config, symbol)
+      risk_leg = getattr(getattr(instrument, "execution", None), "reaction_risk_leg", None)
+      validate_entry_risk_geometry(
+        entry_risk_settings(instrument),
+        ladder_spacing_pips=ladder_settings(instrument).min_spacing_pips,
+        risk_leg_pips=getattr(risk_leg, "pips_from_stop", None) if risk_leg is not None and getattr(risk_leg, "enabled", False) else None,
+      )
+  except EntryRiskConfigError as exc:
     raise ConfigurationError(str(exc)) from exc
 
 

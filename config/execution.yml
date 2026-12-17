@@ -50,18 +50,22 @@ execution:
     stop_min_pips: 40
     risk_targeted_entry_enabled: true
 
-  # RC-1: the Algo Bot's EXECUTION risk ceiling, separate from the Analysis Engine's discovery envelope (stop_envelope, which AE publishes against and keeps). The default is
-  # off: an instrument keeps every existing limit. The XAU pack turns it on (config/instruments.yml, overrides.execution.entry_risk): a standard (non-scalp) XAU plan is
-  # refined before it is rejected - the executable entry zone is the part of AE's technical zone within maximum_stop_pips of AE's structural invalidation (never stretched, the
-  # invalidation never tightened: a nearer one is moved OUT to exactly maximum_stop_pips from the shallow entry, so the three-leg ladder 50/40/30 and the risk leg 15 pips from the
-  # stop always fit; minimum_entry_zone_width_pips is 0 = off, the lever to refuse thin remainders) - and EVERY executable leg (ladder legs, the risk leg, a market fill) is held to the
-  # ceiling at planning, after rounding, in the published plan and again by the executor just before a market order. An M1 scalp keeps its own 40-pip hard cap and a
-  # one-price Trendline keeps its single price. mode: off is the whole rollback. preserve_structural_invalidation and enforce_per_leg must be true and
-  # allow_entry_zone_expansion false (the configuration refuses the other values). docs/strategies/rc1-risk-capped-entry.md.
+  # RC-1 / SL60: the Algo Bot's EXECUTION stop, separate from the Analysis Engine's discovery envelope (stop_envelope). The default is off: an instrument keeps every existing
+  # limit. The XAU pack turns it on (config/instruments.yml, overrides.execution.entry_risk). Owner rule (17 Dec 2026): a standard (non-scalp) XAU plan has a stop of EXACTLY
+  # fixed_stop_pips from its shallow leg. Structure sets the stop level (the Analysis Engine's invalidation S, never moved toward price); when structure needs a wider stop the
+  # ENTRY is recalculated, not the stop compressed and not the setup refused: (a) Go's zone within fixed_stop_pips of S keeps Go's zone and the stop moves OUT to it; (b) a
+  # zone farther than that gets its ladder at S + leg_offsets_pips (60 / 50 / 40, even deeper than Go's zone: allow_entry_beyond_zone), the risk leg risk_leg_offset_pips
+  # (15) from the stop; (c) a noise buffer S -> structure level alone wider than the fixed stop is refused noise_exceeds_fixed_stop. Every executable leg (ladder legs, the risk
+  # leg, a market fill) is held to the fixed stop at planning, after rounding, in the published plan and again by the executor just before a market order. An M1 scalp keeps
+  # its own 40-pip hard cap and a one-price Trendline keeps its single price. leg_offsets_pips is validated (3 legs, strictly decreasing, the first equal to
+  # fixed_stop_pips, one ladder step apart) and fixed_stop_pips is a whole number. mode: off is the whole rollback. preserve_structural_invalidation and enforce_per_leg must be
+  # true and allow_entry_zone_expansion false (the configuration refuses the other values). docs/strategies/sl60-fixed-stop.md.
   entry_risk:
     mode: "off"
-    refinement_enabled: true
-    maximum_stop_pips: 50
+    fixed_stop_pips: 60
+    leg_offsets_pips: [60, 50, 40]
+    risk_leg_offset_pips: 15
+    allow_entry_beyond_zone: true
     minimum_entry_zone_width_pips: 0
     preserve_structural_invalidation: true
     enforce_per_leg: true

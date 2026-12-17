@@ -53,9 +53,13 @@ def match_of(trade):
 
 
 def inside_quote(trade):
+  """A quote inside the zone, 40% of its width from the shallow edge. PR-SL60 recalculates the entry of a zone whose far side is more than 60 pips from the stop (the SELL
+  fixture: 68.9 pips) into a ladder deeper than Go's zone; a quote at the middle of Go's zone then sits in the last 35% of that ladder, where the worker holds the limit
+  entry (required_limit_side_unavailable, today's rule, unchanged). 40% is inside the zone and the recalculated ladder alike."""
   zone = trade["envelope"]["payload"]["entry"]
-  middle = round((zone["low"] + zone["high"]) / 2, 2)
-  return middle - 0.06, middle + 0.06
+  shallow, deep = (zone["high"], zone["low"]) if trade["direction"] == "BUY" else (zone["low"], zone["high"])
+  point = round(shallow + (deep - shallow) * 0.4, 2)
+  return point - 0.06, point + 0.06
 
 
 class SettingsTests(unittest.TestCase):

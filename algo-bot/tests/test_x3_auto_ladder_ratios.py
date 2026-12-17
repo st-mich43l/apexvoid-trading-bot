@@ -285,9 +285,9 @@ class VolumeFitTests(unittest.TestCase):
     self.assertEqual(([leg.leg_id for leg in old.legs], [str(leg.volume_ratio) for leg in old.legs]), (["L1", "L2"], ["0.6", "0.4"]))
 
   def test_a_real_plan_at_the_smallest_equity_keeps_the_deep_two(self):
-    # 16 Dec 2026: XAU risks 2% of equity (it was the owner equity table), so the smallest volume that carries two legs (0.02 lot) is at $708, not $200.
+    # 16 Dec 2026: XAU risks 2% of equity (it was the owner equity table), so the smallest volume that carries two legs (0.02 lot) is at $708, not $200. PR-SL60: the stop is now 60 pips (it was 50), so the same two legs need $750.
     match, spot = kl_match()
-    plan = plan_of(match, spot, account_equity=708.0)
+    plan = plan_of(match, spot, account_equity=750.0)
     self.assertEqual((plan.entry.type, [leg.leg_id for leg in plan.entry.legs], [str(leg.volume_ratio) for leg in plan.entry.legs]), ("limit_ladder", ["L2", "L3"], ["0.4", "0.6"]))
     self.assertEqual(plan.sizing.leg_ratios, (Decimal("0.4"), Decimal("0.6")))
     self.assertEqual(plan.entry.min_leg_spacing, Decimal("1.0"))
