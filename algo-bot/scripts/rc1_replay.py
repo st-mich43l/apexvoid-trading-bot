@@ -1,4 +1,4 @@
-"""RC-1 replay: the Algo Bot's real planner on real production XAU opportunities, baseline (``entry_risk.mode: off``) against RC-1 (``enforce``).
+"""RC-1 replay (the baseline-against-enforce switch still works; since PR-SL60 ``enforce`` means the 60-pip fixed stop, see scripts/sl60_replay.py for the master-against-branch comparison): the Algo Bot's real planner on real production XAU opportunities, baseline (``entry_risk.mode: off``) against RC-1 (``enforce``).
 
 Offline and read-only: it reads five exported files and writes a report. It never touches Postgres, Redis or a broker.
 
@@ -27,6 +27,7 @@ admission rules. "Admitted" therefore means "the planner would have produced a p
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import math
 import os
@@ -85,10 +86,7 @@ class _Mode:
 
     def reader(cfg):
       settings = original(cfg)
-      return settings if mode == "enforce" else rc.EntryRiskSettings(
-        mode="off", refinement_enabled=settings.refinement_enabled, maximum_stop_pips=settings.maximum_stop_pips,
-        minimum_entry_zone_width_pips=settings.minimum_entry_zone_width_pips, enforce_before_submission=settings.enforce_before_submission,
-      )
+      return settings if mode == "enforce" else dataclasses.replace(settings, mode="off")
 
     for m in self.mods:
       m.entry_risk_settings = reader
