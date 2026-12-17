@@ -179,16 +179,16 @@ class CaseTests(unittest.TestCase):
 
   # -- size and targets ------------------------------------------------------------------------------------------------------------------------------------------
 
-  def test_the_stop_is_sized_at_two_percent_of_the_sixty_pip_risk(self):
+  def test_the_stop_is_sized_at_four_percent_of_the_sixty_pip_risk(self):
     match, stop = self.zone("BUY", 90)
     pip_value = float(self.cfg.units.pip_value_per_lot)
     for equity in (3000.0, 10000.0, 50000.0):
       with self.subTest(equity=equity):
         plan = self.helper.build(match, float(stop) + 18.0, account_equity=equity)
-        self.assertEqual((plan.risk.max_group_risk_percent, plan.risk.risk_multiplier), (D("2.0"), D("1.0")), "2% in total at the stop, GATE1's multiplier on top")
-        # The ladder carries the 2% less what the risk leg loses at the same stop (its price is 15 pips above it); the executor prices every lot at the 60-pip distance.
+        self.assertEqual((plan.risk.max_group_risk_percent, plan.risk.risk_multiplier), (D("4.0"), D("1.0")), "4% in total at the stop, GATE1's multiplier on top")
+        # The ladder carries the 4% less what the risk leg loses at the same stop (its price is 15 pips above it); the executor prices every lot at the 60-pip distance.
         leg_loss_percent = 100.0 * float(plan.entry.risk_leg.lots) * float(self.pips(plan, plan.entry.risk_leg.price)) * pip_value / equity
-        self.assertAlmostEqual(float(plan.risk.risk_percent) + leg_loss_percent, 2.0, places=3)
+        self.assertAlmostEqual(float(plan.risk.risk_percent) + leg_loss_percent, 4.0, places=3)
         self.assertEqual(self.pips(plan, plan.entry.legs[0].price), 60)
 
   def test_the_targets_are_k_times_sixty_pips_from_the_first_entry_and_the_count_rule_is_unchanged(self):

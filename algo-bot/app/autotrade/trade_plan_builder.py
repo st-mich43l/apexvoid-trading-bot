@@ -156,8 +156,11 @@ def pack_risk_sizing(
   pip_size: Any,
   pip_value_per_lot: float | None = None,
   risk_scale: Decimal = Decimal("1"),
+  auto: bool = False,
 ) -> tuple[Decimal, Decimal] | None:
   """(main risk percent, total risk percent) when the instrument pack sizes by risk, else None (the owner equity table applies).
+
+  ``auto`` (the Algo Bot's own plans, ``build_trade_plan_from_strategy_match``) reads the pack's ``sizing.auto_risk_percent`` when it declares one; manual plans never do and keep ``risk_percent``.
 
   The pack's `sizing: {mode: risk, risk_percent: N}` (FX 2%) or `risk_percent_by_equity` (XAU) gives the TOTAL loss at the stop. The separately-sized risk leg's own
   loss (its lots x the distance from its price to the stop x pip value) is taken out, so the main ladder carries the remainder; the executor sizes lots =
@@ -172,6 +175,9 @@ def pack_risk_sizing(
     return None
   tiers = getattr(sizing, "risk_percent_by_equity", None)
   total = _tiered_risk_percent(tiers, account_equity) if tiers else getattr(sizing, "risk_percent", None)
+  auto_total = getattr(sizing, "auto_risk_percent", None) if auto and not tiers else None
+  if auto_total is not None:
+    total = auto_total
   if total is None or float(total) <= 0:
     return None
   total_percent = Decimal(str(total)) * risk_scale  # GATE1: the XAU risk leg's lots are scaled by the caller, so the remainder below scales with it
@@ -1214,7 +1220,7 @@ def build_trade_plan_from_strategy_match(
     None if is_scalp_plan
     else pack_risk_sizing(
       cfg_resolved, account_equity=account_equity, risk_leg=risk_leg, stop_price=stop.price, pip_size=pip_size, pip_value_per_lot=pip_value_per_lot,
-      risk_scale=risk_scale,
+      risk_scale=risk_scale, auto=True,
     )
   )
   pack_risk_sized = pack_sizing_result is not None

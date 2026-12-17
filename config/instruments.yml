@@ -207,13 +207,15 @@ instrument_packs:
     auto_entry:
       mode: scale
     # Owner decision 16 Dec 2026 (replaces the 6 Nov table of 5% tapering to 2%, which was never applied: XAU ran the owner equity table, about 7-9% of equity at the stop
-    # on a small account): a standard XAU plan risks 2% of equity, TOTAL loss at the stop. The separately-sized XAU risk leg (execution.reaction_risk_leg, its own fixed
+    # on a small account): a standard XAU plan risked 2% of equity, TOTAL loss at the stop; raised to 4% for AUTO plans only on 17 Dec 2026 (owner: max 4%, `auto_risk_percent`; manual plans 5%; the table is in docs/risk-tiers.md; the 4% is a ceiling, a stop that does not fill a lot step risks less, and below about $230 of equity the 0.01 minimum lot itself exceeds it). The separately-sized XAU risk leg (execution.reaction_risk_leg, its own fixed
     # lots) is taken out of the budget and the entry ladder carries the rest. Lots = budget / (stop pips x pip value per lot), floored to the broker step; a volume too
     # small to split across the legs collapses to fewer legs (trade_plan_builder.fit_entry_legs_to_volume). Scalps keep their own risk
     # (auto_algo.strategies.scalping.risk), the HTF swing lane its own 2%. GATE1 tiers and the day brake scale this size, never raise it.
     sizing:
       mode: risk
-      risk_percent: 2.0
+      risk_percent: 5.0
+      # Owner 17 Dec 2026: manual XAU plans risk up to 5% (risk_percent); the Algo Bot's own (auto) XAU plans up to 4%.
+      auto_risk_percent: 4.0
     # XAU is not gated by the clock: Asia earned +1240 pips of the profitable week
     # (London +296, NY +1569). No session or kill-zone gate exists; session is
     # analysis context and a quality input only.
