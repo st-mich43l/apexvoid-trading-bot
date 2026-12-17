@@ -59,7 +59,7 @@ def rows_for(strategy, symbol, values, *, start=1000):
 
 class ConfigTests(unittest.TestCase):
   def test_the_shipped_configuration_parses_and_enforces(self):
-    self.assertEqual(gate.tier_settings(), dataclasses.replace(CFG, probation_strategies=("demand", "flip_zone")))  # the owner list of 16 Dec 2026
+    self.assertEqual(gate.tier_settings(), dataclasses.replace(CFG, probation_strategies=("demand", "flip_zone", "order_block")))  # the owner list of 16-17 Dec 2026
     self.assertEqual(gate.brake_settings(), gate.BrakeSettings(mode="enforce", r=-2.0, multiplier=0.5))
 
   def test_bad_values_fail_closed(self):
@@ -144,8 +144,8 @@ class TierTests(unittest.TestCase):
 class OwnerListTests(unittest.TestCase):
   LISTED = gate.TierSettings(probation_strategies=("demand",))
 
-  def test_the_shipped_configuration_lists_demand_and_flip_zone(self):
-    self.assertEqual(gate.tier_settings().probation_strategies, ("demand", "flip_zone"))
+  def test_the_shipped_configuration_lists_demand_flip_zone_and_order_block(self):
+    self.assertEqual(gate.tier_settings().probation_strategies, ("demand", "flip_zone", "order_block"))
 
   def test_a_listed_strategy_is_on_probation_before_its_first_trade(self):
     tier = gate.evaluate([], self.LISTED, forced=True)

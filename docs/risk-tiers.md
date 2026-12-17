@@ -26,7 +26,7 @@ Source: `auto_trade_results`, `trade_stream = 'algo_auto'`, `exit_source = 'brok
 
 `live_risk_tiers.probation_strategies` (catalog ids, validated against the catalog at load) puts a strategy on probation before its first settled trade, on every symbol. It leaves
 probation the way any strategy does: `recover_trades` settled trades after it whose own mean `net_r` is not negative (the old, forced losses of an unlisted strategy do not apply, the list does).
-Remove the id from the list when its fix is deployed. 16 Dec 2026: `demand` and `flip_zone`.
+Remove the id from the list when its fix is deployed. 16 Dec 2026: `demand` and `flip_zone`; 17 Dec 2026: `order_block` (replay: no independent fill reached 2R; the sample is about 9 fills, too small to tune).
 
 ## Day brake
 

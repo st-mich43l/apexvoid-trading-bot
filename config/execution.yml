@@ -148,12 +148,13 @@ live_risk_tiers:
   min_expectancy_r: 0.0
   probation_multiplier: 0.25
   recover_trades: 10
-  # Owner list (16 Dec 2026): Demand and Flip Zone start on probation whatever their settled history says (Demand: 12 trades at 33% and -2.3R in December, negative in every
-  # slice of its own replay, docs/strategies/demand.md; Flip Zone: -2.0R on 2 trades, too rare to judge). They trade at probation_multiplier and leave it like any strategy:
+  # Owner list (16 Dec 2026, Order Block added 17 Dec): Demand and Flip Zone start on probation whatever their settled history says (Demand: 12 trades at 33% and -2.3R in December, negative in every
+  # slice of its own replay, docs/strategies/demand.md; Flip Zone: -2.0R on 2 trades, too rare to judge; Order Block: replay -0.45R per independent fill, 0 of ~9 reached 2R, every BUY against H1 and M15 stopped, n too small to tune). They trade at probation_multiplier and leave it like any strategy:
   # recover_trades settled trades whose own mean net_r is not negative. Remove an id from this list when its fix is deployed. Nothing is switched off.
   probation_strategies:
     - demand
     - flip_zone
+    - order_block
 
 # Day risk brake: once the realized net_r of algo_auto since the 21:00 UTC roll is at or below r, every new Auto plan of the rest of that trading day is sized at
 # multiplier on top of its tier. Trading continues, open groups are untouched, the brake is released only by the roll (a later settlement does not release it).
