@@ -623,6 +623,7 @@ class ManualIsUntouchedTests(unittest.TestCase):
       after = manual_plan.build_manual_trade_plan(intent, now_ts=NOW, account_equity=1100.0).to_dict()
     self.assertEqual(before, after)
     self.assertNotIn("risk_tier", json.dumps(after))
+    self.assertEqual(before["risk"]["max_group_risk_percent"], "2.0")  # manual XAU plans keep risk_percent (2%); only the Algo Bot's own plans use auto_risk_percent (4%)
 
 
 @unittest.skipUnless(DSN, "set ACC1_TEST_DSN to run the database cases")
