@@ -2036,7 +2036,6 @@ def format_plan_published_root_card(
   target_prices: tuple[float, ...] | None = None,
   risk_reference: float | None = None,
   entry_span: tuple[float, float] | None = None,
-  risk_note: str | None = None,
 ) -> str:
   """Root card after publish, in the shared Manual/Auto Algo card design
   below its own headline/status-slot/direction line.
@@ -2130,9 +2129,6 @@ def format_plan_published_root_card(
   lines.extend(_trade_area_target_lines(
     match, symbol=symbol, target_prices=target_prices, plan_basis=plan_basis,
   ))
-  if risk_note:
-    # GATE1: shown only when the plan is below full size (probation and/or the day brake).
-    lines.append(f"⚖️ Risk: {escape(risk_note)}")
 
   return "\n".join(lines)
 
@@ -2155,24 +2151,6 @@ async def published_plan_stop_price(client, match_id: str) -> float | None:
   try:
     return float(plan.stop.price)
   except (TypeError, ValueError):
-    return None
-
-
-async def published_plan_risk_note(client, match_id: str) -> str | None:
-  """``"probation ×0.25"`` / ``"full + day brake ×0.5"`` from the tags the plan builder stamped (GATE1); None at full size."""
-  try:
-    from app.autotrade.live_gate import RiskDecision
-    from app.autotrade.setup_execution_aggregate import v8_plan_id
-    from app.autotrade.trade_plan_stream import read_trade_plan
-
-    plan = await read_trade_plan(client, v8_plan_id(match_id))
-    if plan is None:
-      return None
-    tags = {str(tag).split(":", 1)[0]: str(tag).split(":", 1)[1] for tag in plan.analysis.tags if ":" in str(tag)}
-    multiplier = Decimal(tags["risk_multiplier"]) if "risk_multiplier" in tags else Decimal("1")
-    return RiskDecision(multiplier, tags.get("risk_tier", "full"), 1.0, "day_brake" in tags, "").label()
-  except Exception:
-    log.exception("plan_published_root_card_risk_lookup_failed setup_id=%s", match_id)
     return None
 
 
@@ -2312,7 +2290,6 @@ async def ensure_plan_published_root_card(
   risk_reference = await published_plan_risk_reference(client, match.match_id)
   target_prices = await published_plan_target_prices(client, match.match_id)
   entry_span = await published_plan_entry_span(client, match.match_id)
-  risk_note = await published_plan_risk_note(client, match.match_id)
 
   existing = await load_forming_card(client, match.match_id)
   had_live_card = (
@@ -2328,7 +2305,6 @@ async def ensure_plan_published_root_card(
         match, stop_price=stop_price, target_prices=target_prices or None,
         risk_reference=risk_reference,
         entry_span=entry_span,
-        risk_note=risk_note,
       )
       existing_lines = existing_text.splitlines()
       upper_head = (
@@ -2392,7 +2368,7 @@ async def ensure_plan_published_root_card(
     match.match_id,
     format_plan_published_root_card(
       match, stop_price=stop_price, target_prices=target_prices or None,
-      risk_reference=risk_reference, entry_span=entry_span, risk_note=risk_note,
+      risk_reference=risk_reference, entry_span=entry_span,
     ),
     chat_id=int(owner_id),
     send_fn=resolved_send,
