@@ -33,9 +33,11 @@ type Setup struct {
 	Stop, Target float64
 	TargetKind   string // TargetShockExtreme or TargetShockExtension1272
 	M5ATR        float64
-	RiskPips     float64
-	RewardPips   float64
-	TechnicalRR  float64
+	// StopBufferPips/StopBufferATR are the resolved stop buffer (PR-MATH1): max(stop_buffer_atr x M5 ATR, stop_buffer_spread_multiple x spread), published as evidence.
+	StopBufferPips, StopBufferATR float64
+	RiskPips                      float64
+	RewardPips                    float64
+	TechnicalRR                   float64
 
 	// Measured facts.
 	WickRejection bool

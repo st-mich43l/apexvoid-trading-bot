@@ -233,7 +233,7 @@ func (d *detector) confirm(c confirmed) {
 	// v2: the stop sits behind the retest's own rejection extreme, never inside the band: when the retest's lowest low is above the band's far edge
 	// (61.8 percent) the far edge is the anchor. The leg origin is no longer used (a stop behind it made the reward:risk below 1 by construction).
 	floor := math.Min(c.retestLow, c.bandLow)
-	buffer := math.Max(d.cfg.StopBufferPips*pip, d.cfg.StopBufferATR*atrC)
+	buffer := strategyutil.NoiseThreshold(d.cfg.StopBufferATR, atrC, d.cfg.StopBufferSpreadMultiple, d.cfg.SpreadPips*pip)
 	// Nothing since the confirmation may have invalidated the thesis: ANY trade through the swing the stop sits behind.
 	for k := c.at + 1; k <= d.asOf; k++ {
 		if d.ob[k].Low < floor {
@@ -289,6 +289,7 @@ func (d *detector) confirm(c confirmed) {
 		Direction: d.dir, Frame: d.frame, OriginTime: c.originTime, ShockTime: c.shockTime, Origin: c.origin, Extreme: c.extreme,
 		RetestTime: d.m5[c.first].Time, ConfirmedAt: d.m5[c.at].Time, ConfirmationAge: d.barsBetween(c.at, d.asOf),
 		EntryLow: bandLow, EntryHigh: bandHigh, RetracementLow: c.bandLow, RetracementHigh: c.bandHigh, WidenedToMinimum: widened, BudgetCode: budgetCode, Stop: stop, Target: target, TargetKind: kind, M5ATR: atrC,
+		StopBufferPips: buffer / pip, StopBufferATR: buffer / atrC,
 		RiskPips: risk / pip, RewardPips: reward / pip, TechnicalRR: reward / risk,
 		WickRejection: c.wick, Engulfing: c.engulf && !c.wick, RejectionWick: d.ob[c.at].LowerWickRatio(),
 		Retracement: (c.extreme - c.retestLow) / leg, RetestExtreme: c.retestLow,

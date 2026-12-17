@@ -1042,7 +1042,11 @@ analysis:
       # (strategyutil.WidenBandToMinimum), the stop kept beyond the retest extreme and the widened band (only outward), the result fitted with the instrument stop budget
       # (a deeper entry, or risk_exceeds_execution_envelope; never a compressed stop), the target judged on the final entry. ROLLBACK: widen_to_minimum_zone: false and
       # structure_timeframes: [M5] (the candidate id carries the code's v3).
-      version: v3
+      # v4 (PR-MATH1, owner rule 17 Dec 2026): the stop buffer is a formula on measured noise, max(stop_buffer_atr x M5 ATR, stop_buffer_spread_multiple x spread), not 5 pips.
+      # stop_buffer_atr is the q90 of the wick that held beyond a swing level on M5 (docs/research/math1/report.md, noise_calibration 17 Dec 2026, XAU+4 FX pairs,
+      # n=6004, 90% interval 1.02-1.09 (Wilder)); the spread is the instrument's calibrated spread (instruments.yml price_scale.calibrated_spread_pips; the engine has no quote). The stop is still
+      # beyond structure and the instrument stop envelope still refuses an oversize stop (never compresses it).
+      version: v4
       enabled: true
       symbols: [XAU]
       structure_timeframes: [M5, M15, H1]
@@ -1060,8 +1064,8 @@ analysis:
       minimum_wick_ratio: 0.4
       displacement_grade_atr: 1.0
       confirmation_max_age_bars: 2
-      stop_buffer_pips: 5.0
-      stop_buffer_atr: 0.10
+      stop_buffer_atr: 1.05
+      stop_buffer_spread_multiple: 1.0
       minimum_target_r: 1.0
       expiry_hours: 2
       session_momentum_minimum_atr: 1.0

@@ -34,6 +34,9 @@ func ApplyInstrument(settings *Settings, doc *config.Document, symbol string) er
 		return err
 	}
 	settings.InstrumentStopEnvelopeConfigured = true
+	if settings.InstrumentSpreadPips, err = calibratedSpreadPips(doc, symbol); err != nil {
+		return err
+	}
 	settings.TechniqueZones.Technique.PipSize = geometry.PipSize
 	// MAD's sweep tolerance floor is one pip of the instrument (the frozen
 	// classifier received the symbol's own pip size), not the global default.
@@ -78,6 +81,7 @@ func ApplyInstrument(settings *Settings, doc *config.Document, symbol string) er
 	applyConfluenceZoneGeometry(settings)
 	applyLegacyStopBudget(settings)
 	applyHTFSwingGeometry(settings)
+	applyNoiseSpread(settings)
 	applyTradingDay(settings)
 	if err := applyScalpLane(settings, doc, symbol); err != nil {
 		return err
@@ -799,4 +803,47 @@ func applyObserveOnly(settings *Settings, doc *config.Document, symbol string) e
 		settings.ObserveOnly[opportunity.StrategyID(name)] = true
 	}
 	return nil
+}
+
+// calibratedSpreadPips reads the instrument's calibrated median spread, in pips (PR-MATH1; algo-bot/scripts/noise_calibration.py). It is optional: absent is zero, and the
+// spread floor of every noise threshold is then zero (the ATR term alone decides). A negative or non-numeric value is a configuration error.
+func calibratedSpreadPips(doc *config.Document, symbol string) (float64, error) {
+	raw, ok, err := doc.InstrumentValue(symbol, "price_scale", "calibrated_spread_pips")
+	if err != nil || !ok {
+		return 0, err
+	}
+	var v float64
+	switch n := raw.(type) {
+	case float64:
+		v = n
+	case int:
+		v = float64(n)
+	default:
+		return 0, fmt.Errorf("instrument %s: calibrated_spread_pips must be a number, got %T", symbol, raw)
+	}
+	if v < 0 {
+		return 0, fmt.Errorf("instrument %s: calibrated_spread_pips must not be negative", symbol)
+	}
+	return v, nil
+}
+
+// noiseThresholdStrategies read their thresholds as max(k x ATR, spread multiple x spread) (PR-MATH1) and so receive the instrument's calibrated spread in pips.
+var noiseThresholdStrategies = map[strategy.StrategyID]bool{
+	"confluence_zone": true, "supply": true, "demand": true, "order_block": true, "fvg": true, "ifvg": true, "crt": true, "break_retest": true,
+	"round_number": true, "asia_range": true, "shock_retest": true, "range_scalp": true, "impulse_retrace": true, "htf_swing": true,
+}
+
+// applyNoiseSpread injects the calibrated spread into the noise-threshold strategies. It is idempotent.
+func applyNoiseSpread(settings *Settings) {
+	for i := range settings.Strategies {
+		if !noiseThresholdStrategies[settings.Strategies[i].ID] {
+			continue
+		}
+		params := make(map[string]any, len(settings.Strategies[i].Parameters)+1)
+		for k, v := range settings.Strategies[i].Parameters {
+			params[k] = v
+		}
+		params["spread_pips"] = settings.InstrumentSpreadPips
+		settings.Strategies[i].Parameters = params
+	}
 }

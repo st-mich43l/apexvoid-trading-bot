@@ -82,6 +82,9 @@ type Settings struct {
 	// InstrumentEntryZoneMinimumWidthPips is the instrument's stop_envelope.min_entry_zone_width_pips (0 = absent): the narrowest entry zone a
 	// non-scalping opportunity may publish. A scalp may enter at one price and is exempt. ZL-1.
 	InstrumentEntryZoneMinimumWidthPips float64
+	// InstrumentSpreadPips is the instrument's calibrated median spread (price_scale.calibrated_spread_pips), PR-MATH1. The engine is bar-driven and has no live
+	// quote, so this is the spread every noise threshold's spread floor reads (strategyutil.NoiseThreshold). 0 = absent: the floor is then zero.
+	InstrumentSpreadPips float64
 
 	// ConfigVersion/ConfigFingerprint are the resolved document's own
 	// whole-document provenance (ConfigProvenanceFromConfig — the SAME
