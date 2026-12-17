@@ -349,5 +349,5 @@ target counts as a stop; M15-replayed trades are coarse; small n, so a variant m
 
 ## KL14 attribution (25 Nov 2026, read-only)
 
-What broke XAU Key Level after 9 Nov and why v13 is near-silent: [key_level-kl14-attribution.md](key_level-kl14-attribution.md). Result R4 (no single
+What broke XAU Key Level after 9 Nov and why v13 is near-silent: the KL14 attribution (the full write-up is in the git history and the CHANGELOG, `algo-bot/scripts/kl_attribution.py` reproduces it). Result R4 (no single
 component reproduces the drop on bars) and R5 keep (v13's sparsity is selection: most dropped v12 levels are not in the major book at all).
