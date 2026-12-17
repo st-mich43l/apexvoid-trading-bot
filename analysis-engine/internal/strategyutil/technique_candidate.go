@@ -42,6 +42,9 @@ type TechniqueSpec struct {
 	// StopBudget is the instrument's stop envelope (see StopBudget): a structural stop wider than its cap is refused, never tightened; the zero value
 	// leaves the candidate as it was.
 	StopBudget StopBudget
+	// DeepEntry gives the candidate's entry band the second chance every other zone strategy has (StopBudget.Fit, PR-E1): a band whose proximal edge is beyond the stop cap is
+	// cut to the part from which the stop is within the cap, the invalidation never moving, instead of being refused. Off (the default) it is refused as before.
+	DeepEntry bool
 	// Barrier is the opposing-barrier policy the quality room is limited with (BarrierPolicy); the zero value is no barrier book.
 	Barrier BarrierPolicy
 	// PublishStructure puts the structure's own bounds on the candidate (Candidate.Structure) for display. The zone family sets it.
@@ -86,8 +89,22 @@ func TechniqueCandidate(ctx *analysiscontext.MarketContext, dec *TechniqueDecisi
 	if spec.AnchorToReaction {
 		invalidation, anchored = ReactionAnchoredInvalidation(d.Frame.Bars, dec.Confirmation, dec.Direction, structLow, structHigh, buffer)
 	}
-	// The instrument stop budget refuses a stop wider than the cap and never moves the entry or the invalidation to make a setup fit.
-	budgetCode, publish := spec.StopBudget.Apply(reference, invalidation)
+	// The instrument stop budget refuses a stop wider than the cap and never moves the invalidation to make a setup fit. With DeepEntry the entry band may go deeper into the
+	// structure to meet the cap (the same rule Demand, Supply, FVG, Order Block and Key Level apply); without it the entry is never moved either.
+	var budgetCode string
+	var publish bool
+	if spec.DeepEntry && dec.ExecutionPrice == nil {
+		var cutLow, cutHigh float64
+		if cutLow, cutHigh, budgetCode, publish = spec.StopBudget.Fit(dec.Direction, low, high, invalidation); publish {
+			low, high = cutLow, cutHigh
+			reference = high
+			if dec.Direction == market.Sell {
+				reference = low
+			}
+		}
+	} else {
+		budgetCode, publish = spec.StopBudget.Apply(reference, invalidation)
+	}
 	if !publish {
 		return opportunity.Candidate{}, false
 	}
