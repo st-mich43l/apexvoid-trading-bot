@@ -130,14 +130,16 @@ async def _track_excursion_end(client, event: dict) -> None:
 
 
 async def _track_reaction_freshness(client, event: dict) -> None:
-  """F1: stamp the reaction age at the first fill, and give back the thesis of a capped plan that lapsed unfilled. Never raises."""
-  from app.autotrade import excursion, reaction_freshness
+  """F1: stamp the reaction age at the first fill, and give back the thesis of a capped plan that lapsed unfilled. PR-SL60: the entry wait, the unfilled expiries and the late fills. Never raises."""
+  from app.autotrade import excursion, reaction_freshness, sl60_observability
   from app.persistence.store import _resolve_auto_trade_stream
 
   event_type = str(event.get("type") or "")
   if event_type == "plan_expired":
+    await sl60_observability.record_expired_unfilled(client, event)
     await reaction_freshness.release_thesis_after_unfilled_expiry(client, event)
   elif event_type in excursion.FILL_EVENTS and _resolve_auto_trade_stream(event) == "algo_auto":
+    await sl60_observability.record_fill(client, event)
     await reaction_freshness.stamp_fill_evidence(client, event)
 
 
