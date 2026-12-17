@@ -267,7 +267,10 @@ analysis:
       # candle stay on M5 (M1 only executes). The zone's frame is the lowest frame among its supporting structures, and a close of THAT frame beyond the overlap's far edge by more than
       # structure_close_buffer_atr ATRs of that frame withdraws it. require_confirmation: true: a bare touch never publishes (decided from the production trades, see docs/strategies/confluence_zone.md).
       # Rollback: require_confirmation: false and structure_timeframes: [M5] restore v4's behaviour exactly.
-      version: v5
+      # v6 (PR-MATH1, owner rule 17 Dec 2026): minimum_overlap, minimum_sweep and the entry slice (was the per-pair fvg_entry_max_width_price) are each max(<name>_atr x the M5 SIMPLE ATR the engine reads,
+      # <name>_spread_multiple x calibrated spread), the ATR multiples from noise_calibration 17 Dec 2026 (docs/research/math1/report.md, pool ALL, simple-ATR variant: overlap = fvg_minimum_gap k=0.20 n=31990,
+      # sweep = minimum_sweep k=0.18 n=29334, entry slice = fvg_width_cap k=0.87 n=20990; the 90% intervals in the report are for the Wilder variant, 0.14-0.21, 0.16-0.30, 0.83-0.85).
+      version: v6
       enabled: true
       structure_timeframes: [M5, M15, H1]
       require_confirmation: true
@@ -278,18 +281,20 @@ analysis:
       #
       # The number of INDEPENDENT sources (not labels) that must support every price of
       # the region. Structures cut from one displacement, one gap or one inversion are one
-      # source. A region must be strictly wider than max(pips x pip size, ATR multiple).
+      # source. A region must be strictly wider than max(ATR multiple, spread multiple x spread).
       minimum_facts: 2
-      minimum_overlap_pips: 1.0
-      minimum_overlap_atr: 0.05
+      minimum_overlap_atr: 0.20
+      minimum_overlap_spread_multiple: 1.0
+      entry_max_width_atr: 0.87
+      entry_max_width_spread_multiple: 1.0
       # The reaction: a touch and a confirming candle within this many closed candles; a
       # sweep of the region's far edge of at least this depth and a close back inside; a
       # rejecting wick and a close away from the region; or a displacement candle that
       # closes through it. Measured from the candle, never from its colour.
       reaction_lookback_bars: 3
       engulfing_minimum_range_atr: 0.5
-      minimum_sweep_pips: 1.0
-      minimum_sweep_atr: 0.05
+      minimum_sweep_atr: 0.18
+      minimum_sweep_spread_multiple: 1.0
       minimum_reclaim_atr: 0.0
       rejection_wick_ratio: 0.25
       rejection_close_strength: 0.6

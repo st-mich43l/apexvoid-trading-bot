@@ -41,7 +41,7 @@ import (
 const ID strategy.StrategyID = "confluence_zone"
 
 // Version is the technical contract version. v3 replaced the Python-parity v2; v5 reads the structures on M5, M15 and H1 and publishes on a confirmed reaction only.
-const Version = "v5"
+const Version = "v6"
 
 const periodSeconds = 300 // the strategy reads M5
 
@@ -218,26 +218,32 @@ func (s *Strategy) build(ctx *analysiscontext.MarketContext, base *strategyutil.
 	score := result.Confluence
 
 	measurements := map[string]float64{
-		"independent_fact_count":   float64(setup.IndependentFacts),
-		"independent_source_count": float64(len(setup.Region.Groups)),
-		"source_dependency_count":  float64(setup.DependencyCount),
-		"overlap_width_atr":        setup.OverlapWidthATR,
-		"overlap_width_pips":       setup.OverlapWidthPips,
-		"overlap_integrity":        setup.OverlapIntegrity,
-		"source_integrity":         setup.SourceIntegrity,
-		"source_age_bars":          setup.SourceAgeBars,
-		"reaction_freshness_bars":  float64(setup.Freshness),
-		"rejection_wick_ratio":     setup.Reaction.WickRatio,
-		"rejection_close_strength": setup.Reaction.CloseStrength,
-		"displacement_strength":    setup.Reaction.BodyRatio * setup.Reaction.RangeATR,
-		"reclaim_depth_atr":        setup.Reaction.ReclaimDepthATR,
-		"sweep_depth_atr":          setup.Reaction.SweepDepthATR,
-		"target_room_r":            setup.RewardRisk,
-		"technical_reward_risk":    setup.TechnicalRewardRisk,
-		"target_room_atr":          setup.TargetRoomATR,
-		"technical_risk_pips":      setup.RiskPips,
-		"deep_entry_pips":          setup.DeepEntryPips,
-		"confluence_stars":         float64(score.SelectedStars),
+		"independent_fact_count":         float64(setup.IndependentFacts),
+		"independent_source_count":       float64(len(setup.Region.Groups)),
+		"source_dependency_count":        float64(setup.DependencyCount),
+		"overlap_width_atr":              setup.OverlapWidthATR,
+		"overlap_width_pips":             setup.OverlapWidthPips,
+		"threshold_overlap_pips":         setup.MinimumOverlapPips,
+		"threshold_overlap_atr":          setup.MinimumOverlapPips * s.cfg.PipSize / setup.ATR,
+		"threshold_sweep_pips":           setup.SweepThresholdPips,
+		"threshold_sweep_atr":            setup.SweepThresholdPips * s.cfg.PipSize / setup.ATR,
+		"threshold_entry_width_cap_pips": setup.EntryWidthCapPips,
+		"threshold_entry_width_cap_atr":  setup.EntryWidthCapPips * s.cfg.PipSize / setup.ATR,
+		"overlap_integrity":              setup.OverlapIntegrity,
+		"source_integrity":               setup.SourceIntegrity,
+		"source_age_bars":                setup.SourceAgeBars,
+		"reaction_freshness_bars":        float64(setup.Freshness),
+		"rejection_wick_ratio":           setup.Reaction.WickRatio,
+		"rejection_close_strength":       setup.Reaction.CloseStrength,
+		"displacement_strength":          setup.Reaction.BodyRatio * setup.Reaction.RangeATR,
+		"reclaim_depth_atr":              setup.Reaction.ReclaimDepthATR,
+		"sweep_depth_atr":                setup.Reaction.SweepDepthATR,
+		"target_room_r":                  setup.RewardRisk,
+		"technical_reward_risk":          setup.TechnicalRewardRisk,
+		"target_room_atr":                setup.TargetRoomATR,
+		"technical_risk_pips":            setup.RiskPips,
+		"deep_entry_pips":                setup.DeepEntryPips,
+		"confluence_stars":               float64(score.SelectedStars),
 	}
 	// A fact the engine cannot read is left out, never filled with a neutral value.
 	if d.Frame.Structure == "up" || d.Frame.Structure == "down" {

@@ -53,7 +53,7 @@ func Detect(cfg Config, in Input) Analysis {
 	atr, pip := in.ATR, cfg.PipSize
 	params := structuralconfluence.Params{
 		MinimumFacts: cfg.MinimumFacts,
-		MinimumWidth: math.Max(cfg.MinimumOverlapPips*pip, cfg.MinimumOverlapATR*atr),
+		MinimumWidth: strategyutil.NoiseThreshold(cfg.MinimumOverlapATR, atr, cfg.MinimumOverlapSpreadMultiple, cfg.spread(pip)),
 	}
 	// The reaction window is measured in time, not in array positions: after a
 	// gap in the data (a closed market) an old candle is never fresh again.
@@ -386,6 +386,9 @@ func (v *view) evaluate(cfg Config, direction market.Direction, r structuralconf
 		IndependentFacts: r.MinGroups, DependencyCount: maxInt(0, len(support)-len(r.Groups)),
 		OverlapWidthATR: (hi - lo) / atr, OverlapWidthPips: (hi - lo) / pip, Freshness: last - ci,
 		DeepEntry: geo.deepEntry, DeepEntryPips: geo.deepEntryPips,
+		MinimumOverlapPips: strategyutil.NoiseThreshold(cfg.MinimumOverlapATR, atr, cfg.MinimumOverlapSpreadMultiple, cfg.spread(pip)) / pip,
+		SweepThresholdPips: strategyutil.NoiseThreshold(cfg.MinimumSweepATR, atr, cfg.MinimumSweepSpreadMultiple, cfg.spread(pip)) / pip,
+		EntryWidthCapPips:  cfg.entryWidthCap(atr, pip) / pip,
 	}
 	setup.EntryLow, setup.EntryHigh = v.realBand(geo.entryLow, geo.entryHigh)
 	setup.ProtectedFar, setup.Stop, setup.Target = v.p(far), v.p(geo.stop), v.p(geo.target)
@@ -417,7 +420,7 @@ type geometry struct {
 func (v *view) geometry(cfg Config, lo, hi, far, adverse float64, ti, last int, atr, pip float64) (geometry, string) {
 	var g geometry
 	g.entryLow, g.entryHigh = lo, hi
-	if slice := cfg.EntryMaxWidthPrice; slice > 0 && hi-lo > slice+epsilon {
+	if slice := cfg.entryWidthCap(atr, pip); slice > 0 && hi-lo > slice+epsilon {
 		g.entryLow = hi - slice
 	}
 	g.origEntryHigh = g.entryHigh
@@ -525,7 +528,7 @@ func (v *view) measure(cfg Config, ti, ci int, lo, hi, atr float64) (reactionVie
 		WickRatio: (bodyLow - c.Low) / rng, CloseStrength: (c.Close - c.Low) / rng, BodyRatio: math.Abs(c.Close-c.Open) / rng,
 		RangeATR: rng / atr, SweepDepthATR: math.Max(0, lo-c.Low) / atr, ReclaimDepthATR: (c.Close - lo) / atr, Adverse: adverse,
 	}}
-	sweepMin := math.Max(cfg.MinimumSweepPips*pip, cfg.MinimumSweepATR*atr)
+	sweepMin := strategyutil.NoiseThreshold(cfg.MinimumSweepATR, atr, cfg.MinimumSweepSpreadMultiple, cfg.spread(pip))
 	wickOK := rx.WickRatio >= cfg.RejectionWickRatio-epsilon
 	closeOK := rx.CloseStrength >= cfg.RejectionCloseStrength-epsilon
 	// A rejection needs a candle with real range: a doji inside the region shows
@@ -623,4 +626,12 @@ func itoa(v int64) string {
 		b[i] = '-'
 	}
 	return string(b[i:])
+}
+
+// spread is the instrument's calibrated spread as a price.
+func (c Config) spread(pip float64) float64 { return c.SpreadPips * pip }
+
+// entryWidthCap is the widest proximal slice of a region that may be entered, max(k x ATR, m x spread); 0 means the whole region.
+func (c Config) entryWidthCap(atr, pip float64) float64 {
+	return strategyutil.NoiseThreshold(c.EntryMaxWidthATR, atr, c.EntryMaxWidthSpreadMultiple, c.spread(pip))
 }

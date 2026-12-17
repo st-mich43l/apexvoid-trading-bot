@@ -19,10 +19,9 @@ type Config struct {
 	// MinimumFacts is the number of independent source groups that must support
 	// every price of the region.
 	MinimumFacts int
-	// A region must be strictly wider than max(MinimumOverlapPips x pip,
-	// MinimumOverlapATR x ATR).
-	MinimumOverlapPips float64
-	MinimumOverlapATR  float64
+	// A region must be strictly wider than max(MinimumOverlapATR x ATR, MinimumOverlapSpreadMultiple x spread) (PR-MATH1: the calibrated noise formula).
+	MinimumOverlapSpreadMultiple float64
+	MinimumOverlapATR            float64
 
 	// Reaction: a touch and a confirming candle, both within ReactionLookback
 	// closed candles of the evaluated one (the confirming candle at most
@@ -37,8 +36,8 @@ type Config struct {
 	RequireConfirmation        bool
 	CandleConfirmationOptional bool
 	// A sweep of the region's far edge needs at least this depth.
-	MinimumSweepPips float64
-	MinimumSweepATR  float64
+	MinimumSweepSpreadMultiple float64
+	MinimumSweepATR            float64
 	// After a sweep the close must be back inside by at least this much ATR.
 	MinimumReclaimATR float64
 	// The rejecting wick, as a fraction of the candle's range, and where the
@@ -61,9 +60,13 @@ type Config struct {
 	ExpiryHours           float64
 
 	// Instrument facts the engine injects.
-	PipSize            float64
-	EntryMaxWidthPrice float64 // proximal slice of a wide region that may be entered; 0 = the whole region
-	MaximumEntryATR    float64 // how far price may have run from the entry band
+	PipSize float64
+	// SpreadPips is the instrument's calibrated spread (config/instruments.yml price_scale.calibrated_spread_pips), the floor term of every noise threshold.
+	SpreadPips float64
+	// The proximal slice of a wide region that may be entered is max(EntryMaxWidthATR x ATR, EntryMaxWidthSpreadMultiple x spread); both 0 = the whole region.
+	EntryMaxWidthATR            float64
+	EntryMaxWidthSpreadMultiple float64
+	MaximumEntryATR             float64 // how far price may have run from the entry band
 	// ExecutionStopMaxPips is the instrument's execution stop cap; a stop beyond it
 	// is refused, never tightened. 0 disables the pre-check.
 	ExecutionStopMaxPips float64
@@ -81,8 +84,8 @@ type Config struct {
 func parseConfig(params map[string]any) (Config, error) {
 	var c Config
 	floats := map[string]*float64{
-		"minimum_overlap_pips": &c.MinimumOverlapPips, "minimum_overlap_atr": &c.MinimumOverlapATR,
-		"minimum_sweep_pips": &c.MinimumSweepPips, "minimum_sweep_atr": &c.MinimumSweepATR,
+		"minimum_overlap_spread_multiple": &c.MinimumOverlapSpreadMultiple, "minimum_overlap_atr": &c.MinimumOverlapATR,
+		"minimum_sweep_spread_multiple": &c.MinimumSweepSpreadMultiple, "minimum_sweep_atr": &c.MinimumSweepATR,
 		"minimum_reclaim_atr": &c.MinimumReclaimATR, "rejection_wick_ratio": &c.RejectionWickRatio,
 		"rejection_close_strength": &c.RejectionCloseStrength, "displacement_body_ratio": &c.DisplacementBodyRatio,
 		"minimum_rejection_range_atr": &c.MinimumRejectionRangeATR, "displacement_range_atr": &c.DisplacementRangeATR, "displacement_grade_atr": &c.DisplacementGradeATR,
@@ -113,12 +116,14 @@ func parseConfig(params map[string]any) (Config, error) {
 		}
 		*dst = value
 	}
-	if _, present := params["fvg_entry_max_width_price"]; present {
-		v, err := strategyutil.Float(params, "fvg_entry_max_width_price")
-		if err != nil {
-			return c, fmt.Errorf("confluence_zone: %w", err)
+	for key, dst := range map[string]*float64{"entry_max_width_atr": &c.EntryMaxWidthATR, "entry_max_width_spread_multiple": &c.EntryMaxWidthSpreadMultiple, "spread_pips": &c.SpreadPips} {
+		if _, present := params[key]; present {
+			v, err := strategyutil.Float(params, key)
+			if err != nil {
+				return c, fmt.Errorf("confluence_zone: %w", err)
+			}
+			*dst = v
 		}
-		c.EntryMaxWidthPrice = v
 	}
 	if _, present := params["execution_stop_max_pips"]; present {
 		v, err := strategyutil.Float(params, "execution_stop_max_pips")
@@ -177,11 +182,11 @@ func (c Config) validate() error {
 		return fmt.Errorf("confluence_zone: reaction_lookback_bars must be >= 1")
 	}
 	for name, v := range map[string]float64{
-		"minimum_overlap_pips": c.MinimumOverlapPips, "minimum_overlap_atr": c.MinimumOverlapATR,
-		"minimum_sweep_pips": c.MinimumSweepPips, "minimum_sweep_atr": c.MinimumSweepATR,
+		"minimum_overlap_spread_multiple": c.MinimumOverlapSpreadMultiple, "minimum_overlap_atr": c.MinimumOverlapATR,
+		"minimum_sweep_spread_multiple": c.MinimumSweepSpreadMultiple, "minimum_sweep_atr": c.MinimumSweepATR,
 		"minimum_reclaim_atr": c.MinimumReclaimATR, "displacement_range_atr": c.DisplacementRangeATR,
 		"displacement_grade_atr": c.DisplacementGradeATR, "minimum_reward_risk": c.MinimumRewardRisk, "minimum_rejection_range_atr": c.MinimumRejectionRangeATR,
-		"fvg_entry_max_width_price": c.EntryMaxWidthPrice,
+		"entry_max_width_atr": c.EntryMaxWidthATR, "entry_max_width_spread_multiple": c.EntryMaxWidthSpreadMultiple, "spread_pips": c.SpreadPips,
 	} {
 		if v < 0 {
 			return fmt.Errorf("confluence_zone: %s must be >= 0", name)

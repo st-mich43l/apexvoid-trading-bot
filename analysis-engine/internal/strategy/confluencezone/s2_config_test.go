@@ -40,7 +40,7 @@ func shippedParams(t *testing.T, symbol string, overrides map[string]any) map[st
 	return nil
 }
 
-func TestShippedConfigurationIsV5OnThreeFramesAndRequiresConfirmation(t *testing.T) {
+func TestShippedConfigurationIsV6OnThreeFramesAndRequiresConfirmation(t *testing.T) {
 	for _, symbol := range []string{"XAU", "EURUSD", "GBPJPY"} {
 		cfg, err := confluencezone.ParseConfig(shippedParams(t, symbol, nil))
 		if err != nil {
@@ -53,7 +53,7 @@ func TestShippedConfigurationIsV5OnThreeFramesAndRequiresConfirmation(t *testing
 			t.Fatalf("%s: a bare touch must not publish", symbol)
 		}
 	}
-	if confluencezone.Version != "v5" {
+	if confluencezone.Version != "v6" {
 		t.Fatal(confluencezone.Version)
 	}
 }
