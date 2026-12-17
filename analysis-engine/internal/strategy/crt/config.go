@@ -48,12 +48,15 @@ type Config struct {
 	SweepWindowPeriods  int
 	StructureTimeframes []market.Timeframe
 
-	// Sweep and reclaim. Thresholds are max(pips x pip size, ATR multiple).
-	MinimumSweepPips   float64
-	MinimumSweepATR    float64
-	MinimumReclaimPips float64
-	MinimumReclaimATR  float64
-	ReclaimMaxBars     int
+	// Sweep, reclaim, structure-shift buffer and entry width. PR-MATH1: each is max(<name>_atr x the M5 ATR, <name>_spread_multiple x spread)
+	// (strategyutil.NoiseThreshold). The ATR multiples are measured on closed bars (algo-bot/scripts/noise_calibration.py); SpreadPips is the instrument's
+	// calibrated spread (injected spread_pips; the engine has no quote).
+	MinimumSweepATR, MinimumSweepSpreadMultiple             float64
+	MinimumReclaimATR, MinimumReclaimSpreadMultiple         float64
+	ConfirmationBufferATR, ConfirmationBufferSpreadMultiple float64
+	EntryMaxWidthATR, EntryMaxWidthSpreadMultiple           float64
+	SpreadPips                                              float64
+	ReclaimMaxBars                                          int
 
 	// Confirmation.
 	ConfirmationMode        string
@@ -64,11 +67,9 @@ type Config struct {
 	MinimumMSSDisplacement  float64
 	MinimumMSSCloseStrength float64
 	ConfirmationMaxAgeBars  int
-	ConfirmationBufferPips  float64
 	EntryModel              string
 	EntryDepthATR           float64
 	EntryToleranceATR       float64
-	EntryMaxWidthPrice      float64
 	InvalidationBufferATR   float64
 	MinimumTargetRoomATR    float64
 	MinimumRewardRisk       float64
@@ -112,23 +113,26 @@ func parseConfig(raw map[string]any) (Config, error) {
 		return c, err
 	}
 	floats := map[string]*float64{
-		"minimum_range_atr":            &c.MinimumRangeATR,
-		"minimum_sweep_pips":           &c.MinimumSweepPips,
-		"minimum_sweep_atr":            &c.MinimumSweepATR,
-		"minimum_reclaim_pips":         &c.MinimumReclaimPips,
-		"minimum_reclaim_atr":          &c.MinimumReclaimATR,
-		"minimum_mss_body_ratio":       &c.MinimumMSSBodyRatio,
-		"minimum_mss_displacement_atr": &c.MinimumMSSDisplacement,
-		"minimum_mss_close_strength":   &c.MinimumMSSCloseStrength,
-		"confirmation_buffer_pips":     &c.ConfirmationBufferPips,
-		"entry_depth_atr":              &c.EntryDepthATR,
-		"entry_tolerance_atr":          &c.EntryToleranceATR,
-		"entry_max_width_price":        &c.EntryMaxWidthPrice,
-		"invalidation_buffer_atr":      &c.InvalidationBufferATR,
-		"minimum_target_room_atr":      &c.MinimumTargetRoomATR,
-		"minimum_reward_risk":          &c.MinimumRewardRisk,
-		"expiry_hours":                 &c.ExpiryHours,
-		"pip_size":                     &c.PipSize,
+		"minimum_range_atr":                   &c.MinimumRangeATR,
+		"minimum_sweep_spread_multiple":       &c.MinimumSweepSpreadMultiple,
+		"minimum_sweep_atr":                   &c.MinimumSweepATR,
+		"minimum_reclaim_spread_multiple":     &c.MinimumReclaimSpreadMultiple,
+		"minimum_reclaim_atr":                 &c.MinimumReclaimATR,
+		"spread_pips":                         &c.SpreadPips,
+		"entry_max_width_atr":                 &c.EntryMaxWidthATR,
+		"entry_max_width_spread_multiple":     &c.EntryMaxWidthSpreadMultiple,
+		"minimum_mss_body_ratio":              &c.MinimumMSSBodyRatio,
+		"minimum_mss_displacement_atr":        &c.MinimumMSSDisplacement,
+		"minimum_mss_close_strength":          &c.MinimumMSSCloseStrength,
+		"confirmation_buffer_atr":             &c.ConfirmationBufferATR,
+		"confirmation_buffer_spread_multiple": &c.ConfirmationBufferSpreadMultiple,
+		"entry_depth_atr":                     &c.EntryDepthATR,
+		"entry_tolerance_atr":                 &c.EntryToleranceATR,
+		"invalidation_buffer_atr":             &c.InvalidationBufferATR,
+		"minimum_target_room_atr":             &c.MinimumTargetRoomATR,
+		"minimum_reward_risk":                 &c.MinimumRewardRisk,
+		"expiry_hours":                        &c.ExpiryHours,
+		"pip_size":                            &c.PipSize,
 	}
 	for key, dst := range floats {
 		value, err := strategyutil.Float(params, key)
@@ -268,9 +272,9 @@ func (c Config) validate() error {
 		return fmt.Errorf("crt: atr_window_bars must exceed atr_length")
 	case c.SweepWindowPeriods < 1 || c.SweepWindowPeriods > 3:
 		return fmt.Errorf("crt: sweep_window_periods must be in [1, 3]")
-	case c.MinimumSweepPips < 0 || c.MinimumSweepATR < 0 || c.MinimumSweepPips == 0 && c.MinimumSweepATR == 0:
-		return fmt.Errorf("crt: a sweep needs a positive minimum penetration (pips or ATR)")
-	case c.MinimumReclaimPips < 0 || c.MinimumReclaimATR < 0:
+	case c.MinimumSweepSpreadMultiple < 0 || c.MinimumSweepATR < 0 || c.SpreadPips < 0 || c.MinimumSweepSpreadMultiple == 0 && c.MinimumSweepATR == 0:
+		return fmt.Errorf("crt: a sweep needs a positive minimum penetration (minimum_sweep_atr or minimum_sweep_spread_multiple) and a non-negative spread_pips")
+	case c.MinimumReclaimSpreadMultiple < 0 || c.MinimumReclaimATR < 0:
 		return fmt.Errorf("crt: reclaim minimums must be >= 0")
 	case c.ReclaimMaxBars < 0 || c.ReclaimMaxBars > 24:
 		return fmt.Errorf("crt: reclaim_max_bars must be in [0, 24]")
@@ -284,7 +288,7 @@ func (c Config) validate() error {
 		return fmt.Errorf("crt: mss_max_bars must be in [0, 48]")
 	case c.MinimumMSSBodyRatio < 0 || c.MinimumMSSBodyRatio > 1 || c.MinimumMSSCloseStrength < 0 || c.MinimumMSSCloseStrength > 1:
 		return fmt.Errorf("crt: MSS body ratio and close strength must be in [0, 1]")
-	case c.MinimumMSSDisplacement < 0 || c.ConfirmationBufferPips < 0:
+	case c.MinimumMSSDisplacement < 0 || c.ConfirmationBufferATR < 0 || c.ConfirmationBufferSpreadMultiple < 0:
 		return fmt.Errorf("crt: MSS displacement and buffer must be non-negative")
 	case c.ConfirmationMaxAgeBars < 0 || c.ConfirmationMaxAgeBars > 12:
 		return fmt.Errorf("crt: confirmation_max_age_bars must be in [0, 12]")
@@ -296,8 +300,8 @@ func (c Config) validate() error {
 		return fmt.Errorf("crt: entry_model %q needs confirmation_mode %q (there is no broken swing to retest otherwise)", EntryMSSRetest, ConfirmationMSS)
 	case c.EntryDepthATR <= 0 || c.EntryToleranceATR < 0:
 		return fmt.Errorf("crt: entry_depth_atr must be > 0 and entry_tolerance_atr >= 0")
-	case c.EntryMaxWidthPrice <= 0:
-		return fmt.Errorf("crt: entry_max_width_price must be > 0")
+	case c.EntryMaxWidthATR < 0 || c.EntryMaxWidthSpreadMultiple < 0 || c.EntryMaxWidthATR == 0 && c.EntryMaxWidthSpreadMultiple == 0:
+		return fmt.Errorf("crt: entry_max_width_atr or entry_max_width_spread_multiple must be > 0")
 	case c.InvalidationBufferATR <= 0:
 		return fmt.Errorf("crt: invalidation_buffer_atr must be > 0")
 	case c.MinimumTargetRoomATR < 0 || c.MinimumRewardRisk <= 0:

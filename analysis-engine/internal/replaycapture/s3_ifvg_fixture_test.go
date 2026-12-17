@@ -26,9 +26,7 @@ func s3Replay(t *testing.T, capture *replaycapture.Capture, params map[string]an
 		}
 	}
 	opts := replaycapture.Options{DisabledStrategies: off, Telemetry: rec}
-	if params != nil {
-		opts.StrategyParameters = map[string]map[string]any{"ifvg": params}
-	}
+	opts.StrategyParameters = map[string]map[string]any{"ifvg": mechanismParams(t, capture, "ifvg", params)}
 	result, err := memoReplay(doc, capture, market.M5, opts)
 	if err != nil {
 		t.Fatal(err)
@@ -75,7 +73,7 @@ func TestS3XAURealBarsPublishConfirmedSetupsAndTheWidenedBand(t *testing.T) {
 		if !ok {
 			t.Fatalf("missing the setup at %d", at)
 		}
-		if c.StrategyVersion != "v4" || !evidenceHas(c, "m5_ifvg_rejection_confirmed") || evidenceHas(c, strategyutil.CandleConfirmationOptionalEvidence) {
+		if c.StrategyVersion != "v5" || !evidenceHas(c, "m5_ifvg_rejection_confirmed") || evidenceHas(c, strategyutil.CandleConfirmationOptionalEvidence) {
 			t.Fatalf("%d: version %s evidence %v", at, c.StrategyVersion, c.Evidence)
 		}
 		if err := c.Validate(); err != nil {

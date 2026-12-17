@@ -44,7 +44,7 @@ func appendBars(frame *analysiscontext.LegacyFrame, bars ...[4]float64) {
 
 func clippedStrategy() *Strategy {
 	s := testStrategy()
-	s.cfg.EntryMaxWidthPrice = 1.0 // the entry band is the proximal 1.0 of a 3.0 zone
+	s.cfg.capAt(1.0) // the entry band is the proximal 1.0 of a 3.0 zone
 	return s
 }
 

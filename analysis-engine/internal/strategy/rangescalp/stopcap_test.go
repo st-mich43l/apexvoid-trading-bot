@@ -14,7 +14,7 @@ func testStrategy(t *testing.T) *Strategy {
 	params := map[string]any{
 		"pip_size": 0.1, "stop_minimum_pips": 30.0, "stop_maximum_pips": 40.0, "minimum_net_target_pips": 10.0,
 		"maximum_efficiency_ratio": 0.5, "minimum_range_atr": 1.0, "maximum_range_atr": 6.0, "edge_fraction": 0.25, "stop_buffer_atr": 0.0,
-		"entry_width_pips": 4.0, "expiry_minutes": 30.0, "range_lookback_bars": 12, "cooldown_bars": 6, "maximum_signals_per_day": 3,
+		"entry_width_atr": 1e-9, "entry_width_spread_multiple": 4.0, "spread_pips": 1.0, "expiry_minutes": 30.0, "range_lookback_bars": 12, "cooldown_bars": 6, "maximum_signals_per_day": 3,
 		"atr_length": 14, "atr_window_bars": 140, "trading_day_rollover_utc_hour": 22, "symbols": []any{"XAU"},
 		"reward_risk_ladder": []any{2.0, 1.0},
 		"barrier_buffer_atr": 0.15, "barrier_max_width_atr": 2.0, "barrier_max_width_pips": 100.0,
@@ -29,7 +29,7 @@ func testStrategy(t *testing.T) *Strategy {
 // signalFor builds a probe whose structural stop, from the worst planned entry to the invalidation, is exactly the given pips.
 func signalFor(direction market.Direction, structuralPips float64, cfg Config) signal {
 	pip := cfg.PipSize
-	half := cfg.EntryWidthPips * pip / 2
+	half := 4.0 * pip / 2
 	close := 4000.0
 	sig := signal{Direction: direction, Index: 0, ATR: 1, Close: close}
 	if direction == market.Sell {

@@ -6,6 +6,7 @@ import (
 	analysiscontext "github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/context"
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/liquidity"
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/market"
+	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/strategyutil"
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/structure"
 )
 
@@ -286,7 +287,7 @@ func (s *Strategy) buildEntry(v *view, p poi, t trigger, d1 d1Read) (entryZone, 
 	}
 	e.low, e.high = low, high
 	e.invalidation = math.Min(t.low, p.zone.Low)
-	buffer := math.Max(s.cfg.StopBufferM30ATR*t.atr, s.cfg.SpreadMultiple*s.cfg.TypicalSpreadPips*pip)
+	buffer := s.cfg.stopBuffer(t.atr, pip)
 	e.stop = e.invalidation - buffer
 	e.stopDistance = e.high - e.stop
 	if !(e.stopDistance > 0) || e.stop >= e.low {
@@ -304,4 +305,9 @@ func timeframeContext(ctx *analysiscontext.MarketContext, tf market.Timeframe) *
 		return nil
 	}
 	return ctx.Timeframes[tf]
+}
+
+// stopBuffer is the distance the stop sits beyond the invalidation: max(stop_buffer_m30_atr x M30 ATR, spread_multiple x the calibrated spread) (PR-MATH1).
+func (c Config) stopBuffer(m30ATR, pip float64) float64 {
+	return strategyutil.NoiseThreshold(c.StopBufferM30ATR, m30ATR, c.SpreadMultiple, c.SpreadPips*pip)
 }

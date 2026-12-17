@@ -179,7 +179,8 @@ type episode struct {
 func (d *detector) sweepParams() strategyutil.LevelSweepParams {
 	c := d.cfg
 	return strategyutil.LevelSweepParams{
-		PipSize: c.PipSize, MinSweepPips: c.MinimumSweepPips, MinSweepATR: c.MinimumSweepATR, MinReclaimPips: c.MinimumReclaimPips, MinReclaimATR: c.MinimumReclaimATR,
+		PipSize: c.PipSize, SpreadPrice: c.SpreadPips * c.PipSize, MinSweepATR: c.MinimumSweepATR, MinSweepSpreadMultiple: c.MinimumSweepSpreadMultiple,
+		MinReclaimATR: c.MinimumReclaimATR, MinReclaimSpreadMultiple: c.MinimumReclaimSpreadMultiple,
 		ReclaimMaxBars: c.ReclaimMaxBars, PivotBars: c.StructurePivotBars, LookbackBars: c.StructureLookbackBars, MSSMaxBars: c.MSSMaxBars,
 		MinMSSBody: c.MinimumMSSBodyRatio, MinMSSDisplacement: c.MinimumMSSDisplacementATR, MinMSSCloseStrength: c.MinimumMSSCloseStrength,
 		ConfirmationMaxAge: 1 << 30, MinWickRatio: c.MinimumWickRatio,
@@ -287,7 +288,8 @@ func (d *detector) finishGeometry(e episode, lower, upper, extreme float64, setu
 	if d.ob[d.asOf].Close < lower {
 		return ReasonPriceThroughEntry
 	}
-	stop := extreme - math.Max(d.cfg.StopBufferPips*pip, d.cfg.StopBufferATR*atrC)
+	buffer := strategyutil.NoiseThreshold(d.cfg.StopBufferATR, atrC, d.cfg.StopBufferSpreadMultiple, d.cfg.SpreadPips*pip)
+	stop := extreme - buffer
 	if !(stop < lower) {
 		return ReasonInvalidStopGeometry
 	}
@@ -302,6 +304,7 @@ func (d *detector) finishGeometry(e episode, lower, upper, extreme float64, setu
 		}
 	}
 	setup.EntryLow, setup.EntryHigh, setup.Stop, setup.Target, setup.TargetKind, setup.M5ATR = lower, upper, stop, target, kind, atrC
+	setup.StopBufferPips, setup.StopBufferATR = buffer/pip, buffer/atrC
 	setup.RiskPips, setup.RewardPips, setup.TechnicalRR = risk/pip, (target-upper)/pip, (target-upper)/risk
 	return ""
 }
@@ -318,6 +321,9 @@ func (d *detector) finalizeSweep(e episode) (*Setup, string) {
 	setup.SweepTime, setup.ReclaimTime = d.m5[ep.Sweep].Time, d.m5[ep.Reclaim].Time
 	atrS, _ := d.atr5.At(ep.Sweep)
 	setup.SweepDepthATR = ep.Depth / math.Max(atrS, 1e-12)
+	pip := d.cfg.PipSize
+	setup.SweepThresholdPips, setup.SweepThresholdATR = ep.SweepThreshold/pip, ep.SweepThreshold/math.Max(ep.SweepATR, 1e-12)
+	setup.ReclaimThresholdPips, setup.ReclaimThresholdATR = ep.ReclaimThreshold/pip, ep.ReclaimThreshold/math.Max(ep.ReclaimATR, 1e-12)
 	setup.WickRejection, setup.Structural = ep.WickRejection, true
 	setup.ForceATR, setup.BodyRatio, setup.CloseStrength = ep.DisplacementATR, ep.BodyRatio, ep.CloseStrength
 	setup.RejectionWick = d.ob[ep.Sweep].LowerWickRatio()

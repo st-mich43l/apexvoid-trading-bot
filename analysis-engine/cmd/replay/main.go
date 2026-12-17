@@ -21,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/config"
@@ -62,6 +63,8 @@ func main() {
 	beforeBars := flag.Int("before-bars", 100, "candles to show before a setup in each setup-focused PNG")
 	afterBars := flag.Int("after-bars", 30, "candles to show after a setup in each setup-focused PNG")
 	maxSetups := flag.Int("max-setups", 0, "maximum selected opportunities to render (0 = all)")
+	var overrides paramOverrides
+	flag.Var(&overrides, "set", "With -capture, override one strategy parameter for this replay only: strategy.key=number (repeatable). Study tooling: the configuration is not touched")
 	verbose := flag.Bool("verbose", false, "print every final live opportunity as well as aggregate counts")
 	flag.Parse()
 
@@ -71,7 +74,7 @@ func main() {
 			os.Exit(2)
 		}
 		if err := runCapture(*capturePath, *configPath, market.Symbol(*symbol), market.Timeframe(*timeframe), *envelopesOut, *refusalsOut, *deriveH4,
-			capturePNGs{dir: *setupDir, ids: *opportunityID, before: *beforeBars, after: *afterBars}); err != nil {
+			capturePNGs{dir: *setupDir, ids: *opportunityID, before: *beforeBars, after: *afterBars}, overrides); err != nil {
 			fmt.Fprintln(os.Stderr, "replay:", err)
 			os.Exit(1)
 		}
@@ -303,7 +306,7 @@ func readBars(path string) ([]market.Candle, error) {
 // Engine.Dispatch path a live feed uses and optionally exports every
 // discovered opportunity as a deterministic Kafka-shaped envelope, so the
 // Python consumer/adapter can be exercised on exactly what Go would publish.
-func runCapture(capturePath, configPath string, symbol market.Symbol, primary market.Timeframe, envelopesOut, refusalsOut string, deriveH4 bool, pngs capturePNGs) error {
+func runCapture(capturePath, configPath string, symbol market.Symbol, primary market.Timeframe, envelopesOut, refusalsOut string, deriveH4 bool, pngs capturePNGs, overrides paramOverrides) error {
 	doc, err := config.ResolveDocument(configPath)
 	if err != nil {
 		return fmt.Errorf("loading config: %w", err)
@@ -315,7 +318,7 @@ func runCapture(capturePath, configPath string, symbol market.Symbol, primary ma
 	if capture.Symbol != symbol {
 		return fmt.Errorf("capture is for %s, not %s", capture.Symbol, symbol)
 	}
-	options := replaycapture.Options{DeriveH4: deriveH4}
+	options := replaycapture.Options{DeriveH4: deriveH4, StrategyParameters: overrides.parameters()}
 	if refusalsOut != "" {
 		f, err := os.Create(refusalsOut)
 		if err != nil {
@@ -477,4 +480,31 @@ func (c *capturePNGs) render(capture *replaycapture.Capture, primary market.Time
 		fmt.Printf("  wrote setup %s (%s %s at %d, candles=%d:%d)\n", path, captured.Candidate.Strategy, captured.Candidate.ID, captured.Candidate.CreatedAt, start, end)
 	}
 	return nil
+}
+
+// paramOverrides is the repeatable -set flag: strategy.key=number.
+type paramOverrides []string
+
+func (p *paramOverrides) String() string     { return strings.Join(*p, ",") }
+func (p *paramOverrides) Set(v string) error { *p = append(*p, v); return nil }
+
+func (p paramOverrides) parameters() map[string]map[string]any {
+	if len(p) == 0 {
+		return nil
+	}
+	out := map[string]map[string]any{}
+	for _, item := range p {
+		name, value, ok := strings.Cut(item, "=")
+		strategyID, key, dotted := strings.Cut(name, ".")
+		number, err := strconv.ParseFloat(value, 64)
+		if !ok || !dotted || err != nil {
+			fmt.Fprintf(os.Stderr, "replay: -set wants strategy.key=number, got %q\n", item)
+			os.Exit(2)
+		}
+		if out[strategyID] == nil {
+			out[strategyID] = map[string]any{}
+		}
+		out[strategyID][key] = number
+	}
+	return out
 }

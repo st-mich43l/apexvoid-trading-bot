@@ -33,7 +33,7 @@ const ID strategy.StrategyID = "break_retest"
 // Version is the technical contract version. v3 replaced the Python-parity v2
 // (a break by any close, the first retest ever, a fixed 0.75 quality); v4 reads the
 // broken structure on M5, M15 or H1 and the retest on M5; v5 (S4) widens a retest band narrower than the instrument's minimum entry zone on its distal edge.
-const Version = "v5"
+const Version = "v6"
 
 // Refusals of Break & Retest (v4), by reason (strategy_refused{strategy="break_retest", structure_timeframe, reason}), counted once per episode: the retest was touched
 // and no M5 rejection confirmed it within the window ("no_m5_reaction"), the reason a confirmed retest was not published (the Reason* constants), or the same broken
@@ -297,7 +297,13 @@ func (s *Strategy) candidate(ctx *analysiscontext.MarketContext, m5 *analysiscon
 		"target_room_atr":          setup.TargetRoomATR,
 		"technical_rr":             setup.RewardRisk,
 		"technical_risk_pips":      setup.RiskPips,
-		"confluence_stars":         float64(score.SelectedStars),
+		// PR-MATH1: every threshold the setup was judged by, resolved, in pips and in the ATR it was resolved on.
+		"threshold_level_cluster_pips": setup.LevelCluster.Pips, "threshold_level_cluster_atr": setup.LevelCluster.ATR,
+		"threshold_break_pips": setup.Break.BufferThreshold.Pips, "threshold_break_atr": setup.Break.BufferThreshold.ATR,
+		"threshold_break_fail_pips": setup.BreakFail.Pips, "threshold_break_fail_atr": setup.BreakFail.ATR,
+		"threshold_retest_touch_pips": setup.RetestTouch.Pips, "threshold_retest_touch_atr": setup.RetestTouch.ATR,
+		"threshold_entry_tolerance_pips": setup.EntryTolerance.Pips, "threshold_entry_tolerance_atr": setup.EntryTolerance.ATR,
+		"confluence_stars": float64(score.SelectedStars),
 	}
 	model := quality.New(QualityModel)
 	for name, value := range measurements {

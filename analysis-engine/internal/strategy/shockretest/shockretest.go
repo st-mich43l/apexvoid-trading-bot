@@ -24,7 +24,7 @@ import (
 const ID strategy.StrategyID = "shock_retest"
 
 // Version is the Shock Retest technical contract version.
-const Version = "v3"
+const Version = "v4"
 
 type Strategy struct {
 	strategyutil.RefusalCounter
@@ -246,6 +246,8 @@ func (s *Strategy) candidate(ctx *analysiscontext.MarketContext, setup Setup) (o
 	model.Measure("technical_rr", setup.TechnicalRR)
 	model.Measure("technical_risk_pips", setup.RiskPips)
 	model.Measure("shock_leg_atr", setup.LegATR)
+	model.Measure("threshold_stop_buffer_pips", setup.StopBufferPips)
+	model.Measure("threshold_stop_buffer_atr", setup.StopBufferATR)
 	code, momentum, has := strategyutil.SessionMomentumEvidence(ctx, setup.ConfirmedAt, setup.Direction, s.cfg.SessionMomentumMinATR)
 	if has {
 		model.Measure("session_momentum_atr", momentum)

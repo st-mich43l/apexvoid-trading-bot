@@ -33,10 +33,12 @@ type Config struct {
 	DisplacementGradeATR       float64
 	ConfirmationMaxAgeBars     int
 
-	StopBufferPips, StopBufferATR float64
-	MinimumTargetR                float64
-	ExpiryHours                   float64
-	SessionMomentumMinATR         float64
+	// The stop buffer is max(StopBufferATR x M5 ATR, StopBufferSpreadMultiple x SpreadPips) (PR-MATH1, strategyutil.NoiseThreshold): StopBufferATR is the q90 of the wick
+	// that held beyond a swing level (algo-bot/scripts/noise_calibration.py), SpreadPips the instrument's calibrated spread (injected spread_pips; the engine has no quote).
+	StopBufferATR, StopBufferSpreadMultiple, SpreadPips float64
+	MinimumTargetR                                      float64
+	ExpiryHours                                         float64
+	SessionMomentumMinATR                               float64
 
 	PipSize float64
 	Symbols []string
@@ -63,7 +65,7 @@ func parseConfig(params map[string]any) (Config, error) {
 	err := strategyutil.ParseNumbers("shock_retest", params, map[string]*float64{
 		"shock_range_atr": &c.ShockRangeATR, "minimum_shock_body_ratio": &c.MinimumShockBodyRatio, "shock_leg_atr": &c.ShockLegATR,
 		"minimum_wick_ratio": &c.MinimumWickRatio, "displacement_grade_atr": &c.DisplacementGradeATR,
-		"stop_buffer_pips": &c.StopBufferPips, "stop_buffer_atr": &c.StopBufferATR, "minimum_target_r": &c.MinimumTargetR,
+		"stop_buffer_spread_multiple": &c.StopBufferSpreadMultiple, "stop_buffer_atr": &c.StopBufferATR, "spread_pips": &c.SpreadPips, "minimum_target_r": &c.MinimumTargetR,
 		"expiry_hours": &c.ExpiryHours, "session_momentum_minimum_atr": &c.SessionMomentumMinATR, "pip_size": &c.PipSize,
 	}, map[string]*int{
 		"atr_length": &c.ATRLength, "atr_window_bars": &c.ATRWindowBars, "settle_bars": &c.SettleBars, "retest_max_bars": &c.RetestMaxBars,
@@ -119,8 +121,8 @@ func (c Config) validate() error {
 		return fmt.Errorf("shock_retest: minimum_wick_ratio must be in [0, 1]")
 	case c.ConfirmationMaxAgeBars < 0 || c.ConfirmationMaxAgeBars > 12:
 		return fmt.Errorf("shock_retest: confirmation_max_age_bars must be in [0, 12]")
-	case c.StopBufferPips < 0 || c.StopBufferATR < 0 || c.StopBufferPips == 0 && c.StopBufferATR == 0:
-		return fmt.Errorf("shock_retest: a stop needs a positive buffer (pips or ATR)")
+	case c.StopBufferSpreadMultiple < 0 || c.StopBufferATR < 0 || c.SpreadPips < 0 || c.StopBufferSpreadMultiple == 0 && c.StopBufferATR == 0:
+		return fmt.Errorf("shock_retest: a stop needs a positive buffer (stop_buffer_atr or stop_buffer_spread_multiple) and a non-negative spread_pips")
 	case c.MinimumTargetR <= 0 || c.ExpiryHours <= 0 || c.PipSize <= 0 || c.SessionMomentumMinATR < 0:
 		return fmt.Errorf("shock_retest: minimum_target_r, expiry_hours and pip_size must be > 0")
 	}

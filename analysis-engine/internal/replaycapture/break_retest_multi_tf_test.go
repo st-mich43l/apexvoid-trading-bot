@@ -42,9 +42,7 @@ func replayBreakRetest(t *testing.T, capture *replaycapture.Capture, params map[
 		}
 	}
 	opts := replaycapture.Options{DisabledStrategies: off, Telemetry: rec}
-	if params != nil {
-		opts.StrategyParameters = map[string]map[string]any{"break_retest": params}
-	}
+	opts.StrategyParameters = map[string]map[string]any{"break_retest": mechanismParams(t, capture, "break_retest", params)}
 	result, err := memoReplay(doc, capture, market.M5, opts)
 	if err != nil {
 		t.Fatal(err)

@@ -114,18 +114,30 @@ type episode struct {
 func (d *detector) sweepParams() strategyutil.LevelSweepParams {
 	c := d.cfg
 	return strategyutil.LevelSweepParams{
-		PipSize: c.PipSize, MinSweepPips: c.MinimumSweepPips, MaxSweepPips: c.MaximumSweepPips, MinReclaimPips: c.MinimumReclaimPips,
+		PipSize: c.PipSize, SpreadPrice: c.SpreadPips * c.PipSize, MinSweepATR: c.MinimumSweepATR, MinSweepSpreadMultiple: c.MinimumSweepSpreadMultiple,
+		MaxSweepATR: c.MaximumSweepATR, MaxSweepSpreadMultiple: c.MaximumSweepSpreadMultiple,
+		MinReclaimATR: c.MinimumReclaimATR, MinReclaimSpreadMultiple: c.MinimumReclaimSpreadMultiple,
 		ReclaimMaxBars: c.ReclaimMaxBars, AcceptanceCloses: c.AcceptanceCloses, PivotBars: c.StructurePivotBars, LookbackBars: c.StructureLookbackBars,
 		MSSMaxBars: c.MSSMaxBars, MinMSSBody: c.MinimumMSSBodyRatio, MinMSSDisplacement: c.MinimumMSSDisplacementATR, MinMSSCloseStrength: c.MinimumMSSCloseStrength,
 		ConfirmationMaxAge: 1 << 30, MinWickRatio: c.MinimumWickRatio, RequireOrigin: true,
 	}
 }
 
-func (d *detector) retestParams() strategyutil.LevelRetestParams {
+// spread is the calibrated spread as a price.
+func (d *detector) spread() float64 { return d.cfg.SpreadPips * d.cfg.PipSize }
+
+// retestTolerance is how far below the handle a retest may reach and still be a touch: max(k x ATR, m x spread), the ATR read on the candle before the break (the
+// last bar the break itself does not move).
+func (d *detector) retestTolerance(b int) float64 {
+	atr, _ := d.atr.At(b - 1)
+	return strategyutil.NoiseThreshold(d.cfg.RetestToleranceATR, atr, d.cfg.RetestToleranceSpreadMultiple, d.spread())
+}
+
+func (d *detector) retestParams(b int) strategyutil.LevelRetestParams {
 	c := d.cfg
 	return strategyutil.LevelRetestParams{
 		PipSize: c.PipSize, AcceptanceCloses: c.AcceptanceCloses, RetestMaxBars: c.RetestMaxBars,
-		BandBelow: c.RetestTolerancePips * c.PipSize, BandAbove: c.EntryBandPips * c.PipSize, MinWickRatio: c.MinimumWickRatio,
+		BandBelow: d.retestTolerance(b), BandAbove: c.EntryBandPips * c.PipSize, MinWickRatio: c.MinimumWickRatio,
 		CandleConfirmationOptional: c.CandleConfirmationOptional,
 	}
 }
@@ -154,12 +166,11 @@ func (d *detector) scan() {
 			d.reject(r.Reason, KindSweepReclaim, r.Sweep)
 		}
 	}
-	rp := d.retestParams()
 	for b := d.from; b <= d.asOf; b++ {
 		if !d.isBreak(b) {
 			continue
 		}
-		r, reason, ok := strategyutil.FindLevelRetest(d.ob, d.level, b, rp)
+		r, reason, ok := strategyutil.FindLevelRetest(d.ob, d.level, b, d.retestParams(b))
 		switch {
 		case ok:
 			rr := r
@@ -205,6 +216,12 @@ func (d *detector) scan() {
 	}
 }
 
+// breakBuffer is how far beyond the handle the break candle must close: max(k x ATR, m x spread), ATR read on the candle before the break.
+func (d *detector) breakBuffer(b int) float64 {
+	atr, _ := d.atr.At(b - 1)
+	return strategyutil.NoiseThreshold(d.cfg.BreakBufferATR, atr, d.cfg.BreakBufferSpreadMultiple, d.spread())
+}
+
 // isBreak is a candle that closes through the handle (bullish: above it) by the buffer, with body and force, from a prior close on the origin side.
 func (d *detector) isBreak(b int) bool {
 	if b < 1 {
@@ -215,7 +232,7 @@ func (d *detector) isBreak(b int) bool {
 	if !ok {
 		return false
 	}
-	return d.ob[b-1].Close <= d.level && c.Close > d.level+d.cfg.BreakBufferPips*d.cfg.PipSize && c.Close > c.Open &&
+	return d.ob[b-1].Close <= d.level && c.Close > d.level+strategyutil.NoiseThreshold(d.cfg.BreakBufferATR, atrBefore, d.cfg.BreakBufferSpreadMultiple, d.spread()) && c.Close > c.Open &&
 		c.BodyRatio() >= d.cfg.MinimumBreakBodyRatio && c.Range() >= d.cfg.MinimumBreakRangeATR*atrBefore
 }
 
@@ -237,7 +254,7 @@ func (d *detector) objective(entry, minDistance float64) (float64, string, bool)
 }
 
 // finishGeometry turns the structural extreme into the stop, applies the thesis-still-alive checks since the confirmation and chooses the target.
-func (d *detector) finishGeometry(e episode, lower, upper, extreme, stopFloor float64, setup *Setup) string {
+func (d *detector) finishGeometry(e episode, lower, upper, extreme float64, levelFloor bool, setup *Setup) string {
 	atrC, ok := d.atr.At(e.confirm)
 	if !ok {
 		return strategyutil.LevelReasonATRUnavailable
@@ -251,7 +268,13 @@ func (d *detector) finishGeometry(e episode, lower, upper, extreme, stopFloor fl
 	if d.ob[d.asOf].Close < lower {
 		return ReasonPriceThroughEntry
 	}
-	stop := math.Min(extreme, stopFloor) - math.Max(d.cfg.StopBufferPips*pip, d.cfg.StopBufferATR*atrC)
+	buffer := strategyutil.NoiseThreshold(d.cfg.StopBufferATR, atrC, d.cfg.StopBufferSpreadMultiple, d.spread())
+	// A break-and-retest stop is also kept a buffer beyond the handle itself (levelFloor), never only behind the retest candle.
+	stopFloor := math.Inf(1)
+	if levelFloor {
+		stopFloor = d.level - buffer
+	}
+	stop := math.Min(extreme, stopFloor) - buffer
 	if !(stop < lower) {
 		return ReasonInvalidStopGeometry
 	}
@@ -267,6 +290,7 @@ func (d *detector) finishGeometry(e episode, lower, upper, extreme, stopFloor fl
 	}
 	setup.EntryLow, setup.EntryHigh, setup.Stop, setup.Target, setup.TargetKind, setup.M5ATR = lower, upper, stop, target, kind, atrC
 	setup.RiskPips, setup.RewardPips, setup.TechnicalRR = risk/pip, (target-upper)/pip, (target-upper)/risk
+	setup.StopBufferPips, setup.StopBufferATR = buffer/pip, buffer/atrC
 	return ""
 }
 
@@ -285,10 +309,13 @@ func (d *detector) finalizeSweep(e episode) (*Setup, string) {
 	setup.SweepTime, setup.ReclaimTime = d.m5[ep.Sweep].Time, d.m5[ep.Reclaim].Time
 	atrS, _ := d.atr.At(ep.Sweep)
 	setup.SweepDepthATR = ep.Depth / math.Max(atrS, 1e-12)
+	setup.SweepThresholdPips, setup.SweepThresholdATR = ep.SweepThreshold/pip, ep.SweepThreshold/math.Max(ep.SweepATR, 1e-12)
+	setup.SweepCeilingPips, setup.SweepCeilingATR = ep.SweepCeiling/pip, ep.SweepCeiling/math.Max(ep.SweepATR, 1e-12)
+	setup.ReclaimThresholdPips, setup.ReclaimThresholdATR = ep.ReclaimThreshold/pip, ep.ReclaimThreshold/math.Max(ep.ReclaimATR, 1e-12)
 	setup.WickRejection, setup.Structural = ep.WickRejection, true
 	setup.ForceATR, setup.BodyRatio, setup.CloseStrength = ep.DisplacementATR, ep.BodyRatio, ep.CloseStrength
 	setup.RejectionWick = d.ob[ep.Sweep].LowerWickRatio()
-	reason := d.finishGeometry(e, d.level, d.level+d.cfg.EntryBandPips*pip, d.ob[ep.Extreme].Low, math.Inf(1), setup)
+	reason := d.finishGeometry(e, d.level, d.level+d.cfg.EntryBandPips*pip, d.ob[ep.Extreme].Low, false, setup)
 	if reason != "" {
 		return nil, reason
 	}
@@ -308,9 +335,13 @@ func (d *detector) finalizeRetest(e episode) (*Setup, string) {
 	setup.RejectionWick = d.ob[r.Confirm].LowerWickRatio()
 	setup.RetestBars = d.barsBetween(r.AcceptEnd, r.Retest)
 	setup.Structural = d.brokeSwing(r.Break)
-	lower := d.level - d.cfg.RetestTolerancePips*pip
+	tolerance := d.retestTolerance(r.Break)
+	lower := d.level - tolerance
 	upper := d.level + d.cfg.EntryBandPips*pip
-	reason := d.finishGeometry(e, lower, upper, r.RetestLow, d.level-d.cfg.StopBufferPips*pip, setup)
+	atrB1, _ := d.atr.At(r.Break - 1)
+	setup.RetestToleranceThresholdPips, setup.RetestToleranceThresholdATR = tolerance/pip, tolerance/math.Max(atrB1, 1e-12)
+	setup.BreakThresholdPips, setup.BreakThresholdATR = d.breakBuffer(r.Break)/pip, d.breakBuffer(r.Break)/math.Max(atrB1, 1e-12)
+	reason := d.finishGeometry(e, lower, upper, r.RetestLow, true, setup)
 	if reason != "" {
 		return nil, reason
 	}

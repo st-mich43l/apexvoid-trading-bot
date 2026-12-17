@@ -40,11 +40,19 @@ type Setup struct {
 	Structural    bool // the shift (stop run) or the break (accepted break) went through the most recent confirmed M5 swing
 	Engulfing     bool
 	SweepDepthATR float64
-	ForceATR      float64 // the structure shift's (A) or the break candle's (B) displacement in ATR
-	BodyRatio     float64
-	CloseStrength float64
-	RejectionWick float64 // the rejecting candle's wick ratio
-	RetestBars    int
+	// The thresholds the setup was judged by (PR-MATH1), resolved on the bars they were read on, in pips and in ATR; published as evidence. The sweep and reclaim
+	// ones belong to a stop run, the break and retest-tolerance ones to an accepted break; the stop buffer to both.
+	SweepThresholdPips, SweepThresholdATR                     float64
+	SweepCeilingPips, SweepCeilingATR                         float64
+	ReclaimThresholdPips, ReclaimThresholdATR                 float64
+	BreakThresholdPips, BreakThresholdATR                     float64
+	RetestToleranceThresholdPips, RetestToleranceThresholdATR float64
+	StopBufferPips, StopBufferATR                             float64
+	ForceATR                                                  float64 // the structure shift's (A) or the break candle's (B) displacement in ATR
+	BodyRatio                                                 float64
+	CloseStrength                                             float64
+	RejectionWick                                             float64 // the rejecting candle's wick ratio
+	RetestBars                                                int
 }
 
 // Rejection records why a real episode did not become a setup.

@@ -193,6 +193,9 @@ func newDetector(cfg Config, bars []market.Candle, period int64, fine []market.C
 // barsBetween is the whole number of structure-frame periods between two
 // structure candles' open times. Every age and window is measured in time, never
 // in slice positions, so a gap in the feed ages a setup instead of hiding it.
+// spread is the instrument's calibrated spread as a price.
+func (d *detector) spread() float64 { return d.cfg.SpreadPips * d.pip }
+
 func (d *detector) barsBetween(from, to int) int {
 	return int((d.bars[to].Time - d.bars[from].Time) / d.period)
 }
@@ -256,7 +259,8 @@ func (d *detector) gapAt(c int) (gap, bool) {
 	}
 	low, high := third.High, a.Low
 	width := high - low
-	if width < math.Max(d.cfg.MinimumGapPips*d.pip, d.cfg.MinimumGapATR*atr) {
+	minWidth := strategyutil.NoiseThreshold(d.cfg.MinimumGapATR, atr, d.cfg.MinimumGapSpreadMultiple, d.spread())
+	if width < minWidth {
 		return gap{}, false
 	}
 	// The middle candle must be the move that made the gap: a bearish displacement.
@@ -267,7 +271,7 @@ func (d *detector) gapAt(c int) (gap, bool) {
 	return gap{
 		Gap: Gap{
 			FormedAt: third.Time, Low: low, High: high, WidthATR: width / atr,
-			OriginBodyATR: body / atr, OriginBodyBias: bodyRatio(b),
+			OriginBodyATR: body / atr, OriginBodyBias: bodyRatio(b), MinimumWidth: resolveThreshold(minWidth, atr, d.pip),
 		},
 		formed: c,
 	}, true
@@ -308,7 +312,7 @@ func (d *detector) inversion(g gap, j int) []Episode {
 		return nil
 	}
 	cj := bars[j]
-	buffer := math.Max(cfg.MinimumBreakPips*d.pip, cfg.MinimumBreakATR*atrPre)
+	buffer := strategyutil.NoiseThreshold(cfg.MinimumBreakATR, atrPre, cfg.MinimumBreakSpreadMultiple, d.spread())
 	if cj.Close <= g.High+buffer {
 		return terminal(base, StateInversionFailed, ReasonInversionBuffer, j)
 	}
@@ -322,8 +326,9 @@ func (d *detector) inversion(g gap, j int) []Episode {
 	}
 	base.State, base.InvertedAt = StateInversionConfirmed, cj.Time
 
-	failBuf := math.Max(cfg.RoleFlipFailPips*d.pip, cfg.RoleFlipFailATR*atrJ)
-	touchTol := math.Max(cfg.RetestTouchPips*d.pip, cfg.RetestTouchATR*atrJ)
+	failBuf := strategyutil.NoiseThreshold(cfg.RoleFlipFailATR, atrJ, cfg.RoleFlipFailSpreadMultiple, d.spread())
+	touchTol := strategyutil.NoiseThreshold(cfg.RetestTouchATR, atrJ, cfg.RetestTouchSpreadMultiple, d.spread())
+	inv.Break, inv.RoleFlipFail, inv.RetestTouch = resolveThreshold(buffer, atrPre, d.pip), resolveThreshold(failBuf, atrJ, d.pip), resolveThreshold(touchTol, atrJ, d.pip)
 	departure := cfg.RetestDepartureATR * atrJ
 
 	// The retest and its rejection are read on M5, from the first M5 bar that opens once the inverting bar has closed: a structure-frame bar still forming is never
@@ -424,10 +429,11 @@ func (d *detector) finish(ep Episode, g gap, inv Inversion, j, kStart, touch, co
 	stop := adverse - buffer
 	width := g.High - g.Low
 	slice := width
-	if cfg.EntryMaxWidthPrice > 0 && slice > cfg.EntryMaxWidthPrice {
-		slice = cfg.EntryMaxWidthPrice
+	widthCap := strategyutil.NoiseThreshold(cfg.EntryMaxWidthATR, atrC, cfg.EntryMaxWidthSpreadMultiple, d.spread())
+	if widthCap > 0 && slice > widthCap {
+		slice = widthCap
 	}
-	tolE := math.Max(cfg.EntryTolerancePips*d.pip, cfg.EntryToleranceATR*atrC)
+	tolE := strategyutil.NoiseThreshold(cfg.EntryToleranceATR, atrC, cfg.EntryToleranceSpreadMultiple, d.spread())
 	entryLow, entryHigh := g.High-slice, g.High+tolE
 	// v4: the entry band is narrower than the instrument's minimum entry zone (30 pips on XAU). Its distal edge is moved out to the minimum (the proximal edge, where
 	// the retest is, stays), the stop stays beyond the retest extreme and beyond the widened band (only ever outward), and the result is fitted with the instrument stop
@@ -507,7 +513,7 @@ func (d *detector) finish(ep Episode, g gap, inv Inversion, j, kStart, touch, co
 			BarsAfterInversion: int((cb.Time-closeJ)/m5Seconds) + 1, Touches: touches,
 		},
 		EntryLow: entryLow, EntryHigh: entryHigh, WidenedToMinimum: widened, BudgetCode: budgetCode, Stop: stop, Target: target,
-		ATR: atrC, RiskPips: riskPips, RewardRisk: reward / risk, TargetRoomATR: reward / atrC,
+		ATR: atrC, EntryTolerance: resolveThreshold(tolE, atrC, d.pip), EntryWidthCap: resolveThreshold(widthCap, atrC, d.pip), RiskPips: riskPips, RewardRisk: reward / risk, TargetRoomATR: reward / atrC,
 		ZoneIntegrity: integrity, WickRejection: lowerWickRatio(cb) >= cfg.RejectionWickRatio, Rejected: d.rejects(cb, g.High), ConfirmedAt: cb.Time,
 	}
 	ep.State, ep.Reason, ep.Setup, ep.EndedAt = StateCandidate, "", &setup, cb.Time

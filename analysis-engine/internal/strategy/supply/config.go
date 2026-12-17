@@ -9,7 +9,7 @@ import (
 )
 
 // Config is the supply strategy's own parsed configuration (analysis.strategies.supply): every value the strategy reads and nothing it does not.
-// Missing keys fail startup. The engine injects only the instrument scale (pip_size, entry_max_width_price, the stop cap) and the shared confluence rubric.
+// Missing keys fail startup. The engine injects only the instrument scale (pip_size, spread_pips, the stop cap) and the shared confluence rubric.
 type Config struct {
 	// StructureTimeframes are the frames a zone is found on. M5 only confirms and executes.
 	StructureTimeframes []market.Timeframe
@@ -22,9 +22,12 @@ type Config struct {
 	MaximumZoneTouches int
 	// MaximumZoneATR is the widest zone, in ATR of its frame, that is a zone and not a region.
 	MaximumZoneATR float64
-	// EntryMaxWidthPrice clips a wide zone to its proximal slice (instrument scale, injected per instrument).
-	EntryMaxWidthPrice float64
-	MaximumEntryATR    float64
+	// A wide zone is clipped to its proximal slice of max(EntryMaxWidthATR x the structure frame's ATR, EntryMaxWidthSpreadMultiple x spread) (PR-MATH1: a formula on
+	// measured noise, not the instrument's fixed price width). SpreadPips is the instrument's calibrated spread (injected per instrument).
+	EntryMaxWidthATR            float64
+	EntryMaxWidthSpreadMultiple float64
+	SpreadPips                  float64
+	MaximumEntryATR             float64
 
 	// Confirmation (M5): the five reaction patterns within ReactionLookbackBars of a touch.
 	ReactionLookbackBars int
@@ -75,9 +78,10 @@ type Config struct {
 
 func parseConfig(params map[string]any) (Config, error) {
 	var c Config
+	var err0 error
 	floats := map[string]*float64{
 		"displacement_atr_mult": &c.DisplacementATRMult, "momentum_body_fraction": &c.MomentumBodyFraction,
-		"maximum_zone_atr": &c.MaximumZoneATR, "entry_max_width_price": &c.EntryMaxWidthPrice, "maximum_entry_atr": &c.MaximumEntryATR,
+		"maximum_zone_atr": &c.MaximumZoneATR, "entry_max_width_atr": &c.EntryMaxWidthATR, "entry_max_width_spread_multiple": &c.EntryMaxWidthSpreadMultiple, "maximum_entry_atr": &c.MaximumEntryATR,
 		"engulfing_minimum_range_atr": &c.EngulfingMinimumRangeATR, "invalidation_buffer_atr": &c.InvalidationBufferATR,
 		"minimum_target_r": &c.MinimumTargetR, "fallback_target_r": &c.FallbackTargetR,
 		"expiry_hours": &c.ExpiryHours, "pip_size": &c.PipSize, "round_step": &c.RoundStep, "pd_position_score": &c.PDPositionScore, "fibonacci_epsilon_atr": &c.FibonacciEpsilonATR,
@@ -103,6 +107,11 @@ func parseConfig(params map[string]any) (Config, error) {
 		}
 		*dst = value
 	}
+	if _, present := params["spread_pips"]; present {
+		if c.SpreadPips, err0 = strategyutil.Float(params, "spread_pips"); err0 != nil {
+			return Config{}, err0
+		}
+	}
 	version, ok := params["confluence_scoring_version"].(string)
 	if !ok || version == "" {
 		return Config{}, fmt.Errorf("parameter %q must be a string", "confluence_scoring_version")
@@ -121,8 +130,8 @@ func parseConfig(params map[string]any) (Config, error) {
 		return Config{}, fmt.Errorf("structure_timeframes must name at least one timeframe above M5")
 	case c.DisplacementATRMult <= 0 || c.MomentumBodyFraction < 0 || c.MomentumBodyFraction > 1 || c.MaximumZoneTouches < 0:
 		return Config{}, fmt.Errorf("invalid zone definition parameters")
-	case c.MaximumZoneATR <= 0 || c.EntryMaxWidthPrice <= 0 || c.MaximumEntryATR <= 0 || c.PipSize <= 0 || c.RoundStep <= 0 || c.PDPositionScore < 0:
-		return Config{}, fmt.Errorf("maximum_zone_atr, entry_max_width_price, maximum_entry_atr, pip_size and round_step must be > 0")
+	case c.MaximumZoneATR <= 0 || c.EntryMaxWidthATR <= 0 || c.EntryMaxWidthSpreadMultiple < 0 || c.SpreadPips < 0 || c.MaximumEntryATR <= 0 || c.PipSize <= 0 || c.RoundStep <= 0 || c.PDPositionScore < 0:
+		return Config{}, fmt.Errorf("maximum_zone_atr, entry_max_width_atr, maximum_entry_atr, pip_size and round_step must be > 0")
 	case c.ReactionLookbackBars < 1 || c.EngulfingMinimumRangeATR < 0:
 		return Config{}, fmt.Errorf("invalid confirmation parameters")
 	case c.InvalidationBufferATR <= 0 || c.MinimumTargetR <= 0 || c.FallbackTargetR < c.MinimumTargetR || c.ObstaclePivotBars < 1 || c.StructurePivotBars < 1:

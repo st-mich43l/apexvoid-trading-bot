@@ -84,11 +84,13 @@ type Setup struct {
 	DependencyCount  int // supporting facts minus independent groups
 	OverlapWidthATR  float64
 	OverlapWidthPips float64
-	OverlapIntegrity float64
-	SourceIntegrity  float64
-	SourceAgeBars    float64
-	Freshness        int // closed candles since the confirming one
-	MaxSourceTouches int
+	// The thresholds this setup was judged against, resolved from max(k x ATR, m x spread) for this evaluation (PR-MATH1), in pips. EntryWidthCapPips is 0 when the whole region is enterable.
+	MinimumOverlapPips, SweepThresholdPips, EntryWidthCapPips float64
+	OverlapIntegrity                                          float64
+	SourceIntegrity                                           float64
+	SourceAgeBars                                             float64
+	Freshness                                                 int // closed candles since the confirming one
+	MaxSourceTouches                                          int
 	// RegionScore is the zone chain's score of the best supporting structure plus
 	// the confluence bump for every additional independent source.
 	RegionScore float64

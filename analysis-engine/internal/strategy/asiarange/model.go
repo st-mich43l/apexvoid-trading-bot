@@ -56,11 +56,16 @@ type Setup struct {
 	Structural    bool
 	Engulfing     bool
 	SweepDepthATR float64
-	ForceATR      float64 // the structure shift's displacement in M5 ATR (A) or the M15 break candle's in M15 ATR (B)
-	BodyRatio     float64
-	CloseStrength float64
-	RejectionWick float64
-	RetestBars    int
+	// The thresholds the setup was judged by (PR-MATH1), resolved on the bars they were read on and published as evidence: the sweep floor and the reclaim buffer
+	// (stop-run setups only; 0 for an accepted break) and the stop buffer.
+	SweepThresholdPips, SweepThresholdATR     float64
+	ReclaimThresholdPips, ReclaimThresholdATR float64
+	StopBufferPips, StopBufferATR             float64
+	ForceATR                                  float64 // the structure shift's displacement in M5 ATR (A) or the M15 break candle's in M15 ATR (B)
+	BodyRatio                                 float64
+	CloseStrength                             float64
+	RejectionWick                             float64
+	RetestBars                                int
 }
 
 // Rejection records why a real episode did not become a setup.

@@ -90,6 +90,13 @@ jobs:
           python scripts/par1_broker.py --selftest
           python scripts/par1_calibrate.py --selftest
 
+      - name: MATH1 self-test (noise calibration study, before/after replay, ratio study)
+        working-directory: algo-bot
+        run: |
+          python scripts/noise_calibration.py --selftest
+          python scripts/math1_replay.py --selftest
+          python scripts/math1_ratios.py --selftest
+
   go-analysis:
     name: Go analysis engine builds
     runs-on: ubuntu-latest

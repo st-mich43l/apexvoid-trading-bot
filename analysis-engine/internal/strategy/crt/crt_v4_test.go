@@ -45,6 +45,15 @@ func xauParams(t *testing.T, overrides map[string]any) map[string]any {
 			for k, v := range s.Parameters {
 				p[k] = v
 			}
+			// These tests are about the CRT mechanisms (reclaim leg, stop budget, candle 2, mirroring) on bars written for v4's fixed pips, so they keep v4's thresholds,
+			// expressed as the spread term alone (the XAU calibrated spread is 1 pip): sweep 2 pips or 0.10 ATR, reclaim 1 pip or 0.05 ATR, no structure-shift buffer, a
+			// 50-pip entry cap. The v5 formula is tested in noise_test.go.
+			for k, v := range map[string]any{
+				"minimum_sweep_atr": 0.10, "minimum_sweep_spread_multiple": 2.0, "minimum_reclaim_atr": 0.05, "minimum_reclaim_spread_multiple": 1.0,
+				"confirmation_buffer_atr": 0.0, "confirmation_buffer_spread_multiple": 0.0, "entry_max_width_atr": 0.0, "entry_max_width_spread_multiple": 50.0,
+			} {
+				p[k] = v
+			}
 			for k, v := range overrides {
 				p[k] = v
 			}

@@ -390,6 +390,9 @@ instruments:
     rollout: live
     broker_symbol: EURUSD
     canonical_symbol: EURUSD
+    price_scale:
+      # PR-MATH1 (noise_calibration 17 Dec 2026, docs/research/math1/report.md): median spread (n=135) of the plan-admission sample on the demo account, in pips; the spread floor of every noise threshold (the engine has no quote). Demo spreads are not market spreads: re-measure on the live feed.
+      calibrated_spread_pips: 0.0
     # EUR/USD earns its cleanest liquidity at the London and NY opens.
     overrides:
       auto_algo:
@@ -444,6 +447,8 @@ instruments:
       deep_entry_minimum_width_pips: 0.5
       sl_distance: 0.0025
     price_scale:
+      # PR-MATH1 (noise_calibration 17 Dec 2026, docs/research/math1/report.md): median spread (n=151) of the plan-admission sample on the demo account, in pips; the spread floor of every noise threshold (the engine has no quote). Demo spreads are not market spreads: re-measure on the live feed.
+      calibrated_spread_pips: 0.0
       # Scaled with the zone geometry above, not copied from EURUSD.
       # round_step and market_map.change_min are unchanged from the pack.
       market_map:
@@ -510,6 +515,8 @@ instruments:
     activation:
       max_spread_pips: 3
     price_scale:
+      # PR-MATH1 (noise_calibration 17 Dec 2026, docs/research/math1/report.md): median spread (n=173) of the plan-admission sample on the demo account, in pips; the spread floor of every noise threshold (the engine has no quote). Demo spreads are not market spreads: re-measure on the live feed.
+      calibrated_spread_pips: 1.0
       zone_merge_max_width: 0.25
       fvg_entry_max_width_price: 0.25
     targeting:
@@ -555,6 +562,8 @@ instruments:
     activation:
       max_spread_pips: 1
     price_scale:
+      # PR-MATH1 (noise_calibration 17 Dec 2026, docs/research/math1/report.md): median spread (n=138) of the plan-admission sample on the demo account, in pips; the spread floor of every noise threshold (the engine has no quote). Demo spreads are not market spreads: re-measure on the live feed.
+      calibrated_spread_pips: 0.0
       zone_merge_max_width: 0.15
       fvg_entry_max_width_price: 0.15
     targeting:
@@ -582,6 +591,9 @@ instruments:
     # feed subscriptions and order routing.
     broker_symbol: XAUUSD
     canonical_symbol: XAU
+    price_scale:
+      # PR-MATH1 (noise_calibration 17 Dec 2026, docs/research/math1/report.md): median spread (n=318) of the plan-admission sample on the demo account, in pips; the spread floor of every noise threshold (the engine has no quote). Demo spreads are not market spreads: re-measure on the live feed.
+      calibrated_spread_pips: 1.0
     aliases:
       - XAUUSD
     overrides:

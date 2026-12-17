@@ -34,6 +34,9 @@ func ApplyInstrument(settings *Settings, doc *config.Document, symbol string) er
 		return err
 	}
 	settings.InstrumentStopEnvelopeConfigured = true
+	if settings.InstrumentSpreadPips, err = calibratedSpreadPips(doc, symbol); err != nil {
+		return err
+	}
 	settings.TechniqueZones.Technique.PipSize = geometry.PipSize
 	// MAD's sweep tolerance floor is one pip of the instrument (the frozen
 	// classifier received the symbol's own pip size), not the global default.
@@ -78,6 +81,7 @@ func ApplyInstrument(settings *Settings, doc *config.Document, symbol string) er
 	applyConfluenceZoneGeometry(settings)
 	applyLegacyStopBudget(settings)
 	applyHTFSwingGeometry(settings)
+	applyNoiseSpread(settings)
 	applyTradingDay(settings)
 	if err := applyScalpLane(settings, doc, symbol); err != nil {
 		return err
@@ -107,7 +111,6 @@ func applyCRTGeometry(settings *Settings) {
 			params[k] = v
 		}
 		params["technique_window_bars"] = float64(settings.TechniqueZones.WindowBars)
-		params["entry_max_width_price"] = settings.TechniqueZones.Technique.FVGEntryMaxWidthPrice
 		params["pip_size"] = settings.TechniqueZones.Technique.PipSize
 		// Only a RESOLVED instrument stop cap is injected: before an instrument is
 		// applied it is zero, and zero must not read as "a cap of zero pips".
@@ -367,33 +370,18 @@ var techniqueStrategies = map[strategy.StrategyID]bool{
 	"supply": true, "demand": true, "order_block": true, "fvg": true, "ifvg": true,
 }
 
-// applyTechniqueGeometry gives those strategies the instrument's pip size and
-// its entry-width cap (instrument price_scale.fvg_entry_max_width_price, which
-// the legacy detectors read for every clipped technique), when declared.
+// applyTechniqueGeometry gives those strategies the instrument's pip size. Their entry-width cap is no longer an instrument constant (price_scale.fvg_entry_max_width_price):
+// since PR-MATH1 each strategy reads max(k x ATR, m x spread) of its own parameters, and the price_scale key is read only by the legacy detectors.
 func applyTechniqueGeometry(settings *Settings, doc *config.Document, symbol string) error {
-	entryMax, hasEntryMax, err := doc.InstrumentValue(symbol, "price_scale", "fvg_entry_max_width_price")
-	if err != nil {
-		return err
-	}
 	for i := range settings.Strategies {
 		if !techniqueStrategies[settings.Strategies[i].ID] {
 			continue
 		}
-		params := make(map[string]any, len(settings.Strategies[i].Parameters)+2)
+		params := make(map[string]any, len(settings.Strategies[i].Parameters)+1)
 		for k, v := range settings.Strategies[i].Parameters {
 			params[k] = v
 		}
 		params["pip_size"] = settings.Geometry.PipSize
-		if hasEntryMax {
-			switch v := entryMax.(type) {
-			case float64:
-				params["entry_max_width_price"] = v
-			case int:
-				params["entry_max_width_price"] = float64(v)
-			default:
-				return fmt.Errorf("instrument %s: fvg_entry_max_width_price must be a number, got %T", symbol, entryMax)
-			}
-		}
 		settings.Strategies[i].Parameters = params
 	}
 	return nil
@@ -537,7 +525,7 @@ var legacyDetectorStrategies = map[string]bool{
 // settings) and so receive only the instrument scale and the shared confluence rubric from the engine.
 var ownedMechanismStrategies = map[strategy.StrategyID]bool{"fvg": true, "order_block": true, "supply": true, "demand": true}
 
-// applyOwnedScale gives those strategies the two things they must not own: the instrument scale (pip size, the instrument's entry-band width) and the shared
+// applyOwnedScale gives those strategies the two things they must not own: the instrument scale (pip size) and the shared
 // confluence rubric (scoring version, star ratios, weights, the fibonacci epsilon). It is idempotent.
 func applyOwnedScale(settings *Settings) {
 	for i := range settings.Strategies {
@@ -550,7 +538,6 @@ func applyOwnedScale(settings *Settings) {
 		}
 		params["pip_size"] = settings.LegacyRead.PipSize
 		params["round_step"] = settings.LegacyRead.RoundStep
-		params["entry_max_width_price"] = settings.TechniqueZones.Technique.FVGEntryMaxWidthPrice
 		params["confluence_scoring_version"] = settings.Confluence.ScoringVersion
 		params["confluence_star_three_ratio"] = settings.Confluence.StarThreeRatio
 		params["confluence_star_two_ratio"] = settings.Confluence.StarTwoRatio
@@ -799,4 +786,47 @@ func applyObserveOnly(settings *Settings, doc *config.Document, symbol string) e
 		settings.ObserveOnly[opportunity.StrategyID(name)] = true
 	}
 	return nil
+}
+
+// calibratedSpreadPips reads the instrument's calibrated median spread, in pips (PR-MATH1; algo-bot/scripts/noise_calibration.py). It is optional: absent is zero, and the
+// spread floor of every noise threshold is then zero (the ATR term alone decides). A negative or non-numeric value is a configuration error.
+func calibratedSpreadPips(doc *config.Document, symbol string) (float64, error) {
+	raw, ok, err := doc.InstrumentValue(symbol, "price_scale", "calibrated_spread_pips")
+	if err != nil || !ok {
+		return 0, err
+	}
+	var v float64
+	switch n := raw.(type) {
+	case float64:
+		v = n
+	case int:
+		v = float64(n)
+	default:
+		return 0, fmt.Errorf("instrument %s: calibrated_spread_pips must be a number, got %T", symbol, raw)
+	}
+	if v < 0 {
+		return 0, fmt.Errorf("instrument %s: calibrated_spread_pips must not be negative", symbol)
+	}
+	return v, nil
+}
+
+// noiseThresholdStrategies read their thresholds as max(k x ATR, spread multiple x spread) (PR-MATH1) and so receive the instrument's calibrated spread in pips.
+var noiseThresholdStrategies = map[strategy.StrategyID]bool{
+	"confluence_zone": true, "supply": true, "demand": true, "order_block": true, "fvg": true, "ifvg": true, "crt": true, "break_retest": true,
+	"round_number": true, "asia_range": true, "shock_retest": true, "range_scalp": true, "impulse_retrace": true, "htf_swing": true,
+}
+
+// applyNoiseSpread injects the calibrated spread into the noise-threshold strategies. It is idempotent.
+func applyNoiseSpread(settings *Settings) {
+	for i := range settings.Strategies {
+		if !noiseThresholdStrategies[settings.Strategies[i].ID] {
+			continue
+		}
+		params := make(map[string]any, len(settings.Strategies[i].Parameters)+1)
+		for k, v := range settings.Strategies[i].Parameters {
+			params[k] = v
+		}
+		params["spread_pips"] = settings.InstrumentSpreadPips
+		settings.Strategies[i].Parameters = params
+	}
 }

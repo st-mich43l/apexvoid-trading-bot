@@ -38,13 +38,13 @@ func xauParams(t *testing.T, overrides map[string]any) map[string]any {
 	return nil
 }
 
-// The shipped configuration is v4 on XAU: confirmation required, three structure frames, widening to the injected 30-pip minimum with an active stop budget.
-func TestShippedIFVGIsVersionFour(t *testing.T) {
+// The shipped configuration is v5 on XAU: confirmation required, three structure frames, widening to the injected 30-pip minimum with an active stop budget.
+func TestShippedIFVGIsVersionFive(t *testing.T) {
 	cfg, err := ifvg.ParseConfig(xauParams(t, nil))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ifvg.Version != "v4" || !cfg.RequireConfirmation || cfg.CandleConfirmationOptional || len(cfg.StructureTimeframes) != 3 || !cfg.WidenToMinimumZone ||
+	if ifvg.Version != "v5" || !cfg.RequireConfirmation || cfg.CandleConfirmationOptional || len(cfg.StructureTimeframes) != 3 || !cfg.WidenToMinimumZone ||
 		cfg.EntryMinimumWidthPips != 30 || !cfg.StopBudget.Active() || cfg.StopBudget.DeepEntryMinimumWidthPips <= 0 {
 		t.Fatalf("%v %+v", ifvg.Version, cfg)
 	}

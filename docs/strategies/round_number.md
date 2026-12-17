@@ -1,5 +1,8 @@
 # Round Number Strategy V1
 
+> **PR-MATH1 (17 Dec 2026, round_number v2):** every threshold on this page that was a fixed pip number (`*_pips`, `entry_max_width_price`, `typical_spread_pips`) is now `max(<name>_atr x ATR, <name>_spread_multiple x spread)`, the ATR multiple measured on market noise. The keys and values are in [thresholds](../research/math1/thresholds.md), the study in [report](../research/math1/report.md), and what the change did to the candidates in [replay](../research/math1/replay.md). Where a formula below still names a `*_pips` key, read the `*_atr` / `*_spread_multiple` pair that replaced it.
+
+
 `round_number` trades the **stop orders that cluster at gold's round numbers** (handles). It is a Go-native XAU strategy (`symbols: [XAU]`), enabled in the live
 Go opportunity stream; Algo Bot applies execution policy before any TradePlan is published. It has no frozen Python predecessor.
 

@@ -19,7 +19,7 @@ import (
 )
 
 const ID strategy.StrategyID = "supply"
-const Version = "v15"
+const Version = "v16"
 
 const (
 	structureVersion = "v2"

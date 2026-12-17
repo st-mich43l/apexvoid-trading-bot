@@ -44,10 +44,10 @@ func opposingWall(s *Strategy, direction market.Direction, structuralPips, dist 
 	span := bar.High - bar.Low
 	pip := s.cfg.PipSize
 	if direction == market.Buy {
-		worst := bar.High - s.cfg.RetraceFraction*span + s.cfg.EntryWidthPips*pip
+		worst := bar.High - s.cfg.RetraceFraction*span + 4.0*pip
 		return wallAt(zone.KindSupply, worst+dist*pip, worst+dist*pip+1, origin)
 	}
-	worst := bar.Low + s.cfg.RetraceFraction*span - s.cfg.EntryWidthPips*pip
+	worst := bar.Low + s.cfg.RetraceFraction*span - 4.0*pip
 	return wallAt(zone.KindDemand, worst-dist*pip-1, worst-dist*pip, origin)
 }
 

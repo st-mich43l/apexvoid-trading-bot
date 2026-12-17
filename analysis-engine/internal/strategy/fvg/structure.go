@@ -71,6 +71,8 @@ type instance struct {
 	FrameOrigin    int
 	// Breaks are the causal structure breaks of that frame (breaks.go), shared by the frame's instances.
 	Breaks []techniquezone.Break
+	// EntryWidthCap is the widest entry slice this gap's frame allows, max(k x frame ATR, m x spread) in price (0 = none); FrameATR is the ATR it was measured against (PR-MATH1).
+	EntryWidthCap, FrameATR float64
 }
 
 func (i instance) structural() (float64, float64) {
@@ -277,7 +279,9 @@ func (s *Strategy) structureInstances(frame *analysiscontext.LegacyFrame, tf mar
 			Side: g.Side, Low: g.Low, High: g.High, StructuralLow: g.Low, StructuralHigh: g.High, FrameOrigin: g.Origin, TouchableFrom: g.Origin + 1,
 			Touches: g.Touches, Mitigated: g.Mitigated, Score: g.Score, Timeframe: tf, Frame: frame, Breaks: breaks,
 		}
-		if low, high, clipped := clipEntry(g.Side, g.Low, g.High, s.cfg.EntryMaxWidthPrice); clipped {
+		in.FrameATR = frameATR(frame)
+		in.EntryWidthCap = s.cfg.entryWidthCap(in.FrameATR)
+		if low, high, clipped := clipEntry(g.Side, g.Low, g.High, in.EntryWidthCap); clipped {
 			in.EntryClipped, in.Low, in.High = true, low, high
 		}
 		// The gap's own life is judged whatever its width, as a fact: a gap a close went through, or that price filled, is finished.

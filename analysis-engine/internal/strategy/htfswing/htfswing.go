@@ -20,7 +20,7 @@ import (
 const ID strategy.StrategyID = "htf_swing"
 
 // Version is the technical contract version.
-const Version = "v1"
+const Version = "v2"
 
 // endedRetention is how long an ended setup is still reported (with its reason), so a consumer that missed the moment it ended can still close its card.
 const endedRetention = int64(24 * 3600)

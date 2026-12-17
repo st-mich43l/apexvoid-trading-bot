@@ -33,7 +33,7 @@ const ID strategy.StrategyID = "ifvg"
 // Version is the technical contract version. v3 replaces the Python-parity v2 (a
 // first close through the gap by any amount, any reaction, a fabricated strength).
 // v4 (S3, owner rules 23 Nov and 2 Dec 2026) adds structure frames M5/M15/H1, an own require_confirmation switch and the entry band widened to the minimum entry zone.
-const Version = "v4"
+const Version = "v5"
 
 type Strategy struct {
 	cfg         Config
@@ -347,7 +347,14 @@ func (s *Strategy) candidate(ctx *analysiscontext.MarketContext, m5 *analysiscon
 		"target_room_atr":            setup.TargetRoomATR,
 		"zone_integrity":             setup.ZoneIntegrity,
 		"technical_risk_pips":        setup.RiskPips,
-		"confluence_stars":           float64(score.SelectedStars),
+		// PR-MATH1: every threshold the setup was judged by, resolved, in pips and in the ATR it was resolved on.
+		"threshold_gap_pips": setup.Gap.MinimumWidth.Pips, "threshold_gap_atr": setup.Gap.MinimumWidth.ATR,
+		"threshold_break_pips": setup.Inversion.Break.Pips, "threshold_break_atr": setup.Inversion.Break.ATR,
+		"threshold_role_flip_fail_pips": setup.Inversion.RoleFlipFail.Pips, "threshold_role_flip_fail_atr": setup.Inversion.RoleFlipFail.ATR,
+		"threshold_retest_touch_pips": setup.Inversion.RetestTouch.Pips, "threshold_retest_touch_atr": setup.Inversion.RetestTouch.ATR,
+		"threshold_entry_tolerance_pips": setup.EntryTolerance.Pips, "threshold_entry_tolerance_atr": setup.EntryTolerance.ATR,
+		"threshold_entry_width_cap_pips": setup.EntryWidthCap.Pips, "threshold_entry_width_cap_atr": setup.EntryWidthCap.ATR,
+		"confluence_stars": float64(score.SelectedStars),
 	}
 	// structure_alignment is published only when the engine has a structural read:
 	// an unavailable fact is left out, never filled with a neutral value.

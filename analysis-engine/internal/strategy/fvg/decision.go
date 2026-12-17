@@ -152,12 +152,12 @@ type result struct {
 
 // finish is the qualification: the entry band (clipped to its proximal slice when wide), level and entry validity, the fibonacci touch, the confluence
 // stars and the confluence floor.
-func (v *view) finish(level float64, z zoneBand, factors confluence.Factors, structLow, structHigh float64) *result {
+func (v *view) finish(level float64, z zoneBand, factors confluence.Factors, structLow, structHigh, widthCap float64) *result {
 	side := "buy"
 	if v.dir == market.Sell {
 		side = "sell"
 	}
-	if clippedLow, clippedHigh, wasClipped := clipEntry(side, z.Low(), z.High(), v.cfg.EntryMaxWidthPrice); wasClipped {
+	if clippedLow, clippedHigh, wasClipped := clipEntry(side, z.Low(), z.High(), widthCap); wasClipped {
 		z.Bottom, z.Top = clippedLow, clippedHigh
 	}
 	outLow, outHigh := structLow, structHigh
@@ -251,7 +251,7 @@ func (s *Strategy) publish(base *view, in instance, refuse func(reason string)) 
 		}
 		return nil
 	}
-	res := v.finish(v.zoneKey(z), z, v.factorsFor(in, z, conf), structLow, structHigh)
+	res := v.finish(v.zoneKey(z), z, v.factorsFor(in, z, conf), structLow, structHigh, in.EntryWidthCap)
 	if res == nil {
 		return nil
 	}

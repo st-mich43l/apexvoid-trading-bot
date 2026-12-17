@@ -267,7 +267,10 @@ analysis:
       # candle stay on M5 (M1 only executes). The zone's frame is the lowest frame among its supporting structures, and a close of THAT frame beyond the overlap's far edge by more than
       # structure_close_buffer_atr ATRs of that frame withdraws it. require_confirmation: true: a bare touch never publishes (decided from the production trades, see docs/strategies/confluence_zone.md).
       # Rollback: require_confirmation: false and structure_timeframes: [M5] restore v4's behaviour exactly.
-      version: v5
+      # v6 (PR-MATH1, owner rule 17 Dec 2026): minimum_overlap, minimum_sweep and the entry slice (was the per-pair fvg_entry_max_width_price) are each max(<name>_atr x the M5 SIMPLE ATR the engine reads,
+      # <name>_spread_multiple x calibrated spread), the ATR multiples from noise_calibration 17 Dec 2026 (docs/research/math1/report.md, pool ALL, simple-ATR variant: overlap = fvg_minimum_gap k=0.20 n=31990,
+      # sweep = minimum_sweep k=0.18 n=29334, entry slice = fvg_width_cap k=0.87 n=20990; the 90% intervals in the report are for the Wilder variant, 0.14-0.21, 0.16-0.30, 0.83-0.85).
+      version: v6
       enabled: true
       structure_timeframes: [M5, M15, H1]
       require_confirmation: true
@@ -278,18 +281,20 @@ analysis:
       #
       # The number of INDEPENDENT sources (not labels) that must support every price of
       # the region. Structures cut from one displacement, one gap or one inversion are one
-      # source. A region must be strictly wider than max(pips x pip size, ATR multiple).
+      # source. A region must be strictly wider than max(ATR multiple, spread multiple x spread).
       minimum_facts: 2
-      minimum_overlap_pips: 1.0
-      minimum_overlap_atr: 0.05
+      minimum_overlap_atr: 0.20
+      minimum_overlap_spread_multiple: 1.0
+      entry_max_width_atr: 0.87
+      entry_max_width_spread_multiple: 1.0
       # The reaction: a touch and a confirming candle within this many closed candles; a
       # sweep of the region's far edge of at least this depth and a close back inside; a
       # rejecting wick and a close away from the region; or a displacement candle that
       # closes through it. Measured from the candle, never from its colour.
       reaction_lookback_bars: 3
       engulfing_minimum_range_atr: 0.5
-      minimum_sweep_pips: 1.0
-      minimum_sweep_atr: 0.05
+      minimum_sweep_atr: 0.18
+      minimum_sweep_spread_multiple: 1.0
       minimum_reclaim_atr: 0.0
       rejection_wick_ratio: 0.25
       rejection_close_strength: 0.6
@@ -315,7 +320,12 @@ analysis:
       # judged on M5's own bars and ATR; one nested inside this strategy's own qualifying zone on M15 or H1 is the same thesis and the higher frame publishes (duplicate_thesis).
       # A published zone is withdrawn by a close of ITS OWN frame beyond its far edge by more than structure_close_buffer_atr ATRs of that frame.
       # Rollback: require_confirmation: false and structure_timeframes: [M15, H1] restore v14's behaviour.
-      version: v15
+      # v16 (PR-MATH1, owner rule 17 Dec 2026): the entry slice of a wide zone is max(entry_max_width_atr x the structure frame's simple ATR, entry_max_width_spread_multiple x calibrated spread), no longer the
+      # instrument's fixed entry_max_width_price. entry_max_width_atr = fvg_width_cap k=0.87 (noise_calibration 17 Dec 2026, docs/research/math1/report.md, pool ALL, simple-ATR variant, n=20990; the
+      # report's Wilder-variant 90% interval is 0.83-0.85). Rollback: none by config alone (the price_scale key is no longer read here); see the PR.
+      version: v16
+      entry_max_width_atr: 0.87
+      entry_max_width_spread_multiple: 1.0
       enabled: true
       structure_timeframes: [M5, M15, H1]
       require_confirmation: true
@@ -387,7 +397,12 @@ analysis:
       # judged on M5's own bars and ATR; one nested inside this strategy's own qualifying zone on M15 or H1 is the same thesis and the higher frame publishes (duplicate_thesis).
       # A published zone is withdrawn by a close of ITS OWN frame beyond its far edge by more than structure_close_buffer_atr ATRs of that frame.
       # Rollback: require_confirmation: false and structure_timeframes: [M15, H1] restore v12's behaviour.
-      version: v13
+      # v14 (PR-MATH1, owner rule 17 Dec 2026): the entry slice of a wide zone is max(entry_max_width_atr x the structure frame's simple ATR, entry_max_width_spread_multiple x calibrated spread), no longer the
+      # instrument's fixed entry_max_width_price. entry_max_width_atr = fvg_width_cap k=0.87 (noise_calibration 17 Dec 2026, docs/research/math1/report.md, pool ALL, simple-ATR variant, n=20990; the
+      # report's Wilder-variant 90% interval is 0.83-0.85). Rollback: none by config alone (the price_scale key is no longer read here); see the PR.
+      version: v14
+      entry_max_width_atr: 0.87
+      entry_max_width_spread_multiple: 1.0
       enabled: true
       structure_timeframes: [M5, M15, H1]
       require_confirmation: true
@@ -460,7 +475,12 @@ analysis:
       # judged on M5's own bars and ATR; one nested inside this strategy's own qualifying zone on M15 or H1 is the same thesis and the higher frame publishes (duplicate_thesis).
       # The structure-close withdrawal is this block's confirmed_break_buffer_atr (unchanged).
       # Rollback: require_confirmation: false and structure_timeframes: [M15, H1] restore v12's behaviour.
-      version: v13
+      # v14 (PR-MATH1, owner rule 17 Dec 2026): the entry slice of a wide zone is max(entry_max_width_atr x the structure frame's simple ATR, entry_max_width_spread_multiple x calibrated spread), no longer the
+      # instrument's fixed entry_max_width_price. entry_max_width_atr = fvg_width_cap k=0.87 (noise_calibration 17 Dec 2026, docs/research/math1/report.md, pool ALL, simple-ATR variant, n=20990; the
+      # report's Wilder-variant 90% interval is 0.83-0.85). Rollback: none by config alone (the price_scale key is no longer read here); see the PR.
+      version: v14
+      entry_max_width_atr: 0.87
+      entry_max_width_spread_multiple: 1.0
       enabled: true
       structure_timeframes: [M5, M15, H1]
       require_confirmation: true
@@ -509,7 +529,12 @@ analysis:
       # judged on M5's own bars and ATR; one nested inside this strategy's own qualifying zone on M15 or H1 is the same thesis and the higher frame publishes (duplicate_thesis).
       # A published zone is withdrawn by a close of ITS OWN frame beyond its far edge by more than structure_close_buffer_atr ATRs of that frame.
       # Rollback: require_confirmation: false and structure_timeframes: [M15, H1] restore v12's behaviour.
-      version: v13
+      # v14 (PR-MATH1, owner rule 17 Dec 2026): the entry slice of a wide zone is max(entry_max_width_atr x the structure frame's simple ATR, entry_max_width_spread_multiple x calibrated spread), no longer the
+      # instrument's fixed entry_max_width_price. entry_max_width_atr = fvg_width_cap k=0.87 (noise_calibration 17 Dec 2026, docs/research/math1/report.md, pool ALL, simple-ATR variant, n=20990; the
+      # report's Wilder-variant 90% interval is 0.83-0.85). Rollback: none by config alone (the price_scale key is no longer read here); see the PR.
+      version: v14
+      entry_max_width_atr: 0.87
+      entry_max_width_spread_multiple: 1.0
       enabled: true
       structure_timeframes: [M5, M15, H1]
       require_confirmation: true
@@ -565,7 +590,12 @@ analysis:
       # extreme and the widened band (only outward), the result fitted with the instrument stop budget (a deeper entry, or risk_exceeds_execution_envelope; never a compressed
       # stop), the target room judged on the final entry. ROLLBACK: require_confirmation: false, widen_to_minimum_zone: false and structure_timeframes: [M5] (candidate ids carry
       # the code's v4).
-      version: v4
+      # v5 (PR-MATH1, owner rule 17 Dec 2026): every distance is max(<name>_atr x the frame's Wilder ATR, <name>_spread_multiple x spread), the ATR multiples measured on
+      # closed bars of five symbols and the three structure frames (noise_calibration 17 Dec 2026, docs/research/math1/report.md): minimum_gap the Youden J gap that is respected (n=31990, 90% interval 0.14-0.21 (Wilder));
+      # minimum_break and role_flip_fail the Youden J close beyond a level that stays beyond it (n=58567, 90% interval 0.51-0.76 (Wilder)); retest_touch and entry_tolerance the q75
+      # miss of the retests that worked (n=13739, 90% interval 0.79-0.80 (Wilder)); entry_max_width the q90 width of respected gaps (n=20990, 90% interval 0.83-0.85 (Wilder)), which replaces the per-pair price constants.
+      # The spread is the instrument's calibrated one (the engine has no quote).
+      version: v5
       enabled: true
       require_confirmation: true
       structure_timeframes: [M5, M15, H1]
@@ -573,8 +603,8 @@ analysis:
       widen_to_minimum_zone: true
       # iFVG v3 technical contract (docs/strategies/ifvg.md). Every value is a
       # tunable default validated against captures, not a claimed constant.
-      # Distances are max(pips x pip size, ATR multiple); ATR is the Wilder ATR(14)
-      # over a fixed trailing window of M5 candles. Everything is read from closed
+      # Distances are max(ATR multiple x ATR, spread multiple x spread) (v5); ATR is the Wilder ATR(14)
+      # over a fixed trailing window of the structure frame's candles. Everything is read from closed
       # M5 candles; a wick through the gap is never an inversion.
       atr_length: 14
       atr_window_bars: 140
@@ -583,8 +613,10 @@ analysis:
       episode_lookback_bars: 48
       # The original gap: a real displacement candle between two candles whose outer
       # wicks leave a gap of at least this size (0.5 ATR is the v2 baseline).
-      minimum_gap_atr: 0.5
-      minimum_gap_pips: 2.0
+      minimum_gap_atr: 0.21
+      minimum_gap_spread_multiple: 1.0
+      entry_max_width_atr: 0.84
+      entry_max_width_spread_multiple: 1.0
       minimum_origin_body_atr: 0.5
       minimum_origin_body_ratio: 0.5
       # The gap must be inverted within this many periods of forming; an older gap is
@@ -592,21 +624,21 @@ analysis:
       maximum_inversion_bars: 72
       # The inversion: a candle that CLOSES through the gap's far bound by the
       # buffer, with measured body, close location and displacement.
-      minimum_break_pips: 1.0
-      minimum_break_atr: 0.05
+      minimum_break_atr: 0.56
+      minimum_break_spread_multiple: 1.0
       minimum_inversion_body_ratio: 0.5
       minimum_inversion_close_strength: 0.6
       minimum_inversion_displacement_atr: 0.5
       displacement_grade_atr: 1.0
       # A close this far back through the whole gap means the role flip failed.
-      role_flip_fail_pips: 2.0
-      role_flip_fail_atr: 0.30
+      role_flip_fail_atr: 0.56
+      role_flip_fail_spread_multiple: 1.0
       # The retest: strictly after the inversion, bounded, then a rejection candle
       # within a short window; fresh only for a few candles after it. A second retest
       # of the same inversion counts only after price has left the gap again.
       retest_max_bars: 24
-      retest_touch_pips: 1.0
-      retest_touch_atr: 0.15
+      retest_touch_atr: 0.8
+      retest_touch_spread_multiple: 1.0
       confirmation_window_bars: 3
       confirmation_max_age_bars: 2
       rejection_close_strength: 0.6
@@ -617,8 +649,8 @@ analysis:
       # Geometry: the stop sits beyond min(gap far bound, retest extreme); the target
       # is the nearest credible opposing swing with room. The execution stop cap is
       # injected per instrument and a stop beyond it is refused, never tightened.
-      entry_tolerance_pips: 1.0
-      entry_tolerance_atr: 0.15
+      entry_tolerance_atr: 0.8
+      entry_tolerance_spread_multiple: 1.0
       maximum_entry_distance_atr: 1.5
       invalidation_buffer_atr: 0.25
       target_lookback_bars: 96
@@ -638,7 +670,11 @@ analysis:
       # closed M15 or H1 candle and candle 2 the next one of the same frame; the entry zone is the reclaim leg (swept edge to the structure-shift close), fitted with
       # the instrument stop budget and never stretched; the objective is the opposite edge on the effective risk; the anchor range is the published structure, so a
       # close of the anchor frame beyond the swept edge withdraws it (candle 2's close rule). Rollback: entry_model reclaim_retest + structure_timeframes [H1] = v3.
-      version: v4
+      # v5 (PR-MATH1, owner rule 17 Dec 2026): the sweep depth, the reclaim buffer, the structure-shift buffer and the entry width cap are max(<name>_atr x M5 ATR,
+      # <name>_spread_multiple x spread), the ATR multiples measured on closed M5 bars of five symbols (noise_calibration 17 Dec 2026, docs/research/math1/report.md): minimum_sweep the Youden J depth of
+      # sweeps that reversed (n=20082, 90% interval 0.15-0.30 (Wilder)), minimum_reclaim the Youden J reclaim depth (n=20082, 90% interval 0.12-0.31 (Wilder)), confirmation_buffer the Youden J close beyond a level
+      # that stays beyond it (n=41003, 90% interval 0.48-0.76 (Wilder); v4 had none), entry_max_width the q90 width of respected gaps (n=14927, 90% interval 0.83-0.86 (Wilder)), which replaces entry_max_width_price.
+      version: v5
       enabled: true
       structure_timeframes: [M15, H1]
       # Anchor. Baseline kept from v2. ATR is Wilder ATR(atr_length) computed over a
@@ -654,12 +690,14 @@ analysis:
       # The sweep must start inside this many periods of the anchor frame after the anchor closes (1 = candle 2, the CRT "manipulation" candle). A wider
       # window is explicit. (sweep_window_h1_periods is still read as an alias for one release.)
       sweep_window_periods: 1
-      # Sweep threshold = max(pips x instrument pip size, ATR(M5) multiple); reclaim
-      # buffer likewise. Prices are never compared in another instrument's pips.
-      minimum_sweep_pips: 2.0
-      minimum_sweep_atr: 0.10
-      minimum_reclaim_pips: 1.0
-      minimum_reclaim_atr: 0.05
+      # Sweep threshold = max(ATR(M5) multiple x ATR, spread multiple x spread); reclaim
+      # buffer likewise (v5). Prices are never compared in another instrument's pips.
+      minimum_sweep_atr: 0.16
+      minimum_sweep_spread_multiple: 1.0
+      minimum_reclaim_atr: 0.27
+      minimum_reclaim_spread_multiple: 1.0
+      entry_max_width_atr: 0.85
+      entry_max_width_spread_multiple: 1.0
       # M5 candles after the sweep candle in which a close back inside must occur
       # (v2's reclaim window, kept).
       reclaim_max_bars: 6
@@ -673,7 +711,8 @@ analysis:
       minimum_mss_body_ratio: 0.5
       minimum_mss_displacement_atr: 0.5
       minimum_mss_close_strength: 0.6
-      confirmation_buffer_pips: 0.0
+      confirmation_buffer_atr: 0.56
+      confirmation_buffer_spread_multiple: 1.0
       # A confirmation older than this many M5 candles is stale (the Algo Bot treats
       # a reaction older than structural_reaction_lookback_bars - 1 as not current).
       confirmation_max_age_bars: 2
@@ -774,11 +813,15 @@ analysis:
           expiry_hours: 12.0
           reaction_lookback_bars: 3
     break_retest:
-      version: v5
+      # v6 (PR-MATH1, owner rule 17 Dec 2026): every distance is max(<name>_atr x the frame's Wilder ATR, <name>_spread_multiple x spread); the ATR multiples are measured on
+      # closed bars of five symbols and the three structure frames (noise_calibration 17 Dec 2026, docs/research/math1/report.md): level_cluster n=3522, 90% interval 0.82-0.90 (Wilder), break_buffer and break_fail the
+      # Youden J close beyond a level that stays beyond it (n=58567, 90% interval 0.51-0.76 (Wilder)), retest_touch and entry_tolerance the q75 miss of the retests that worked (n=13739, 90% interval 0.79-0.80 (Wilder)).
+      # The spread is the instrument's calibrated one (the engine has no quote).
+      version: v6
       enabled: true
       # Break & Retest v4 technical contract (docs/strategies/break_retest.md).
       # Every value is a tunable default validated against captures, not a claimed
-      # constant. Distances are max(pips x pip size, ATR multiple); ATR is the
+      # constant. Distances are max(ATR multiple x ATR, spread multiple x spread) (v6); ATR is the
       # Wilder ATR(14) over a fixed trailing window of the frame's candles.
       # Q4, owner rule 23 Nov 2026: setups are found on M5, M15 and H1 and M1 is execution only. The broken level or trendline, the break and its acceptance and the
       # protected structure are read on each frame of structure_timeframes (every "_bars" value that describes the structure counts that frame's bars); the retest, its
@@ -805,8 +848,8 @@ analysis:
       reference_lookback_bars: 120
       episode_lookback_bars: 48
       level_min_touches: 2
-      level_cluster_pips: 2.0
-      level_cluster_atr: 0.4
+      level_cluster_atr: 0.86
+      level_cluster_spread_multiple: 1.0
       level_span_multiple: 2.0
       line_min_span_bars: 6
       line_min_slope_atr: 0.01
@@ -817,19 +860,19 @@ analysis:
       # Accepted break: k consecutive closes beyond the structure by the buffer,
       # with measured force on the first beyond-candle.
       breakout_accept_bars: 2
-      break_buffer_pips: 1.0
-      break_buffer_atr: 0.05
+      break_buffer_atr: 0.56
+      break_buffer_spread_multiple: 1.0
       minimum_break_body_ratio: 0.5
       minimum_break_close_strength: 0.6
       minimum_break_displacement_atr: 0.5
       displacement_grade_atr: 1.0
-      break_fail_pips: 2.0
-      break_fail_atr: 0.30
+      break_fail_atr: 0.56
+      break_fail_spread_multiple: 1.0
       # Retest: strictly after the acceptance, bounded, then a rejection candle
       # within a short window; fresh only for a few candles after it.
       retest_max_bars: 24
-      retest_touch_pips: 1.0
-      retest_touch_atr: 0.15
+      retest_touch_atr: 0.8
+      retest_touch_spread_multiple: 1.0
       confirmation_window_bars: 3
       confirmation_max_age_bars: 2
       rejection_close_strength: 0.6
@@ -838,8 +881,8 @@ analysis:
       # Geometry: stop beyond min(retest extreme, protected structure); target is
       # the nearest credible opposing swing with room.
       protected_structure: last_pivot
-      entry_tolerance_pips: 1.0
-      entry_tolerance_atr: 0.15
+      entry_tolerance_atr: 0.8
+      entry_tolerance_spread_multiple: 1.0
       maximum_entry_distance_atr: 1.5
       invalidation_buffer_atr: 0.25
       target_lookback_bars: 96
@@ -898,7 +941,9 @@ analysis:
     # Range Scalp (PR-S4, docs/strategies/range_scalp.md): inside an M5 range that is going sideways, a probe of an edge that closes back inside is faded at
     # market. XAU only. Stop and target are the shared scalp book (auto_algo.strategies.scalping.*, injected): stop 30-40 pips (wider is refused), ladder 2R then 1R.
     range_scalp:
-      version: v2
+      # v3 (PR-MATH1, owner rule 17 Dec 2026): the entry band is max(entry_width_atr x M5 ATR (Wilder), entry_width_spread_multiple x calibrated spread), no longer the fixed entry_width_pips 3.0.
+      # entry_width_atr = fvg_width_cap k=0.85 (noise_calibration 17 Dec 2026, docs/research/math1/report.md, pool M5, n=14927, 90% interval 0.83-0.86).
+      version: v3
       enabled: true
       symbols: [XAU]
       # The range is the high and low of this many closed M5 bars before the signal bar.
@@ -912,8 +957,9 @@ analysis:
       edge_fraction: 0.10
       # Stop = beyond the probe extreme or the range edge by this many ATR (then widened to the scalp minimum).
       stop_buffer_atr: 0.10
-      # Width of the market entry band around the signal close (the XAU deep_entry_minimum_width_pips).
-      entry_width_pips: 3.0
+      # Width of the entry band (PR-MATH1): max(entry_width_atr x M5 ATR, entry_width_spread_multiple x spread).
+      entry_width_atr: 0.85
+      entry_width_spread_multiple: 1.0
       # At most one signal per this many M5 bars, and this many per trading day (rolls over with the session calendar, 17:00 New York).
       cooldown_bars: 6
       maximum_signals_per_day: 8
@@ -926,7 +972,9 @@ analysis:
     # Impulse Retrace Scalp (PR-S4, docs/strategies/impulse_retrace.md): after one forceful M5 displacement bar, the first retrace to its midpoint is traded in the
     # direction of the impulse. XAU only, every session: there is no clock, session or MAD-phase condition. Stop and target are the shared scalp book.
     impulse_retrace:
-      version: v2
+      # v3 (PR-MATH1, owner rule 17 Dec 2026): the entry band is max(entry_width_atr x M5 ATR (Wilder), entry_width_spread_multiple x calibrated spread), no longer the fixed entry_width_pips 3.0.
+      # entry_width_atr = fvg_width_cap k=0.85 (noise_calibration 17 Dec 2026, docs/research/math1/report.md, pool M5, n=14927, 90% interval 0.83-0.86).
+      version: v3
       enabled: true
       symbols: [XAU]
       # The impulse bar's body must be at least this many ATR (Wilder, M5, known before the bar).
@@ -937,8 +985,9 @@ analysis:
       retrace_fraction: 0.50
       # Stop = beyond the impulse bar's origin by this many ATR (then widened to the scalp minimum).
       stop_buffer_atr: 0.10
-      # Width of the limit entry band (the XAU deep_entry_minimum_width_pips).
-      entry_width_pips: 3.0
+      # Width of the entry band (PR-MATH1): max(entry_width_atr x M5 ATR, entry_width_spread_multiple x spread).
+      entry_width_atr: 0.85
+      entry_width_spread_multiple: 1.0
       # Unfilled this many minutes after the impulse bar closes, the setup expires.
       entry_window_minutes: 60
       atr_length: 14
@@ -951,7 +1000,12 @@ analysis:
     round_number:
       # v1 (docs/strategies/round_number.md): stop runs at gold handles (Osler 2003/2005). The stop orders cluster just beyond a round number: a trade
       # through the band that is taken straight back is a stop run to fade, one that is accepted is a cascade to trade on the retest. Scoped to XAU.
-      version: v1
+      # v2 (PR-MATH1, owner rule 17 Dec 2026): no hand-picked pip number. Each of the sweep depth floor and ceiling, the reclaim buffer, the break buffer, the retest
+      # tolerance and the stop buffer is max(<key>_atr x M5 ATR, <key>_spread_multiple x spread), the ATR multiple measured on closed bars of five symbols (noise_calibration 17 Dec 2026 (docs/research/math1/report.md)):
+      # minimum_sweep Youden J depth of sweeps that reversed, maximum_sweep their q95, minimum_reclaim the Youden J reclaim depth, break_buffer and retest_tolerance the Youden J
+      # close beyond a level that stays beyond it (a close further below the handle than that is a failed break), stop_buffer the q90 wick that held beyond a swing.
+      # The spread is the instrument's calibrated one (the engine has no quote). entry_band_pips stays: it is the owner's 30-pip XAU minimum entry zone.
+      version: v2
       enabled: true
       symbols: [XAU]
       handle_step: 10.0
@@ -959,10 +1013,14 @@ analysis:
       max_handle_distance_atr: 3.0
       atr_length: 14
       atr_window_bars: 140
-      # Setup A: sweep the handle by 5 to 40 pips, close back through it, then an M5 structure shift.
-      minimum_sweep_pips: 5.0
-      maximum_sweep_pips: 40.0
-      minimum_reclaim_pips: 2.0
+      # Setup A: sweep the handle by the noise-calibrated depth (min 0.16 ATR, max 1.39 ATR, floors of one spread), close back through it, then an M5 structure shift.
+      # Pooled M5 intervals (Wilder ATR): minimum_sweep n=20082, 90% interval 0.15-0.30 (Wilder); maximum_sweep n=8957, 90% interval 1.35-1.44 (Wilder); minimum_reclaim n=20082, 90% interval 0.12-0.31 (Wilder).
+      minimum_sweep_atr: 0.16
+      minimum_sweep_spread_multiple: 1.0
+      maximum_sweep_atr: 1.39
+      maximum_sweep_spread_multiple: 1.0
+      minimum_reclaim_atr: 0.27
+      minimum_reclaim_spread_multiple: 1.0
       reclaim_max_bars: 3
       acceptance_closes: 2
       confirmation_mode: mss
@@ -977,15 +1035,18 @@ analysis:
       # entry_zone_below_minimum_width after ZL-1 (33 a week on the production bars; 6 published in total, none since 11 Nov). Replay: 0 -> 18 candidates a week.
       entry_band_pips: 30.0
       # Setup B: a forceful close through the handle, accepted by closes beyond it, the first retest rejected.
-      break_buffer_pips: 10.0
+      # break_buffer and retest_tolerance: the close beyond the handle that is a real break, 0.56 ATR (pooled M5, n=41003, 90% interval 0.48-0.76 (Wilder)).
+      break_buffer_atr: 0.56
+      break_buffer_spread_multiple: 1.0
       minimum_break_body_ratio: 0.6
       minimum_break_range_atr: 1.2
       retest_max_bars: 12
-      retest_tolerance_pips: 5.0
+      retest_tolerance_atr: 0.56
+      retest_tolerance_spread_multiple: 1.0
       displacement_grade_atr: 1.0
       minimum_wick_ratio: 0.4
-      stop_buffer_pips: 5.0
-      stop_buffer_atr: 0.10
+      stop_buffer_atr: 1.05
+      stop_buffer_spread_multiple: 1.0
       minimum_target_r: 1.0
       expiry_hours: 2
       # Evidence only (strategyutil.SessionMomentum): London's net move in M15 ATR, read for what is confirmed during New York.
@@ -996,7 +1057,10 @@ analysis:
       # v3 (S5, owner rule 2 Dec 2026): every non-scalp XAU entry zone is at least 30 pips. The entry band is centred on the level (+/- half), so entry_band_pips IS the zone
       # width: 20 was refused by the engine as entry_zone_below_minimum_width. The loader now fails a configured entry_band_pips below the injected instrument minimum
       # (entry_band_minimum_check, default true). ROLLBACK: entry_band_pips: 20, version: v2 and entry_band_minimum_check: false (the candidate id carries the code's v3).
-      version: v3
+      # v4 (PR-MATH1, owner rule 17 Dec 2026): the sweep depth floor, the reclaim buffer and the stop buffer are max(<key>_atr x M5 ATR, <key>_spread_multiple x spread), the
+      # ATR multiples measured on closed bars of five symbols (noise_calibration 17 Dec 2026 (docs/research/math1/report.md)): minimum_sweep the Youden J depth of sweeps that reversed (n=20082, 90% interval 0.15-0.30 (Wilder)),
+      # minimum_reclaim the Youden J reclaim depth (n=20082, 90% interval 0.12-0.31 (Wilder)), stop_buffer the q90 wick that held beyond a swing (n=6004, 90% interval 1.01-1.09 (Wilder)). Spread: the instrument's calibrated one.
+      version: v4
       enabled: true
       symbols: [XAU]
       atr_length: 14
@@ -1005,10 +1069,10 @@ analysis:
       # M15 ATR at London open is deflated by the Asia session; live Asia ranges 29 Oct-4 Nov were 5.6-7.6 of it (6.0 refused them as range_too_wide)
       maximum_range_atr: 9.0
       active_window_hours: 7
-      minimum_sweep_pips: 3.0
-      minimum_sweep_atr: 0.10
-      minimum_reclaim_pips: 1.0
-      minimum_reclaim_atr: 0.05
+      minimum_sweep_atr: 0.16
+      minimum_sweep_spread_multiple: 1.0
+      minimum_reclaim_atr: 0.27
+      minimum_reclaim_spread_multiple: 1.0
       reclaim_max_bars: 6
       structure_pivot_bars: 2
       structure_lookback_bars: 24
@@ -1025,8 +1089,8 @@ analysis:
       displacement_grade_atr: 1.0
       minimum_wick_ratio: 0.4
       measured_move_fraction: 0.5
-      stop_buffer_pips: 5.0
-      stop_buffer_atr: 0.10
+      stop_buffer_atr: 1.05
+      stop_buffer_spread_multiple: 1.0
       minimum_target_r: 1.0
       expiry_hours: 4
       session_momentum_minimum_atr: 1.0
@@ -1042,7 +1106,11 @@ analysis:
       # (strategyutil.WidenBandToMinimum), the stop kept beyond the retest extreme and the widened band (only outward), the result fitted with the instrument stop budget
       # (a deeper entry, or risk_exceeds_execution_envelope; never a compressed stop), the target judged on the final entry. ROLLBACK: widen_to_minimum_zone: false and
       # structure_timeframes: [M5] (the candidate id carries the code's v3).
-      version: v3
+      # v4 (PR-MATH1, owner rule 17 Dec 2026): the stop buffer is a formula on measured noise, max(stop_buffer_atr x M5 ATR, stop_buffer_spread_multiple x spread), not 5 pips.
+      # stop_buffer_atr is the q90 of the wick that held beyond a swing level on M5 (docs/research/math1/report.md, noise_calibration 17 Dec 2026, XAU+4 FX pairs,
+      # n=6004, 90% interval 1.01-1.09 (Wilder)); the spread is the instrument's calibrated spread (instruments.yml price_scale.calibrated_spread_pips; the engine has no quote). The stop is still
+      # beyond structure and the instrument stop envelope still refuses an oversize stop (never compresses it).
+      version: v4
       enabled: true
       symbols: [XAU]
       structure_timeframes: [M5, M15, H1]
@@ -1060,8 +1128,8 @@ analysis:
       minimum_wick_ratio: 0.4
       displacement_grade_atr: 1.0
       confirmation_max_age_bars: 2
-      stop_buffer_pips: 5.0
-      stop_buffer_atr: 0.10
+      stop_buffer_atr: 1.05
+      stop_buffer_spread_multiple: 1.0
       minimum_target_r: 1.0
       expiry_hours: 2
       session_momentum_minimum_atr: 1.0
@@ -1070,7 +1138,9 @@ analysis:
       # TECHNICAL stop and targets (no pip envelope, no fixed R:R). It lives in its own `swing` lane, so it never blocks and is never blocked by an intraday plan.
       # ROLLBACK: enabled: false (no candidate is published, the Algo Bot lane stays dormant). Every number below is a HYPOTHESIS taken from the owner's specification,
       # not a tuned value; the measurement in the PR description cannot show an edge.
-      version: v1
+      # v2 (PR-MATH1, owner rule 17 Dec 2026): the spread floor of the stop buffer is the instrument's calibrated spread (config/instruments.yml price_scale.calibrated_spread_pips, injected as
+      # spread_pips), no longer the typical_spread_pips: 3.0 constant of this block. The stop buffer is max(stop_buffer_m30_atr x M30 ATR, spread_multiple x spread).
+      version: v2
       enabled: true
       symbols: [XAU]
       atr_length: 14
@@ -1084,8 +1154,6 @@ analysis:
       m5_retry_after_minutes: 60
       stop_buffer_m30_atr: 0.5
       spread_multiple: 3.0
-      # XAU's typical spread in pips (instrument max_spread_pips is 5). The engine has no live spread; this is only the floor of the stop buffer.
-      typical_spread_pips: 3.0
       max_stop_d1_atr: 1.0
       target_frontrun_m30_atr: 0.1
       min_tp1_r: 1.0

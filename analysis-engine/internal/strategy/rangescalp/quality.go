@@ -51,6 +51,8 @@ func (s *Strategy) score(ctx *analysiscontext.MarketContext, sig signal, worst, 
 	m.Measure("support_wall_present", boolValue(supported))
 	m.Measure("support_wall_touches", float64(wall.Touches)) // zero when there is no wall
 	m.Measure("range_width_atr", sig.Width/sig.ATR)
+	m.Measure("threshold_entry_width_pips", cfg.entryWidth(sig.ATR)/pip)
+	m.Measure("threshold_entry_width_atr", cfg.entryWidth(sig.ATR)/sig.ATR)
 	m.Measure("efficiency_ratio", sig.Efficiency)
 	m.Measure("probe_depth_atr", sig.ProbeDepthATR)
 	m.Measure("entry_range_position", position)

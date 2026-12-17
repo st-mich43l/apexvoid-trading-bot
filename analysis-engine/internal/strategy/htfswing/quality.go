@@ -1,6 +1,10 @@
 package htfswing
 
-import "github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/strategyutil"
+import (
+	"sort"
+
+	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/strategyutil"
+)
 
 // Quality ranks setups. It never vetoes one: every component is reported in the evidence and the overall is their mean. The scales are stated here because they are
 // conventions, not measurements: a 1 ATR CHoCH body, 2 R to the first target and 4 R to the last each earn the full component.
@@ -40,9 +44,15 @@ func (s *Strategy) score(d1 d1Read, p poi, t trigger, c confirmation, targets []
 	} else {
 		comp[qualitySweep] = 0
 	}
+	// Summed in name order: a float sum over a map is order-dependent in its last digit, and the published payload is compared byte for byte.
+	names := make([]string, 0, len(comp))
+	for name := range comp {
+		names = append(names, name)
+	}
+	sort.Strings(names)
 	sum := 0.0
-	for _, v := range comp {
-		sum += v
+	for _, name := range names {
+		sum += comp[name]
 	}
 	return Quality{Overall: sum / float64(len(comp)), Components: comp}
 }

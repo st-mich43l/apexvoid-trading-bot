@@ -30,11 +30,9 @@ func s1Replay(t *testing.T, capture *replaycapture.Capture, params map[string]an
 		off = append(off, id)
 	}
 	opts := replaycapture.Options{DisabledStrategies: off, Telemetry: rec}
-	if params != nil {
-		opts.StrategyParameters = map[string]map[string]any{}
-		for _, id := range s1Strategies {
-			opts.StrategyParameters[id] = params
-		}
+	opts.StrategyParameters = map[string]map[string]any{}
+	for _, id := range s1Strategies {
+		opts.StrategyParameters[id] = mechanismParams(t, capture, id, params)
 	}
 	result, err := memoReplay(doc, capture, market.M5, opts)
 	if err != nil {

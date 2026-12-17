@@ -15,7 +15,7 @@ import (
 func swingStrategy(minimum structure.Strength) *Strategy {
 	s := testStrategy()
 	s.cfg.MaximumZoneATR = 4
-	s.cfg.EntryMaxWidthPrice = 5
+	s.cfg.capAt(5)
 	s.cfg.Formation = strategyutil.ZoneFormation{
 		Model: strategyutil.ZoneModelSwing, MinimumStrength: minimum, EntryCandidates: true,
 		Zone: structure.ZoneConfig{
@@ -328,7 +328,7 @@ func TestAnAgedZoneIsNotOfferedAndKeepsItsFormationStrength(t *testing.T) {
 func TestTheEntryBandNeverRewritesTheStructuralBoundaries(t *testing.T) {
 	frame, _ := majorDemandFrame()
 	s := swingStrategy(structure.StrengthModerate)
-	s.cfg.EntryMaxWidthPrice = 0.9 // a much narrower slice than the 1.7-wide structure
+	s.cfg.capAt(0.9) // a much narrower slice than the 1.7-wide structure
 	instances, _, _ := readWith(t, s, frame)
 	in := instances[0]
 	low, high := in.structural()

@@ -9,7 +9,7 @@ import (
 )
 
 // Config is the fvg strategy's own parsed configuration (analysis.strategies.fvg): every value the strategy reads and nothing it does not. Missing keys fail
-// startup. The engine injects only the instrument scale (pip_size, entry_max_width_price, the stop cap) and the shared confluence rubric.
+// startup. The engine injects only the instrument scale (pip_size, spread_pips, the stop cap) and the shared confluence rubric.
 type Config struct {
 	// StructureTimeframes are the frames a gap is found on. M5 only confirms and executes.
 	StructureTimeframes []market.Timeframe
@@ -22,9 +22,12 @@ type Config struct {
 	CloseThroughBufferATR float64
 	// MaximumZoneATR is the widest gap, in ATR of its frame, that is a gap and not a region.
 	MaximumZoneATR float64
-	// EntryMaxWidthPrice clips a wide gap to its proximal slice (instrument scale, injected per instrument).
-	EntryMaxWidthPrice float64
-	MaximumEntryATR    float64
+	// A wide zone is clipped to its proximal slice of max(EntryMaxWidthATR x the structure frame's ATR, EntryMaxWidthSpreadMultiple x spread) (PR-MATH1: a formula on
+	// measured noise, not the instrument's fixed price width). SpreadPips is the instrument's calibrated spread (injected per instrument).
+	EntryMaxWidthATR            float64
+	EntryMaxWidthSpreadMultiple float64
+	SpreadPips                  float64
+	MaximumEntryATR             float64
 
 	// Confirmation (M5): a touch, then within ConfirmationWindowBars a rejection, not older than ConfirmationMaxAgeBars at the decision bar.
 	ConfirmationWindowBars int
@@ -72,10 +75,11 @@ type Config struct {
 
 func parseConfig(params map[string]any) (Config, error) {
 	var c Config
+	var err0 error
 	floats := map[string]*float64{
 		"minimum_gap_atr": &c.MinimumGapATR, "minimum_displacement_body_atr": &c.MinimumDisplacementBodyATR, "minimum_displacement_body_ratio": &c.MinimumDisplacementBodyRatio,
 		"close_through_buffer_atr": &c.CloseThroughBufferATR, "maximum_zone_atr": &c.MaximumZoneATR,
-		"entry_max_width_price": &c.EntryMaxWidthPrice, "maximum_entry_atr": &c.MaximumEntryATR,
+		"entry_max_width_atr": &c.EntryMaxWidthATR, "entry_max_width_spread_multiple": &c.EntryMaxWidthSpreadMultiple, "maximum_entry_atr": &c.MaximumEntryATR,
 		"minimum_wick_ratio": &c.MinimumWickRatio, "engulfing_minimum_range_atr": &c.EngulfingMinimumRangeATR,
 		"invalidation_buffer_atr": &c.InvalidationBufferATR, "minimum_target_r": &c.MinimumTargetR, "fallback_target_r": &c.FallbackTargetR,
 		"extension_minimum_leg_atr": &c.ExtensionMinimumLegATR, "minimum_leg_retracement": &c.MinimumLegRetracement,
@@ -103,6 +107,11 @@ func parseConfig(params map[string]any) (Config, error) {
 		}
 		*dst = value
 	}
+	if _, present := params["spread_pips"]; present {
+		if c.SpreadPips, err0 = strategyutil.Float(params, "spread_pips"); err0 != nil {
+			return Config{}, err0
+		}
+	}
 	version, ok := params["confluence_scoring_version"].(string)
 	if !ok || version == "" {
 		return Config{}, fmt.Errorf("parameter %q must be a string", "confluence_scoring_version")
@@ -124,8 +133,8 @@ func parseConfig(params map[string]any) (Config, error) {
 		return Config{}, fmt.Errorf("structure_timeframes must name at least one timeframe above M5")
 	case c.MinimumGapATR < 0 || c.MinimumDisplacementBodyATR < 0 || c.MinimumDisplacementBodyRatio < 0 || c.CloseThroughBufferATR < 0:
 		return Config{}, fmt.Errorf("the gap definition keys must be >= 0")
-	case c.MaximumZoneATR <= 0 || c.EntryMaxWidthPrice <= 0 || c.MaximumEntryATR <= 0 || c.PipSize <= 0:
-		return Config{}, fmt.Errorf("maximum_zone_atr, entry_max_width_price, maximum_entry_atr and pip_size must be > 0")
+	case c.MaximumZoneATR <= 0 || c.EntryMaxWidthATR <= 0 || c.EntryMaxWidthSpreadMultiple < 0 || c.SpreadPips < 0 || c.MaximumEntryATR <= 0 || c.PipSize <= 0:
+		return Config{}, fmt.Errorf("maximum_zone_atr, entry_max_width_atr, maximum_entry_atr and pip_size must be > 0")
 	case c.ConfirmationWindowBars < 1 || c.ConfirmationMaxAgeBars < 0 || c.MinimumWickRatio <= 0 || c.MinimumWickRatio > 1 || c.EngulfingMinimumRangeATR < 0:
 		return Config{}, fmt.Errorf("invalid confirmation parameters")
 	case c.InvalidationBufferATR <= 0 || c.MinimumTargetR <= 0 || c.FallbackTargetR < c.MinimumTargetR || c.ObstaclePivotBars < 1:

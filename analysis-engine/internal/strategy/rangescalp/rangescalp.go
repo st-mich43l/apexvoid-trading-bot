@@ -18,7 +18,7 @@ import (
 )
 
 const ID strategy.StrategyID = "range_scalp"
-const Version = "v2"
+const Version = "v3"
 
 // QualityModel is the version of the ranking score below.
 const QualityModel = "range_scalp.quality.v2"
@@ -35,13 +35,14 @@ type Config struct {
 	MinimumRangeATR, MaximumRangeATR float64
 	EdgeFraction                     float64
 	StopBufferATR                    float64
-	EntryWidthPips                   float64
-	CooldownBars                     int
-	MaximumSignalsPerDay             int
-	ExpiryMinutes                    float64
-	ATRLength, ATRWindowBars         int
-	TradingDayRolloverHour           int
-	RewardRiskLadder                 []float64
+	// The entry band is max(EntryWidthATR x M5 ATR, EntryWidthSpreadMultiple x spread) wide (PR-MATH1); SpreadPips is the instrument's calibrated spread, injected per instrument.
+	EntryWidthATR, EntryWidthSpreadMultiple, SpreadPips float64
+	CooldownBars                                        int
+	MaximumSignalsPerDay                                int
+	ExpiryMinutes                                       float64
+	ATRLength, ATRWindowBars                            int
+	TradingDayRolloverHour                              int
+	RewardRiskLadder                                    []float64
 	// The opposing-barrier policy the room is measured with (SQ-1), injected by the engine from the leaves the Algo Bot's target-room check reads.
 	BarrierBufferATR, BarrierMaxWidthATR, BarrierMaxWidthPips float64
 }
@@ -231,7 +232,7 @@ func (s *Strategy) Evaluate(ctx *analysiscontext.MarketContext) []opportunity.Ca
 func (s *Strategy) candidate(ctx *analysiscontext.MarketContext, bars []market.Candle, sig signal) (opportunity.Candidate, string) {
 	cfg := s.cfg
 	pip := cfg.PipSize
-	half := cfg.EntryWidthPips * pip / 2
+	half := cfg.entryWidth(sig.ATR) / 2
 	zoneLow, zoneHigh := sig.Close-half, sig.Close+half
 	var worst, structural, objective float64
 	if sig.Direction == market.Sell {

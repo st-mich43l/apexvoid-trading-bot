@@ -32,6 +32,9 @@ func xauParams(t *testing.T, overrides map[string]any) map[string]any {
 			for k, v := range s.Parameters {
 				p[k] = v
 			}
+			// These tests are about the S5 mechanisms (frames, widening, mirroring), not the stop buffer, so they keep v3's buffer: max(5 pips, 0.10 ATR) is
+			// 5 x the 1-pip calibrated XAU spread and 0.10 ATR. The v4 formula is tested in noise_test.go.
+			p["stop_buffer_atr"], p["stop_buffer_spread_multiple"] = 0.10, 5.0
 			for k, v := range overrides {
 				p[k] = v
 			}

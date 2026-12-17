@@ -92,6 +92,8 @@ type instance struct {
 	LegStart       int                          // the departure's first candle on that frame
 	// Formation is the swing-anchored derivation of the zone (nil under the legacy model): the swing, its class, the base and the strength.
 	Formation *structure.SwingZone
+	// EntryWidthCap is the widest entry slice this zone's frame allows, max(k x frame ATR, m x spread) in price (0 = none); FrameATR is the ATR it was measured against (PR-MATH1).
+	EntryWidthCap, FrameATR float64
 }
 
 func (i instance) structural() (float64, float64) {
@@ -408,7 +410,9 @@ func (s *Strategy) structureInstances(frame *analysiscontext.LegacyFrame, tf mar
 			FrameOrigin: z.Origin, FrameConfirmed: maxInt(z.Origin, z.BreakIndex), LegStart: z.LegStart, Formation: z.Formation,
 			Premium: z.Premium, PDPosition: inputs.pd.position(z.Low),
 		}
-		if low, high, clipped := clipEntry(z.Low, z.High, s.cfg.EntryMaxWidthPrice); clipped && s.cfg.EntryMaxWidthPrice > 0 {
+		in.FrameATR = frameATR(frame)
+		in.EntryWidthCap = s.cfg.entryWidthCap(in.FrameATR)
+		if low, high, clipped := clipEntry(z.Low, z.High, in.EntryWidthCap); clipped && in.EntryWidthCap > 0 {
 			in.StructuralLow, in.StructuralHigh, in.EntryClipped = z.Low, z.High, true
 			in.Low, in.High = low, high
 		}

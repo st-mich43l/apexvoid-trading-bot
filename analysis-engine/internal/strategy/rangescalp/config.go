@@ -13,7 +13,7 @@ func parseConfig(params map[string]any) (Config, error) {
 		"pip_size": &cfg.PipSize, "stop_minimum_pips": &cfg.StopMinimumPips, "stop_maximum_pips": &cfg.StopMaximumPips,
 		"minimum_net_target_pips": &cfg.MinimumNetTargetPips, "maximum_efficiency_ratio": &cfg.MaximumEfficiencyRatio,
 		"minimum_range_atr": &cfg.MinimumRangeATR, "maximum_range_atr": &cfg.MaximumRangeATR, "edge_fraction": &cfg.EdgeFraction,
-		"stop_buffer_atr": &cfg.StopBufferATR, "entry_width_pips": &cfg.EntryWidthPips, "expiry_minutes": &cfg.ExpiryMinutes,
+		"stop_buffer_atr": &cfg.StopBufferATR, "entry_width_atr": &cfg.EntryWidthATR, "entry_width_spread_multiple": &cfg.EntryWidthSpreadMultiple, "expiry_minutes": &cfg.ExpiryMinutes,
 		"barrier_buffer_atr": &cfg.BarrierBufferATR, "barrier_max_width_atr": &cfg.BarrierMaxWidthATR, "barrier_max_width_pips": &cfg.BarrierMaxWidthPips,
 	}, map[string]*int{
 		"range_lookback_bars": &cfg.RangeLookbackBars, "cooldown_bars": &cfg.CooldownBars, "maximum_signals_per_day": &cfg.MaximumSignalsPerDay,
@@ -21,6 +21,11 @@ func parseConfig(params map[string]any) (Config, error) {
 	})
 	if err != nil {
 		return Config{}, err
+	}
+	if _, present := params["spread_pips"]; present {
+		if cfg.SpreadPips, err = strategyutil.Float(params, "spread_pips"); err != nil {
+			return Config{}, err
+		}
 	}
 	if cfg.Symbols, err = strategyutil.ParseSymbols(params); err != nil {
 		return Config{}, err
@@ -61,8 +66,8 @@ func parseConfig(params map[string]any) (Config, error) {
 		return Config{}, fmt.Errorf("edge_fraction must be in (0, 0.5)")
 	case cfg.StopBufferATR < 0:
 		return Config{}, fmt.Errorf("stop_buffer_atr must not be negative")
-	case cfg.EntryWidthPips <= 0:
-		return Config{}, fmt.Errorf("entry_width_pips must be positive")
+	case cfg.EntryWidthATR <= 0 || cfg.EntryWidthSpreadMultiple < 0 || cfg.SpreadPips < 0:
+		return Config{}, fmt.Errorf("entry_width_atr must be positive, entry_width_spread_multiple and spread_pips must not be negative")
 	case cfg.CooldownBars < 1 || cfg.MaximumSignalsPerDay < 1:
 		return Config{}, fmt.Errorf("cooldown_bars and maximum_signals_per_day must be at least 1")
 	case cfg.BarrierBufferATR < 0 || cfg.BarrierMaxWidthATR <= 0 || cfg.BarrierMaxWidthPips <= 0:
