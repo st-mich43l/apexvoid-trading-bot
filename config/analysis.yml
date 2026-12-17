@@ -708,7 +708,8 @@ analysis:
       # require_confirmation: true needs a confirming M5 rejection (a bare touch no longer publishes), overriding the global analysis.require_candle_confirmation.
       # One candidate per flip-level thesis across frames (higher timeframe, then more stars, then the nearer entry); a published zone is withdrawn by a close of ITS frame
       # beyond its far edge by more than structure_close_buffer_atr ATRs of that frame (the order block rule's 0.1).
-      version: v6
+      # v7 (docs/strategies/flip_zone.md, FZ-1): the entry band gets the deep-entry fit every other zone strategy has (StopBudget.Fit): a band whose proximal edge is beyond the instrument stop cap is cut to the part from which the stop is within the cap, the invalidation never moving, instead of being refused. ROLLBACK: revert FZ-1 (DeepEntry is set in flipzone.Strategy.spec) and set version v6.
+      version: v7
       enabled: true
       structure_timeframes: [M5, M15, H1]
       require_confirmation: true
