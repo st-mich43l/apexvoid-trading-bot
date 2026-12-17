@@ -1,5 +1,8 @@
 # CRT Strategy (v4; the v3 specification below still holds for everything v4 does not change)
 
+> **PR-MATH1 (17 Dec 2026, crt v5):** every threshold on this page that was a fixed pip number (`*_pips`, `entry_max_width_price`, `typical_spread_pips`) is now `max(<name>_atr x ATR, <name>_spread_multiple x spread)`, the ATR multiple measured on market noise. The keys and values are in [thresholds](../research/math1/thresholds.md), the study in [report](../research/math1/report.md), and what the change did to the candidates in [replay](../research/math1/replay.md). Where a formula below still names a `*_pips` key, read the `*_atr` / `*_spread_multiple` pair that replaced it.
+
+
 
 `crt` is Candle Range Theory as an independent Go strategy. A **fully closed H1
 candle** defines a range. A later **M5 candle sweeps** one edge of it, an **M5

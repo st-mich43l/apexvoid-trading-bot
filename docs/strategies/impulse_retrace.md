@@ -1,5 +1,8 @@
 # Impulse Retrace Scalp
 
+> **PR-MATH1 (17 Dec 2026, impulse_retrace v3):** every threshold on this page that was a fixed pip number (`*_pips`, `entry_max_width_price`, `typical_spread_pips`) is now `max(<name>_atr x ATR, <name>_spread_multiple x spread)`, the ATR multiple measured on market noise. The keys and values are in [thresholds](../research/math1/thresholds.md), the study in [report](../research/math1/report.md), and what the change did to the candidates in [replay](../research/math1/replay.md). Where a formula below still names a `*_pips` key, read the `*_atr` / `*_spread_multiple` pair that replaced it.
+
+
 `impulse_retrace` buys (or sells) the first retrace to the midpoint of one forceful M5 displacement bar, in the direction of the impulse. It is a Go-native XAU strategy
 (`symbols: [XAU]`), live (owner decision 2026-11-06, PR-S4; no observe-only, shadow or paper mode), and a member of the M1 scalp lane (stop 30 to 40 pips (SCALP-R40; wider is refused), 1R / break-even / 2R,
 80-pip opposite separation). **It trades every session: there is no session, clock or MAD-phase condition anywhere in it.** The session is published as a label only.

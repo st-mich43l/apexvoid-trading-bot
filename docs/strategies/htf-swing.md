@@ -1,5 +1,8 @@
 # HTF Swing (`htf_swing`, v1)
 
+> **PR-MATH1 (17 Dec 2026, htf_swing v2):** every threshold on this page that was a fixed pip number (`*_pips`, `entry_max_width_price`, `typical_spread_pips`) is now `max(<name>_atr x ATR, <name>_spread_multiple x spread)`, the ATR multiple measured on market noise. The keys and values are in [thresholds](../research/math1/thresholds.md), the study in [report](../research/math1/report.md), and what the change did to the candidates in [replay](../research/math1/replay.md). Where a formula below still names a `*_pips` key, read the `*_atr` / `*_spread_multiple` pair that replaced it.
+
+
 XAU only. D1 bias, H4 point of interest, M30 setup, M5 execution. Traded on its
 technical stop and targets. Specified by the owner on 9 Dec 2026 (PR-SW1).
 Package: `analysis-engine/internal/strategy/htfswing/`; the Algo Bot lane is
