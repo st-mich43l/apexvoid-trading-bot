@@ -248,15 +248,17 @@ otherwise the leg is written off as already gone.
     by the same distance). A zone wider than 50 pips is trimmed to its 50 pips nearest the near edge; a stop-budget cut band keeps 30 pips
     (`deep_entry_minimum_width_pips: 30`) or the strategy refuses. A scalp (`impulse_pullback`, `range_scalp`, `impulse_retrace`: the strategy's own declared kind) may
     enter at one price and is exempt; FX is unchanged.
-  - **The risk ceiling (RC-1, standard XAU, `execution.entry_risk`; corrected 2 Dec 2026).** The stop is **exactly 50 pips from the shallow entry** and the plan is always the full
-    three-leg ladder with the risk leg 15 pips from the stop. After the 30-pip check above, the Algo Bot cuts the zone to the part within **50 pips** of AE's invalidation
-    (the proximal side is cut, the interval rounds inward, the stop never moves toward price), refuses `risk_capped_entry_zone_unavailable` only when no part of AE's zone fits,
-    never chases a quote outside the refined zone (`risk_capped_entry_waiting_retest`), lays three legs 10 pips apart from the shallow entry whatever width the cut leaves (50 / 40 / 30
-    pips from the stop), moves a nearer AE invalidation OUT to exactly 50 pips (the envelope floor; sizing follows risk, so a wider stop is a smaller volume) so the risk leg is never dropped,
-    and checks every leg, the risk leg and the rounded stop at six more points up to the executor, which re-checks the live quote before each market submission
-    (`risk_cap_exceeded_at_submission`). The plan carries `entry.max_stop_distance`. A one-price Trendline keeps AE's invalidation and its single price. Scalps and FX are untouched.
-    `entry_risk.minimum_entry_zone_width_pips` ships at 0 (the first merge's 30 refused 73% of plans). `docs/strategies/rc1-risk-capped-entry.md` has the flow, the reason codes,
-    the replay evidence and the rollback (`entry_risk.mode: "off"`).
+  - **The fixed stop (SL60, standard XAU, `execution.entry_risk`; owner rule 17 Dec 2026, replaces the RC-1 ceiling of 50).** The stop is **exactly 60 pips from the shallow entry** and the
+    plan is always the full three-leg ladder (60 / 20 / 20 volume, one price step apart) with the risk leg 15 pips from the stop. Structure sets the stop level and the Analysis Engine
+    publishes it as structure gives it, however wide (it no longer refuses a structural stop wider than the 50-70 envelope, nor cuts the band to fit it). The Algo Bot never refuses for
+    width and never compresses the stop: **(a)** Go's zone within 60 pips of the structural stop S keeps its zone and the stop moves OUT to 60 pips from the shallow entry (never in);
+    **(b)** a zone farther than 60 pips gets the entry recalculated at S+60 / S+50 / S+40 (SELL mirrored), the risk leg at S+15, deeper than Go's zone; **(c)** when that entry would sit
+    beyond the structural level L (the structure's own noise buffer is wider than 60 pips) the setup is refused `noise_exceeds_fixed_stop`, counted, with S, L and the buffer logged;
+    **(d)** a quote already inside or through the ladder is today's handling (market fill inside the ladder, or `price_through_entry`). Targets stay dynamic at `E1 +/- k x 60` pips.
+    The plan carries `entry.max_stop_distance` and `entry.expires_at = min(plan expiry, confirmation-bar close + 60 min)`, which the executor enforces on every unfilled leg.
+    A one-price Trendline keeps AE's invalidation and its single price (refused when its stop is wider than 60 pips). Scalps, HTF swing, Manual /algo and FX are untouched.
+    `docs/strategies/sl60-fixed-stop.md` has the cases, the configuration, the measurement and the rollback (`entry_risk.mode: "off"`, `stop_envelope.refuse_wide: true`);
+    `docs/strategies/rc1-risk-capped-entry.md` is the rule it replaced.
   - **The ladder is price legs that are really different.** The legs start at the proximal edge, or at the live quote once price is inside the zone (never above the
     quote for a BUY: a leg priced through the market is not a resting order), and step one price unit (1.00) per leg toward the far edge, the original ladder (`xau_ladder.price_ladder`; 4300.00-4303.00 gives
     4303.00 / 4302.00 / 4301.00; `execution.xau_ladder.spread_across_zone: true` would spread the legs out to the far edge instead, off by default). Every neighbouring pair is at least `execution.xau_ladder.min_leg_spacing_pips` (10 pips = 1.00) apart, **judged after rounding** to

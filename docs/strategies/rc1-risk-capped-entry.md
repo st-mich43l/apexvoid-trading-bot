@@ -1,5 +1,9 @@
 # RC-1: risk-capped entry zone (standard XAU)
 
+> **Superseded by PR-SL60 (17 Dec 2026), `docs/strategies/sl60-fixed-stop.md`.** The stop of a standard XAU plan is now exactly **60** pips (`entry_risk.fixed_stop_pips`, the ladder
+> 60 / 50 / 40 pips from the structural stop, the risk leg 15), and a zone wider than that is no longer cut: the entry is recalculated deeper than Go's zone, or refused
+> `noise_exceeds_fixed_stop`. `maximum_stop_pips` and `refinement_enabled` no longer exist (the loader refuses the first). What follows is the history of the 50-pip ceiling.
+
 Owner rule (corrected 2 Dec 2026): a standard XAU plan has its stop **at most 50 pips (5.00 price units, pip 0.1) from the shallow entry**, is **always the full three-leg
 ladder** (60/20/20, one price step of 10 pips apart), and **always keeps the risk leg 15 pips from the stop**. The Analysis Engine (AE) keeps publishing technically valid
 opportunities, including ones whose stop is 70 pips from the proximal edge; the Algo Bot refines the entry zone to the part within 50 pips of the stop, and refuses only

@@ -9,6 +9,23 @@ import (
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/strategy"
 )
 
+// detectorStopMaxPips is the stop cap a detector is given: the resolved instrument cap, or 0 (no cap, nothing refused for being wide) when the instrument lets a wide
+// structure through (PR-SL60). The cap itself stays the published envelope hint (computeStopEnvelope).
+func (s *Settings) detectorStopMaxPips() float64 {
+	if s.InstrumentStopWideAllowed {
+		return 0
+	}
+	return s.InstrumentStopMaxPips
+}
+
+// detectorDeepEntryMinimumWidthPips is the narrowest band a detector may cut to fit the cap (PR-E1). With no cap there is nothing to cut to, so it is 0 (deep entry off).
+func (s *Settings) detectorDeepEntryMinimumWidthPips() float64 {
+	if s.InstrumentStopWideAllowed {
+		return 0
+	}
+	return s.InstrumentDeepEntryMinimumWidthPips
+}
+
 // ApplyInstrument sets every per-symbol field of Settings (LoadSettings is
 // symbol-agnostic): the instrument geometry and its defended-level policy.
 func ApplyInstrument(settings *Settings, doc *config.Document, symbol string) error {
@@ -27,6 +44,11 @@ func ApplyInstrument(settings *Settings, doc *config.Document, symbol string) er
 	}
 	settings.InstrumentStopMinPips = stopMinPips
 	settings.InstrumentStopMaxPips = stopMaxPips
+	refuseWide, err := doc.StopEnvelopeRefuseWideFor(symbol)
+	if err != nil {
+		return fmt.Errorf("loading stop envelope for %s: %w", symbol, err)
+	}
+	settings.InstrumentStopWideAllowed = !refuseWide
 	if settings.InstrumentDeepEntryMinimumWidthPips, err = doc.DeepEntryMinimumWidthPipsFor(symbol); err != nil {
 		return err
 	}
@@ -114,8 +136,8 @@ func applyCRTGeometry(settings *Settings) {
 		params["pip_size"] = settings.TechniqueZones.Technique.PipSize
 		// Only a RESOLVED instrument stop cap is injected: before an instrument is
 		// applied it is zero, and zero must not read as "a cap of zero pips".
-		if settings.InstrumentStopMaxPips > 0 {
-			params["execution_stop_max_pips"] = settings.InstrumentStopMaxPips
+		if limit := settings.detectorStopMaxPips(); limit > 0 {
+			params["execution_stop_max_pips"] = limit
 		}
 		// The floor is read by the quality score only (room against the stop execution widens a tighter structural stop to); the detector decides on the
 		// structural stop and the cap alone.
@@ -127,8 +149,8 @@ func applyCRTGeometry(settings *Settings) {
 		if settings.Geometry.PipSize > 0 && (settings.InstrumentStopMaxPips > 0 || settings.InstrumentStopMinPips > 0) {
 			params["execution_pip_size"] = settings.Geometry.PipSize
 		}
-		if settings.InstrumentDeepEntryMinimumWidthPips > 0 {
-			params["deep_entry_minimum_width_pips"] = settings.InstrumentDeepEntryMinimumWidthPips
+		if deep := settings.detectorDeepEntryMinimumWidthPips(); deep > 0 {
+			params["deep_entry_minimum_width_pips"] = deep
 		}
 		if settings.InstrumentEntryZoneMinimumWidthPips > 0 {
 			params["entry_zone_minimum_width_pips"] = settings.InstrumentEntryZoneMinimumWidthPips
@@ -156,7 +178,9 @@ func applyBreakRetestGeometry(settings *Settings) {
 		for k, v := range settings.Strategies[i].Parameters {
 			params[k] = v
 		}
-		params["execution_stop_max_pips"] = settings.InstrumentStopMaxPips
+		if limit := settings.detectorStopMaxPips(); limit > 0 {
+			params["execution_stop_max_pips"] = limit
+		}
 		// The floor is read by the quality score only (room against the stop execution widens a tighter structural stop to).
 		if settings.InstrumentStopMinPips > 0 {
 			params["execution_stop_min_pips"] = settings.InstrumentStopMinPips
@@ -166,8 +190,8 @@ func applyBreakRetestGeometry(settings *Settings) {
 		if settings.Geometry.PipSize > 0 {
 			params["execution_pip_size"] = settings.Geometry.PipSize
 		}
-		if settings.InstrumentDeepEntryMinimumWidthPips > 0 {
-			params["deep_entry_minimum_width_pips"] = settings.InstrumentDeepEntryMinimumWidthPips
+		if deep := settings.detectorDeepEntryMinimumWidthPips(); deep > 0 {
+			params["deep_entry_minimum_width_pips"] = deep
 		}
 		if settings.InstrumentEntryZoneMinimumWidthPips > 0 {
 			params["entry_zone_minimum_width_pips"] = settings.InstrumentEntryZoneMinimumWidthPips
@@ -193,7 +217,9 @@ func applyIFVGGeometry(settings *Settings) {
 		for k, v := range settings.Strategies[i].Parameters {
 			params[k] = v
 		}
-		params["execution_stop_max_pips"] = settings.InstrumentStopMaxPips
+		if limit := settings.detectorStopMaxPips(); limit > 0 {
+			params["execution_stop_max_pips"] = limit
+		}
 		// The floor and the pip size it is measured in are read by the quality score only (room against the stop execution widens a tighter structural stop
 		// to); the detector decides on the structural stop and the cap alone.
 		if settings.InstrumentStopMinPips > 0 && settings.Geometry.PipSize > 0 {
@@ -205,8 +231,8 @@ func applyIFVGGeometry(settings *Settings) {
 		if settings.Geometry.PipSize > 0 {
 			params["execution_pip_size"] = settings.Geometry.PipSize
 		}
-		if settings.InstrumentDeepEntryMinimumWidthPips > 0 {
-			params["deep_entry_minimum_width_pips"] = settings.InstrumentDeepEntryMinimumWidthPips
+		if deep := settings.detectorDeepEntryMinimumWidthPips(); deep > 0 {
+			params["deep_entry_minimum_width_pips"] = deep
 		}
 		if settings.InstrumentEntryZoneMinimumWidthPips > 0 {
 			params["entry_zone_minimum_width_pips"] = settings.InstrumentEntryZoneMinimumWidthPips
@@ -256,12 +282,14 @@ func applyConfluenceZoneGeometry(settings *Settings) {
 		for k, v := range settings.Strategies[i].Parameters {
 			params[k] = v
 		}
-		params["execution_stop_max_pips"] = settings.InstrumentStopMaxPips
+		if limit := settings.detectorStopMaxPips(); limit > 0 {
+			params["execution_stop_max_pips"] = limit
+		}
 		if settings.InstrumentStopMinPips > 0 {
 			params["execution_stop_min_pips"] = settings.InstrumentStopMinPips
 		}
-		if settings.InstrumentDeepEntryMinimumWidthPips > 0 {
-			params["deep_entry_minimum_width_pips"] = settings.InstrumentDeepEntryMinimumWidthPips
+		if deep := settings.detectorDeepEntryMinimumWidthPips(); deep > 0 {
+			params["deep_entry_minimum_width_pips"] = deep
 		}
 		settings.Strategies[i].Parameters = params
 	}
@@ -292,19 +320,40 @@ func applyLegacyStopBudget(settings *Settings) {
 		for k, v := range settings.Strategies[i].Parameters {
 			params[k] = v
 		}
-		params["execution_stop_max_pips"] = settings.InstrumentStopMaxPips
+		if limit := settings.detectorStopMaxPips(); limit > 0 {
+			params["execution_stop_max_pips"] = limit
+		}
 		if settings.InstrumentStopMinPips > 0 {
 			params["execution_stop_min_pips"] = settings.InstrumentStopMinPips
 		}
 		params["execution_pip_size"] = settings.Geometry.PipSize
-		if settings.InstrumentDeepEntryMinimumWidthPips > 0 {
-			params["deep_entry_minimum_width_pips"] = settings.InstrumentDeepEntryMinimumWidthPips
+		if deep := settings.detectorDeepEntryMinimumWidthPips(); deep > 0 {
+			params["deep_entry_minimum_width_pips"] = deep
 		}
 		if settings.InstrumentEntryZoneMinimumWidthPips > 0 {
 			params["entry_zone_minimum_width_pips"] = settings.InstrumentEntryZoneMinimumWidthPips // the planner never offers an entry whose band would be narrower
 		}
 		settings.Strategies[i].Parameters = params
 	}
+}
+
+// WithRefusedWideStops puts back the stop envelope a standard XAU structure was held to before PR-SL60: the detectors refuse a structural stop wider than the resolved
+// instrument cap and cut a wide entry band to fit it (“deepEntryMinimumWidthPips“ is the narrowest band they may cut to; 0 keeps the configured one). It is the rollback
+// the configuration offers (“stop_envelope.refuse_wide: true“) written as code, for the tests and studies that pin the detectors' behaviour under that cap. An instrument
+// that already refuses wide structures (every FX pair) is left exactly as configured.
+func WithRefusedWideStops(settings *Settings, deepEntryMinimumWidthPips float64) {
+	if !settings.InstrumentStopWideAllowed {
+		return
+	}
+	settings.InstrumentStopWideAllowed = false
+	if deepEntryMinimumWidthPips > 0 {
+		settings.InstrumentDeepEntryMinimumWidthPips = deepEntryMinimumWidthPips
+	}
+	applyCRTGeometry(settings)
+	applyBreakRetestGeometry(settings)
+	applyIFVGGeometry(settings)
+	applyConfluenceZoneGeometry(settings)
+	applyLegacyStopBudget(settings)
 }
 
 // WithoutLegacyStopBudget removes the stop budget applyLegacyStopBudget injected, leaving the legacy-family strategies exactly as an engine with no

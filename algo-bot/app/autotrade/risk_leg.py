@@ -76,8 +76,12 @@ def plan_risk_leg(
   digits: int,
   account_equity: float | None,
   cfg: Any,
+  pips_from_stop: Decimal | None = None,
 ) -> TradePlanRiskLeg | None:
-  """The risk leg for a XAU multi-leg entry, or None when the plan has none."""
+  """The risk leg for a XAU multi-leg entry, or None when the plan has none.
+
+  ``pips_from_stop`` overrides the configured distance (a fixed-stop plan declares it in ``execution.entry_risk.risk_leg_offset_pips``).
+  """
   config = risk_leg_config(cfg)
   if config is None or not config.enabled:
     return None
@@ -87,7 +91,7 @@ def plan_risk_leg(
     return None
   price = risk_leg_price(
     direction, stop_price,
-    pips_from_stop=config.pips_from_stop, pip_size=pip_size, digits=digits,
+    pips_from_stop=config.pips_from_stop if pips_from_stop is None else pips_from_stop, pip_size=pip_size, digits=digits,
   )
   lots = risk_leg_lots(
     account_equity,

@@ -225,7 +225,7 @@ class PlanPipelineTests(unittest.TestCase):
 
 
 class NormalStrategiesAreUntouchedTests(unittest.TestCase):
-  """The scalp 40-pip cap never reaches a normal strategy. RC-1 (standard XAU execution ceiling 50) is the cap that governs a standard XAU plan; AE's own 50-70 envelope still
+  """The scalp 40-pip cap never reaches a normal strategy. SL60 (standard XAU fixed stop of 60 pips) is the rule that governs a standard XAU plan; AE's own 50-70 envelope still
   reaches Python unchanged (go_stop_envelope_*), the ceiling only narrows it."""
 
   def evaluate_kl(self, stop_pips):
@@ -247,10 +247,10 @@ class NormalStrategiesAreUntouchedTests(unittest.TestCase):
     self.assertNotIn("stop_bounds_scalp_hard_capped_pips", policy.measured)
 
   def test_a_65_pip_key_level_is_governed_by_the_risk_ceiling_not_the_scalp_cap(self):
-    policy = self.evaluate_kl(65)  # AE's 50-70 envelope allows it; the 34-pip zone is cut to the 50-pip ceiling (19 pips left) and still planned: three legs, never refused for width
+    policy = self.evaluate_kl(65)  # AE's 50-70 envelope allows it; SL60 recalculates the entry so the stop is 60 pips away: three legs at 60/50/40, never refused for width
     self.assertTrue(policy.allowed, policy.reason_code)
-    self.assertEqual((policy.measured["original_max_risk_pips"], policy.measured["refined_max_risk_pips"]), (65.0, 50.0))
-    self.assertEqual(policy.measured["risk_capped_leg_stop_pips"], [50.0, 40.0, 30.0])
+    self.assertEqual((policy.measured["original_max_risk_pips"], policy.measured["refined_max_risk_pips"]), (65.0, 60.0))
+    self.assertEqual(policy.measured["risk_capped_leg_stop_pips"], [60.0, 50.0, 40.0])
     self.assertNotIn("stop_bounds_scalp_hard_capped_pips", policy.measured)
 
 

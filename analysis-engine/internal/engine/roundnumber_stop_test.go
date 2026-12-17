@@ -41,8 +41,12 @@ func TestRoundNumberStopEnvelopeIsTheInstrumentEnvelope(t *testing.T) {
 		if got := s.Parameters["pip_size"]; got != 0.1 {
 			t.Errorf("round_number pip_size = %v, want 0.1 (XAU: $0.10 per pip, never $1)", got)
 		}
-		if got := s.Parameters["execution_stop_max_pips"]; got != 70.0 {
-			t.Errorf("round_number execution_stop_max_pips = %v, want 70", got)
+		// PR-SL60: the published envelope is still 50-70 (above), but the detector is given no cap: a wide structure is published as it is and the Algo Bot fits the entry.
+		if got, present := s.Parameters["execution_stop_max_pips"]; present {
+			t.Errorf("round_number execution_stop_max_pips = %v, want none (refuse_wide: false)", got)
+		}
+		if got := s.Parameters["execution_stop_min_pips"]; got != 50.0 {
+			t.Errorf("round_number execution_stop_min_pips = %v, want 50", got)
 		}
 		if got := s.Parameters["handle_step"]; got != 10.0 {
 			t.Errorf("round_number handle_step = %v, want 10 dollars", got)

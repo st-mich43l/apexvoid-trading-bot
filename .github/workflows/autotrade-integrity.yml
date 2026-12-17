@@ -97,6 +97,10 @@ jobs:
           python scripts/math1_replay.py --selftest
           python scripts/math1_ratios.py --selftest
 
+      - name: SL60 replay self-test (master against the fixed-stop planner, read-only study)
+        working-directory: algo-bot
+        run: python scripts/sl60_replay.py --selftest
+
   go-analysis:
     name: Go analysis engine builds
     runs-on: ubuntu-latest

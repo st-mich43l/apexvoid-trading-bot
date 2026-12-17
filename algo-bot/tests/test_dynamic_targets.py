@@ -71,7 +71,7 @@ class PolicyTests(unittest.TestCase):
     return evaluate_execution_policy(match, spot_price=spot, regime="trend", pip_size=0.1, cfg=XAU, executable_quote=spot, available_target_room_pips=room).measured
 
   def test_room_for_four_r_keeps_the_four_level_ladder(self):
-    for room in (None, 200.0, 1000.0):
+    for room in (None, 240.0, 1000.0):
       with self.subTest(room=room):
         measured = self.evaluate(room)
         self.assertEqual(measured["planned_target_r_multiples"], ["1.0", "2.0", "3.0", "4.0"])
@@ -80,11 +80,11 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(measured["breakeven_after_r"], 1.0)
 
   def test_room_for_two_r_but_not_four_takes_two_targets_with_break_even_after_the_first(self):
-    for room in (100.0, 150.0, 199.9):
+    for room in (120.0, 180.0, 239.9):
       with self.subTest(room=room):
         measured = self.evaluate(room)
         self.assertEqual(measured["planned_target_r_multiples"], ["1.0", "2.0"])
-        self.assertEqual(measured["planned_target_pips"], ["50.0", "100.0"])
+        self.assertEqual(measured["planned_target_pips"], ["60.0", "120.0"])
         self.assertEqual(measured["planned_target_close_ratios"], ["0.5", "0.5"])
         self.assertEqual(measured["breakeven_after_r"], 1.0)
         self.assertTrue(measured["target_room_reduced_ladder"])

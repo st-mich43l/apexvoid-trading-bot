@@ -801,7 +801,7 @@ def build_trade_plan_from_strategy_match(
     and not is_scalp_strategy(str(match.strategy or ""), strategy_mode=str(match.strategy_mode or "") or None)
     and not is_m1_scalp_strategy(str(match.strategy or ""))
   )
-  risk_cap_pips = entry_risk.cap_pips(getattr(match, "go_stop_envelope_cap_pips", None)) if risk_capped_plan else None
+  risk_cap_pips = entry_risk.fixed_stop_pips if risk_capped_plan else None
 
   # The card price is the order price: on gold the planner decides the final numbers
   # the card prints, and the executor places exactly them (see card_prices). A risk-capped
@@ -1123,6 +1123,8 @@ def build_trade_plan_from_strategy_match(
     ),
     account_equity=account_equity,
     cfg=cfg_resolved,
+    # SL60: the risk leg of a fixed-stop plan rests where entry_risk says (15 pips from the stop), the one place that distance is configured for it.
+    pips_from_stop=entry_risk.risk_leg_offset_pips if risk_capped_plan else None,
   )
   if risk_leg is not None and risk_scale != 1:
     risk_leg = replace(risk_leg, lots=scale_leg_lots(risk_leg.lots, risk_scale))

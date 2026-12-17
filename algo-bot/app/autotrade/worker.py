@@ -82,6 +82,7 @@ from app.autotrade.units import effective_units, live_pip_value_per_lot
 from app.autotrade import scalp_outcome
 from app.autotrade import live_gate
 from app.autotrade import reaction_freshness
+from app.autotrade import sl60_observability
 from app.autotrade import swing_cards, swing_lane
 from app.autotrade.strategy_catalog import exposure_lane
 from app.autotrade.swing_config import swing_settings
@@ -2726,6 +2727,7 @@ async def _publish_trade_plan_v8(
       )
     await publish_trade_plan(client, plan)
     plan_on_stream = True
+    await sl60_observability.remember_geometry(client, plan.plan_id, gate_measured)
     await transition_setup(
       client, setup_id, PLAN_PUBLISHED, reason_code="v8_stream_publish",
     )

@@ -244,7 +244,7 @@ class PlanningTests(unittest.TestCase):
         self.assertTrue(all(gap >= ONE_UNIT for gap in _gaps(prices)))
         self.assertEqual(plan.entry.min_leg_spacing, Decimal("1.0"), "the planner declares the spacing it checked")
         # The zone was never widened toward the stop and the invalidation never moved to make room: Go's stop is the plan's stop (rounded to the card price).
-        self.assertGreaterEqual(plan.stop.price, Decimal("3897.0"))
+        self.assertGreaterEqual(plan.stop.price, Decimal("3896.0"))  # PR-SL60: at most 60 pips (was 50, 3897.0) out from the shallow edge
         self.assertLess(plan.stop.price, min(prices))
         if plan.entry.risk_leg is not None:
           self.assertTrue(all(abs(plan.entry.risk_leg.price - price) >= ONE_UNIT for price in prices), "the risk leg never sits on an entry leg")
@@ -254,7 +254,7 @@ class PlanningTests(unittest.TestCase):
     payload = raw["payload"]
     payload["direction"] = "SELL"
     payload["entry"] = {"low": 3910.00, "high": 3913.00}
-    payload["invalidation"] = {"price": 3915.00, "label": "trendline_close_violation"}  # RC-1: 50 pips from the proximal edge (3910.00), the execution ceiling
+    payload["invalidation"] = {"price": 3915.00, "label": "trendline_close_violation"}  # SL60: 50 pips from the proximal edge (3910.00), inside the fixed 60-pip stop (moved out to it)
     payload["targets"] = [{"price": {"price": 3880.0, "label": "nearest_opposing_liquidity"}}]
     payload["technical_context"]["reference_price"] = 3905.0
     payload["technical_context"]["confirmation"]["zone_id"] = "trendline:M5:resistance:1793616300:1793621100"
