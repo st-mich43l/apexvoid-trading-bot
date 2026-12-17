@@ -567,7 +567,7 @@ analysis:
       # the code's v4).
       # v5 (PR-MATH1, owner rule 17 Dec 2026): every distance is max(<name>_atr x the frame's Wilder ATR, <name>_spread_multiple x spread), the ATR multiples measured on
       # closed bars of five symbols and the three structure frames (noise_calibration 17 Dec 2026, docs/research/math1/report.md): minimum_gap the Youden J gap that is respected (n=31990, 90% interval 0.14-0.21 (Wilder));
-      # minimum_break and role_flip_fail the Youden J close beyond a level that stays beyond it (n=58567, 90% interval 0.48-0.76 (Wilder)); retest_touch and entry_tolerance the q75
+      # minimum_break and role_flip_fail the Youden J close beyond a level that stays beyond it (n=58567, 90% interval 0.51-0.76 (Wilder)); retest_touch and entry_tolerance the q75
       # miss of the retests that worked (n=13739, 90% interval 0.79-0.80 (Wilder)); entry_max_width the q90 width of respected gaps (n=20990, 90% interval 0.83-0.85 (Wilder)), which replaces the per-pair price constants.
       # The spread is the instrument's calibrated one (the engine has no quote).
       version: v5
@@ -781,11 +781,15 @@ analysis:
           expiry_hours: 12.0
           reaction_lookback_bars: 3
     break_retest:
-      version: v5
+      # v6 (PR-MATH1, owner rule 17 Dec 2026): every distance is max(<name>_atr x the frame's Wilder ATR, <name>_spread_multiple x spread); the ATR multiples are measured on
+      # closed bars of five symbols and the three structure frames (noise_calibration 17 Dec 2026, docs/research/math1/report.md): level_cluster n=3522, 90% interval 0.82-0.90 (Wilder), break_buffer and break_fail the
+      # Youden J close beyond a level that stays beyond it (n=58567, 90% interval 0.51-0.76 (Wilder)), retest_touch and entry_tolerance the q75 miss of the retests that worked (n=13739, 90% interval 0.79-0.80 (Wilder)).
+      # The spread is the instrument's calibrated one (the engine has no quote).
+      version: v6
       enabled: true
       # Break & Retest v4 technical contract (docs/strategies/break_retest.md).
       # Every value is a tunable default validated against captures, not a claimed
-      # constant. Distances are max(pips x pip size, ATR multiple); ATR is the
+      # constant. Distances are max(ATR multiple x ATR, spread multiple x spread) (v6); ATR is the
       # Wilder ATR(14) over a fixed trailing window of the frame's candles.
       # Q4, owner rule 23 Nov 2026: setups are found on M5, M15 and H1 and M1 is execution only. The broken level or trendline, the break and its acceptance and the
       # protected structure are read on each frame of structure_timeframes (every "_bars" value that describes the structure counts that frame's bars); the retest, its
@@ -812,8 +816,8 @@ analysis:
       reference_lookback_bars: 120
       episode_lookback_bars: 48
       level_min_touches: 2
-      level_cluster_pips: 2.0
-      level_cluster_atr: 0.4
+      level_cluster_atr: 0.86
+      level_cluster_spread_multiple: 1.0
       level_span_multiple: 2.0
       line_min_span_bars: 6
       line_min_slope_atr: 0.01
@@ -824,19 +828,19 @@ analysis:
       # Accepted break: k consecutive closes beyond the structure by the buffer,
       # with measured force on the first beyond-candle.
       breakout_accept_bars: 2
-      break_buffer_pips: 1.0
-      break_buffer_atr: 0.05
+      break_buffer_atr: 0.56
+      break_buffer_spread_multiple: 1.0
       minimum_break_body_ratio: 0.5
       minimum_break_close_strength: 0.6
       minimum_break_displacement_atr: 0.5
       displacement_grade_atr: 1.0
-      break_fail_pips: 2.0
-      break_fail_atr: 0.30
+      break_fail_atr: 0.56
+      break_fail_spread_multiple: 1.0
       # Retest: strictly after the acceptance, bounded, then a rejection candle
       # within a short window; fresh only for a few candles after it.
       retest_max_bars: 24
-      retest_touch_pips: 1.0
-      retest_touch_atr: 0.15
+      retest_touch_atr: 0.8
+      retest_touch_spread_multiple: 1.0
       confirmation_window_bars: 3
       confirmation_max_age_bars: 2
       rejection_close_strength: 0.6
@@ -845,8 +849,8 @@ analysis:
       # Geometry: stop beyond min(retest extreme, protected structure); target is
       # the nearest credible opposing swing with room.
       protected_structure: last_pivot
-      entry_tolerance_pips: 1.0
-      entry_tolerance_atr: 0.15
+      entry_tolerance_atr: 0.8
+      entry_tolerance_spread_multiple: 1.0
       maximum_entry_distance_atr: 1.5
       invalidation_buffer_atr: 0.25
       target_lookback_bars: 96
@@ -993,7 +997,7 @@ analysis:
       # entry_zone_below_minimum_width after ZL-1 (33 a week on the production bars; 6 published in total, none since 11 Nov). Replay: 0 -> 18 candidates a week.
       entry_band_pips: 30.0
       # Setup B: a forceful close through the handle, accepted by closes beyond it, the first retest rejected.
-      # break_buffer and retest_tolerance: the close beyond the handle that is a real break, 0.56 ATR (pooled M5, n=41003, 90% interval 0.51-0.76 (Wilder)).
+      # break_buffer and retest_tolerance: the close beyond the handle that is a real break, 0.56 ATR (pooled M5, n=41003, 90% interval 0.48-0.76 (Wilder)).
       break_buffer_atr: 0.56
       break_buffer_spread_multiple: 1.0
       minimum_break_body_ratio: 0.6
@@ -1017,7 +1021,7 @@ analysis:
       # (entry_band_minimum_check, default true). ROLLBACK: entry_band_pips: 20, version: v2 and entry_band_minimum_check: false (the candidate id carries the code's v3).
       # v4 (PR-MATH1, owner rule 17 Dec 2026): the sweep depth floor, the reclaim buffer and the stop buffer are max(<key>_atr x M5 ATR, <key>_spread_multiple x spread), the
       # ATR multiples measured on closed bars of five symbols (noise_calibration 17 Dec 2026 (docs/research/math1/report.md)): minimum_sweep the Youden J depth of sweeps that reversed (n=20082, 90% interval 0.15-0.30 (Wilder)),
-      # minimum_reclaim the Youden J reclaim depth (n=20082, 90% interval 0.12-0.31 (Wilder)), stop_buffer the q90 wick that held beyond a swing (n=6004, 90% interval 1.02-1.09 (Wilder)). Spread: the instrument's calibrated one.
+      # minimum_reclaim the Youden J reclaim depth (n=20082, 90% interval 0.12-0.31 (Wilder)), stop_buffer the q90 wick that held beyond a swing (n=6004, 90% interval 1.01-1.09 (Wilder)). Spread: the instrument's calibrated one.
       version: v4
       enabled: true
       symbols: [XAU]
@@ -1066,7 +1070,7 @@ analysis:
       # structure_timeframes: [M5] (the candidate id carries the code's v3).
       # v4 (PR-MATH1, owner rule 17 Dec 2026): the stop buffer is a formula on measured noise, max(stop_buffer_atr x M5 ATR, stop_buffer_spread_multiple x spread), not 5 pips.
       # stop_buffer_atr is the q90 of the wick that held beyond a swing level on M5 (docs/research/math1/report.md, noise_calibration 17 Dec 2026, XAU+4 FX pairs,
-      # n=6004, 90% interval 1.02-1.09 (Wilder)); the spread is the instrument's calibrated spread (instruments.yml price_scale.calibrated_spread_pips; the engine has no quote). The stop is still
+      # n=6004, 90% interval 1.01-1.09 (Wilder)); the spread is the instrument's calibrated spread (instruments.yml price_scale.calibrated_spread_pips; the engine has no quote). The stop is still
       # beyond structure and the instrument stop envelope still refuses an oversize stop (never compresses it).
       version: v4
       enabled: true

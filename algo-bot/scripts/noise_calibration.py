@@ -20,7 +20,8 @@ value falls back to the pooled one: all FX pairs of the same timeframe for an FX
   4  sweep that reversed      the wick beyond the level with a close back inside within 3 bars; success = 1R before 1R against, the stop beyond the sweep extreme:
                               minimum_sweep = the Youden J depth, maximum_sweep = q95 of the reversing sweeps; minimum_reclaim the same on the reclaim depth
   5  retest touch tolerance   after a real break, the first return towards the level; q75 of how far short of the level the retests that worked turned
-  6  level cluster tolerance  two consecutive swing levels are one barrier when the first excursion into them turns inside their span: q75 of their distance
+  6  level cluster tolerance  two consecutive swing levels are one barrier when the first excursion into them reaches the far level and turns there (within 0.25 ATR of it):
+                              q75 of their distance
   7  FVG / iFVG gap           a three-bar gap; respected = price enters it and leaves 1x its width on the far side without a close through it:
                               minimum gap = the Youden J size, width cap = q90 of the respected gaps
 
@@ -37,6 +38,7 @@ import hashlib
 import json
 import re
 import sys
+import zlib
 from pathlib import Path
 
 import numpy as np
@@ -52,6 +54,7 @@ HOLD_BARS = 12
 SWEEP_HORIZON = 48
 RETEST_HORIZON = 60
 LEVEL_LIFE = 300
+CLUSTER_TURN_ATR = 0.25  # how close to the far level an excursion must turn for the two levels to count as one barrier
 TIMEFRAMES = ("M5", "M15", "H1")
 PIP = {"XAU": 0.1, "EURUSD": 0.0001, "GBPUSD": 0.0001, "GBPJPY": 0.01, "USDJPY": 0.01}
 FX = ("EURUSD", "GBPUSD", "GBPJPY", "USDJPY")
@@ -280,7 +283,11 @@ def cluster(f: Frame, levels: list[tuple[int, int, float]], sink: Events) -> Non
       if reach is None:
         continue
       span = abs(lb - la)
-      sink.add(f, ib + FRACTAL_N, span, 1 if reach <= span else 0)
+      # one barrier: the excursion reaches the far level and turns there (within CLUSTER_TURN_ATR of it). Turning between the two means the near one was a barrier by
+      # itself, running past the far one means neither held. A wider span is not easier to satisfy (it asks the excursion to travel further), so the span's quantile is no
+      # artefact of the definition.
+      turn = CLUSTER_TURN_ATR * f.wilder[ib + FRACTAL_N]
+      sink.add(f, ib + FRACTAL_N, span, 1 if span <= reach <= span + turn else 0)
 
 
 def gap_events(f: Frame) -> tuple[Events, Events]:
@@ -410,6 +417,11 @@ ESTIMATES = {
 SEPARATING = ("break_close", "minimum_sweep", "minimum_reclaim", "fvg_minimum_gap")
 
 
+def stream(seed: int, *name: str) -> np.random.Generator:
+  """One bootstrap stream per estimate, so an estimate does not depend on which others were computed before it."""
+  return np.random.default_rng([seed, zlib.crc32(":".join(name).encode())])
+
+
 def estimate(events: dict[str, Events], key: str, variant: str, rng: np.random.Generator | None):
   source, selection, stat = ESTIMATES[key]
   x, y = rows_of(events[source], variant, **selection)
@@ -442,7 +454,6 @@ def load_capture(path: Path) -> tuple[str, dict[str, list[list[float]]]]:
 
 
 def study(captures: dict[str, dict[str, list[list[float]]]], spreads: dict[str, list[float]], seed: int = SEED) -> dict:
-  rng = np.random.default_rng(seed)
   frames: dict[tuple[str, str], Frame] = {}
   events: dict[tuple[str, str], dict[str, Events]] = {}
   for symbol, tfs in captures.items():
@@ -475,11 +486,11 @@ def study(captures: dict[str, dict[str, list[list[float]]]], spreads: dict[str, 
                     "atr_p10_pips": float(np.quantile(ready, 0.1) / f.pip), "atr_p90_pips": float(np.quantile(ready, 0.9) / f.pip)}
     result["atr_ratio"].setdefault(symbol, {})[tf] = float(np.median(f.simple[WARMUP:][np.isfinite(f.wilder[WARMUP:])] / f.wilder[WARMUP:][np.isfinite(f.wilder[WARMUP:])]))
     for key in ESTIMATES:
-      own = {v: estimate(ev, key, v, rng if v == "wilder" else None) for v in ("wilder", "simple")}
+      own = {v: estimate(ev, key, v, stream(seed, symbol, tf, key) if v == "wilder" else None) for v in ("wilder", "simple")}
       method = "own"
       fallback = None
       if own["wilder"]["n"] < MIN_N:
-        pool = {v: estimate(pooled, key, v, rng if v == "wilder" else None) for v in ("wilder", "simple")}
+        pool = {v: estimate(pooled, key, v, stream(seed, symbol, tf, key, "pool") if v == "wilder" else None) for v in ("wilder", "simple")}
         if pool["wilder"]["n"] >= MIN_N:
           method, fallback, own = f"pooled ({scope})", scope, pool
         else:
@@ -506,7 +517,7 @@ def study(captures: dict[str, dict[str, list[list[float]]]], spreads: dict[str, 
     pooled = merged(parts)
     result["pooled"][name] = {}
     for key in ESTIMATES:
-      w, sm = estimate(pooled, key, "wilder", rng), estimate(pooled, key, "simple", None)
+      w, sm = estimate(pooled, key, "wilder", stream(seed, "pooled", name, key)), estimate(pooled, key, "simple", None)
       entry = {"k_atr": w["value"], "k_atr_simple": sm["value"], "ci": list(w["ci"]), "n": w["n"], "method": f"pooled over {len(parts)} symbol-timeframes"}
       if "auc" in w:
         entry["auc"] = w["auc"]

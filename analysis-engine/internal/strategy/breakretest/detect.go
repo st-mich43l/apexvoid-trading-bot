@@ -231,8 +231,11 @@ func (d *detector) run() []Episode {
 	return out
 }
 
+// spread is the instrument's calibrated spread as a price.
+func (d *detector) spread() float64 { return d.cfg.SpreadPips * d.pip }
+
 func (d *detector) breakBuffer(atr float64) float64 {
-	return math.Max(d.cfg.BreakBufferPips*d.pip, d.cfg.BreakBufferATR*atr)
+	return strategyutil.NoiseThreshold(d.cfg.BreakBufferATR, atr, d.cfg.BreakBufferSpreadMultiple, d.spread())
 }
 
 // referencesBrokenAt builds, from pivots confirmed STRICTLY before bar b, every
@@ -249,7 +252,7 @@ func (d *detector) referencesBrokenAt(b int, atr float64) []ref {
 		}
 	}
 	buf := d.breakBuffer(atr)
-	tol := math.Max(d.cfg.LevelClusterPips*d.pip, d.cfg.LevelClusterATR*atr)
+	tol := strategyutil.NoiseThreshold(d.cfg.LevelClusterATR, atr, d.cfg.LevelClusterSpreadMultiple, d.spread())
 
 	var out []ref
 	for _, cluster := range clusterByPrice(eligible, tol, tol*d.cfg.LevelSpanMultiple) {
@@ -383,6 +386,7 @@ func (d *detector) episode(r ref, b int, atrB, atrPre float64) (Episode, bool) {
 		return ep, true
 	}
 	buf := d.breakBuffer(atrPre)
+	breakThreshold := resolveThreshold(buf, atrPre, d.pip)
 
 	// Acceptance: k consecutive closes beyond the reference by the buffer.
 	k := cfg.BreakoutAcceptBars
@@ -419,7 +423,7 @@ func (d *detector) episode(r ref, b int, atrB, atrPre float64) (Episode, bool) {
 		}
 	}
 
-	failBuf := math.Max(cfg.BreakFailPips*d.pip, cfg.BreakFailATR*atrB)
+	failBuf := strategyutil.NoiseThreshold(cfg.BreakFailATR, atrB, cfg.BreakFailSpreadMultiple, d.spread())
 	// The retest and its rejection are read on M5, from the first M5 bar that opens once the acceptance bar has closed: a bar still forming on the structure frame
 	// is never seen. The retest window is counted in structure-frame bars, converted to time; the touch-to-rejection window is M5 bars (the rejection is an M5 reading).
 	fine := d.fine
@@ -429,6 +433,7 @@ func (d *detector) episode(r ref, b int, atrB, atrPre float64) (Episode, bool) {
 		return ep, true
 	}
 	touch, confirm := -1, -1
+	var touchThreshold Threshold
 	for j := retestFrom; j < len(fine); j++ {
 		c := fine[j]
 		atrJ, okJ := d.fineATR.At(j)
@@ -455,9 +460,9 @@ func (d *detector) episode(r ref, b int, atrB, atrPre float64) (Episode, bool) {
 		if confirm >= 0 {
 			break
 		}
-		touchTol := math.Max(cfg.RetestTouchPips*d.pip, cfg.RetestTouchATR*atrJ)
+		touchTol := strategyutil.NoiseThreshold(cfg.RetestTouchATR, atrJ, cfg.RetestTouchSpreadMultiple, d.spread())
 		if touch < 0 && c.Low <= level+touchTol {
-			touch = j
+			touch, touchThreshold = j, resolveThreshold(touchTol, atrJ, d.pip)
 			ep.State, ep.EndedAt = StateRetestTouched, c.Time
 		}
 		// Optional confirmation: the first touch of the broken reference is the
@@ -471,7 +476,8 @@ func (d *detector) episode(r ref, b int, atrB, atrPre float64) (Episode, bool) {
 	if confirm < 0 {
 		return ep, true
 	}
-	return d.finish(ep, r, brk, protected, b, a, touch, confirm, atrB, failBuf), true
+	brk.BufferThreshold = breakThreshold
+	return d.finish(ep, r, brk, protected, b, a, touch, confirm, atrB, failBuf, touchThreshold), true
 }
 
 // rejects is the directional rejection of the retested reference: a bullish
@@ -513,7 +519,7 @@ func (d *detector) protectedStructure(b, a int, level float64) (price float64, a
 // finish turns a confirmed retest into a candidate, or records exactly why the
 // confirmed retest is not published. touch and confirm are M5 indexes; b and a
 // are structure-frame indexes.
-func (d *detector) finish(ep Episode, r ref, brk Break, protected float64, b, a, touch, confirm int, atrB, failBuf float64) Episode {
+func (d *detector) finish(ep Episode, r ref, brk Break, protected float64, b, a, touch, confirm int, atrB, failBuf float64, touchThreshold Threshold) Episode {
 	cfg, bars, fine := d.cfg, d.bars, d.fine
 	last := len(fine) - 1
 	reject := func(reason string) Episode {
@@ -534,7 +540,7 @@ func (d *detector) finish(ep Episode, r ref, brk Break, protected float64, b, a,
 		retestLow = math.Min(retestLow, fine[i].Low)
 	}
 	// The entry tolerance and the stop buffer are M5 quantities: the stop sits beyond the M5 retest extreme and the protected structure.
-	tolE := math.Max(cfg.EntryTolerancePips*d.pip, cfg.EntryToleranceATR*atrC)
+	tolE := strategyutil.NoiseThreshold(cfg.EntryToleranceATR, atrC, cfg.EntryToleranceSpreadMultiple, d.spread())
 	entryLow, entryHigh := level-tolE, level+tolE
 	stop := math.Min(retestLow, protected) - math.Max(d.pip, cfg.InvalidationBufferATR*atrC)
 	if !(stop < entryLow) || !(entryHigh > entryLow) {
@@ -613,8 +619,10 @@ func (d *detector) finish(ep Episode, r ref, brk Break, protected float64, b, a,
 		},
 		EntryLow: entryLow, EntryHigh: entryHigh, Stop: stop, Target: target, ProtectedStructure: protected,
 		RetestBandLow: bandLow, RetestBandHigh: bandHigh, WidenedToMinimum: widened, BudgetCode: budgetCode,
-		ATR: atrC, StructureATR: atrS, ThesisBand: math.Max(cfg.LevelClusterPips*d.pip, cfg.LevelClusterATR*atrB),
-		RiskPips: riskPips, RewardRisk: reward / risk, TargetRoomATR: reward / atrC,
+		BreakFail: resolveThreshold(failBuf, atrB, d.pip), RetestTouch: touchThreshold, EntryTolerance: resolveThreshold(tolE, atrC, d.pip),
+		ATR: atrC, StructureATR: atrS, ThesisBand: strategyutil.NoiseThreshold(cfg.LevelClusterATR, atrB, cfg.LevelClusterSpreadMultiple, d.spread()),
+		LevelCluster: resolveThreshold(strategyutil.NoiseThreshold(cfg.LevelClusterATR, atrB, cfg.LevelClusterSpreadMultiple, d.spread()), atrB, d.pip),
+		RiskPips:     riskPips, RewardRisk: reward / risk, TargetRoomATR: reward / atrC,
 		Rejected:      d.rejects(cb, r.at(cb.Time)),
 		WickRejection: lowerWickRatio(cb) >= cfg.RejectionWickRatio && d.rejects(cb, r.at(cb.Time)), ConfirmedAt: cb.Time,
 	}
@@ -634,7 +642,7 @@ func (d *detector) finish(ep Episode, r ref, brk Break, protected float64, b, a,
 // favour of a farther one.
 func (d *detector) target(b, a, confirm int, entryHigh, level, atrS, atrB float64) (price float64, found, anyAbove bool) {
 	cfg := d.cfg
-	zone := math.Max(cfg.LevelClusterPips*d.pip, cfg.LevelClusterATR*atrB)
+	zone := strategyutil.NoiseThreshold(cfg.LevelClusterATR, atrB, cfg.LevelClusterSpreadMultiple, d.spread())
 	// A swing high price has already traded through since the break began is
 	// behind it, not a barrier ahead: the structure bars of the break and the M5
 	// bars since the acceptance closed.

@@ -1,6 +1,8 @@
 package breakretest
 
 import (
+	"math"
+
 	"fmt"
 
 	"github.com/st-mich43l/apexvoid-trading-bot/analysis-engine/internal/market"
@@ -100,6 +102,18 @@ type Break struct {
 	BodyRatio       float64
 	CloseStrength   float64
 	DisplacementATR float64 // (close of the accepting bar - open of the first beyond-bar) / ATR
+	// BufferThreshold is the distance beyond the reference every accepting close had to clear (PR-MATH1), resolved on the ATR before the break.
+	BufferThreshold Threshold
+}
+
+// Threshold is a resolved noise threshold (PR-MATH1): its price distance in pips and in the ATR it was resolved on, published as evidence.
+type Threshold struct{ Pips, ATR float64 }
+
+func resolveThreshold(value, atr, pip float64) Threshold {
+	if !(atr > 0) || !(pip > 0) {
+		return Threshold{Pips: value / math.Max(pip, 1e-12)}
+	}
+	return Threshold{Pips: value / pip, ATR: value / atr}
 }
 
 // Retest is the pullback to the broken reference and its rejection.
@@ -137,13 +151,16 @@ type Setup struct {
 	StructureATR       float64 // ATR of the structure frame at the acceptance bar
 	// ThesisBand is the price distance within which two references of the same direction found on different frames are one thesis: the level cluster tolerance of the
 	// structure frame at the break.
-	ThesisBand    float64
-	RiskPips      float64
-	RewardRisk    float64
-	TargetRoomATR float64
-	WickRejection bool
-	Rejected      bool  // the confirming candle is a real directional rejection (false: optional-confirmation touch trigger)
-	ConfirmedAt   int64 // = Retest.ConfirmedAt
+	ThesisBand float64
+	// The thresholds the setup was judged by (PR-MATH1): the close back through the level that failed the break, how near the retest had to come, the entry band's
+	// tolerance and the level cluster tolerance (the first on the structure frame's ATR, the touch and the tolerance on the M5 bars they were read on).
+	BreakFail, RetestTouch, EntryTolerance, LevelCluster Threshold
+	RiskPips                                             float64
+	RewardRisk                                           float64
+	TargetRoomATR                                        float64
+	WickRejection                                        bool
+	Rejected                                             bool  // the confirming candle is a real directional rejection (false: optional-confirmation touch trigger)
+	ConfirmedAt                                          int64 // = Retest.ConfirmedAt
 }
 
 // Episode is the audit record of one break attempt and where it ended as of

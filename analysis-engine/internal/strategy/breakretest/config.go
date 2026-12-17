@@ -38,57 +38,57 @@ type Config struct {
 	ATRWindowBars int
 
 	// Reference structures.
-	PivotBars         int
-	ReferenceLookback int
-	EpisodeLookback   int
-	LevelMinTouches   int
-	LevelClusterPips  float64
-	LevelClusterATR   float64
-	LevelSpanMultiple float64
-	LineMinSpanBars   int
-	LineMinSlopeATR   float64
-	LineMaxSlopeATR   float64
-	LineWickATR       float64
-	LineMaxGapRatio   float64
-	PreBreakBars      int
+	PivotBars                  int
+	ReferenceLookback          int
+	EpisodeLookback            int
+	LevelMinTouches            int
+	LevelClusterSpreadMultiple float64
+	LevelClusterATR            float64
+	LevelSpanMultiple          float64
+	LineMinSpanBars            int
+	LineMinSlopeATR            float64
+	LineMaxSlopeATR            float64
+	LineWickATR                float64
+	LineMaxGapRatio            float64
+	PreBreakBars               int
 
 	// Breakout acceptance.
-	BreakoutAcceptBars    int
-	BreakBufferPips       float64
-	BreakBufferATR        float64
-	MinBreakBodyRatio     float64
-	MinBreakCloseStrength float64
-	MinBreakDisplacement  float64
-	DisplacementGradeATR  float64
-	BreakFailPips         float64
-	BreakFailATR          float64
+	BreakoutAcceptBars        int
+	BreakBufferSpreadMultiple float64
+	BreakBufferATR            float64
+	MinBreakBodyRatio         float64
+	MinBreakCloseStrength     float64
+	MinBreakDisplacement      float64
+	DisplacementGradeATR      float64
+	BreakFailSpreadMultiple   float64
+	BreakFailATR              float64
 
 	// Retest.
-	RetestMaxBars          int
-	RetestTouchPips        float64
-	RetestTouchATR         float64
-	ConfirmationWindowBars int
-	ConfirmationMaxAgeBars int
-	RejectionCloseStrength float64
-	RejectionWickRatio     float64
-	RejectionBodyRatio     float64
+	RetestMaxBars             int
+	RetestTouchSpreadMultiple float64
+	RetestTouchATR            float64
+	ConfirmationWindowBars    int
+	ConfirmationMaxAgeBars    int
+	RejectionCloseStrength    float64
+	RejectionWickRatio        float64
+	RejectionBodyRatio        float64
 	// CandleConfirmationOptional (analysis.require_candle_confirmation: false)
 	// lets the first retest touch be the entry trigger; the rejection candle is
 	// still evaluated and reported (Setup.Rejected) but no longer required.
 	CandleConfirmationOptional bool
 
 	// Geometry.
-	ProtectedStructure      string
-	EntryTolerancePips      float64
-	EntryToleranceATR       float64
-	MaximumEntryDistanceATR float64
-	InvalidationBufferATR   float64
-	TargetLookbackBars      int
-	TargetSwingBars         int
-	TargetSwingATR          float64
-	MinimumTargetRoomATR    float64
-	MinimumRewardRisk       float64
-	ExecutionStopMaxPips    float64 // 0 disables the pre-check
+	ProtectedStructure           string
+	EntryToleranceSpreadMultiple float64
+	EntryToleranceATR            float64
+	MaximumEntryDistanceATR      float64
+	InvalidationBufferATR        float64
+	TargetLookbackBars           int
+	TargetSwingBars              int
+	TargetSwingATR               float64
+	MinimumTargetRoomATR         float64
+	MinimumRewardRisk            float64
+	ExecutionStopMaxPips         float64 // 0 disables the pre-check
 	// WidenToMinimumZone (S4, v5): a retest band narrower than the instrument's minimum entry zone is widened to it on the distal edge (strategyutil.WidenBandToMinimum), the
 	// stop kept beyond the protected structure and the widened band, and the result fitted with StopBudget.Fit (a deeper entry, or refused risk_exceeds_execution_envelope,
 	// never a compressed stop). false is v4's behaviour exactly. Optional; absent means false.
@@ -103,24 +103,28 @@ type Config struct {
 	Barrier     strategyutil.BarrierPolicy
 	ExpiryHours float64
 	PipSize     float64
+	// SpreadPips is the instrument's calibrated spread (injected spread_pips; the engine has no quote). PR-MATH1: every distance of this strategy is
+	// max(<name>_atr x the frame's ATR, <name>_spread_multiple x spread), strategyutil.NoiseThreshold; the ATR multiples are measured on closed bars
+	// (algo-bot/scripts/noise_calibration.py).
+	SpreadPips float64
 }
 
 func parseConfig(params map[string]any) (Config, error) {
 	var c Config
 	floats := map[string]*float64{
-		"level_cluster_pips": &c.LevelClusterPips, "level_cluster_atr": &c.LevelClusterATR, "level_span_multiple": &c.LevelSpanMultiple,
+		"level_cluster_spread_multiple": &c.LevelClusterSpreadMultiple, "level_cluster_atr": &c.LevelClusterATR, "level_span_multiple": &c.LevelSpanMultiple,
 		"line_min_slope_atr": &c.LineMinSlopeATR, "line_max_slope_atr": &c.LineMaxSlopeATR, "line_wick_atr": &c.LineWickATR,
-		"line_max_gap_ratio": &c.LineMaxGapRatio,
-		"break_buffer_pips":  &c.BreakBufferPips, "break_buffer_atr": &c.BreakBufferATR,
+		"line_max_gap_ratio":           &c.LineMaxGapRatio,
+		"break_buffer_spread_multiple": &c.BreakBufferSpreadMultiple, "break_buffer_atr": &c.BreakBufferATR,
 		"minimum_break_body_ratio": &c.MinBreakBodyRatio, "minimum_break_close_strength": &c.MinBreakCloseStrength,
 		"minimum_break_displacement_atr": &c.MinBreakDisplacement, "displacement_grade_atr": &c.DisplacementGradeATR,
-		"break_fail_pips": &c.BreakFailPips, "break_fail_atr": &c.BreakFailATR,
-		"retest_touch_pips": &c.RetestTouchPips, "retest_touch_atr": &c.RetestTouchATR,
+		"break_fail_spread_multiple": &c.BreakFailSpreadMultiple, "break_fail_atr": &c.BreakFailATR,
+		"retest_touch_spread_multiple": &c.RetestTouchSpreadMultiple, "retest_touch_atr": &c.RetestTouchATR,
 		"rejection_close_strength": &c.RejectionCloseStrength, "rejection_wick_ratio": &c.RejectionWickRatio, "rejection_body_ratio": &c.RejectionBodyRatio,
-		"entry_tolerance_pips": &c.EntryTolerancePips, "entry_tolerance_atr": &c.EntryToleranceATR,
+		"entry_tolerance_spread_multiple": &c.EntryToleranceSpreadMultiple, "entry_tolerance_atr": &c.EntryToleranceATR,
 		"maximum_entry_distance_atr": &c.MaximumEntryDistanceATR, "invalidation_buffer_atr": &c.InvalidationBufferATR,
 		"target_swing_atr": &c.TargetSwingATR, "minimum_target_room_atr": &c.MinimumTargetRoomATR, "minimum_reward_risk": &c.MinimumRewardRisk,
-		"expiry_hours": &c.ExpiryHours, "pip_size": &c.PipSize,
+		"expiry_hours": &c.ExpiryHours, "pip_size": &c.PipSize, "spread_pips": &c.SpreadPips,
 	}
 	for key, dst := range floats {
 		value, err := strategyutil.Float(params, key)
@@ -242,10 +246,10 @@ func (c Config) validate() error {
 		return fmt.Errorf("break_retest: confirmation_max_age_bars must be >= 0")
 	}
 	nonNegative := map[string]float64{
-		"level_cluster_pips": c.LevelClusterPips, "level_cluster_atr": c.LevelClusterATR, "line_min_slope_atr": c.LineMinSlopeATR,
-		"line_wick_atr": c.LineWickATR, "break_buffer_pips": c.BreakBufferPips, "break_buffer_atr": c.BreakBufferATR,
-		"minimum_break_displacement_atr": c.MinBreakDisplacement, "break_fail_pips": c.BreakFailPips, "break_fail_atr": c.BreakFailATR,
-		"retest_touch_pips": c.RetestTouchPips, "retest_touch_atr": c.RetestTouchATR, "entry_tolerance_pips": c.EntryTolerancePips,
+		"level_cluster_spread_multiple": c.LevelClusterSpreadMultiple, "level_cluster_atr": c.LevelClusterATR, "line_min_slope_atr": c.LineMinSlopeATR,
+		"line_wick_atr": c.LineWickATR, "break_buffer_spread_multiple": c.BreakBufferSpreadMultiple, "break_buffer_atr": c.BreakBufferATR,
+		"minimum_break_displacement_atr": c.MinBreakDisplacement, "break_fail_spread_multiple": c.BreakFailSpreadMultiple, "break_fail_atr": c.BreakFailATR,
+		"retest_touch_spread_multiple": c.RetestTouchSpreadMultiple, "retest_touch_atr": c.RetestTouchATR, "entry_tolerance_spread_multiple": c.EntryToleranceSpreadMultiple,
 		"entry_tolerance_atr": c.EntryToleranceATR, "invalidation_buffer_atr": c.InvalidationBufferATR, "target_swing_atr": c.TargetSwingATR,
 		"minimum_target_room_atr": c.MinimumTargetRoomATR, "minimum_reward_risk": c.MinimumRewardRisk, "execution_stop_max_pips": c.ExecutionStopMaxPips,
 	}
