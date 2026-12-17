@@ -521,7 +521,8 @@ def main() -> None:
 
   calibration, _ = calibration_section(live, matched, plans, matches, bars, times, params, tried, base)
   python_run = [(p, run(p, bars, times, params)) for p in plans]
-  go_run = [(p, run(p, bars, times, params, go_at(p))) for p in go_plans]
+  weekend = sum(dt.datetime.fromtimestamp(go_at(p), UTC).weekday() >= 5 for p in go_plans)
+  go_run = [(p, run(p, bars, times, params, go_at(p))) for p in go_plans if dt.datetime.fromtimestamp(go_at(p), UTC).weekday() < 5]
   body = [
     "# PAR1c: the broker's deals, one calibrated execution model, Python against Go", "",
     inputs_section(args, data), "",
@@ -535,7 +536,8 @@ def main() -> None:
     "## 4. Where the misses come from", "", exits_section(data, live, matched, plans, bars, times, params), "",
     "## 5. Replay coverage of the live plans", "", coverage_section(live, matched, plans, matches, sources), "",
     "## 6. Python against Go on the same bars, same model, 1–30 September", "",
-    "Live is what the broker did with the plans the September bot really sent; Python is the replay of commit 7a66207; Go is current master's plan path.", "",
+    "Live is what the broker did with the plans the September bot really sent; Python is the replay of commit 7a66207; Go is current master's plan path.",
+    f"The Python replay runs week by week from Monday 00:00 UTC, so Go plans published on a Saturday or Sunday ({weekend}) are left out of both tables.", "",
     compare_section(python_run, go_run, live), "",
     "## 7. The Go lane in production, 29 September – 11 December: broker against books", "",
     "Books are `auto_trade_results.result_pips` (and `net_usd` where `exit_source='broker_deal'`); a plan is matched by its plan id.", "",
