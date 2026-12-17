@@ -35,7 +35,7 @@ func wallAt(kind zone.Kind, low, high float64) zone.Zone {
 // signalFor, so the probe depth and the range are what they are in price units).
 func probeWithRoom(direction market.Direction, stopPips, roomPips float64, cfg Config) signal {
 	sig := signalFor(direction, stopPips, cfg)
-	half := cfg.EntryWidthPips * cfg.PipSize / 2
+	half := 4.0 * cfg.PipSize / 2
 	if direction == market.Sell {
 		worst := sig.Close - half
 		sig.Low = worst - roomPips*cfg.PipSize
@@ -85,10 +85,10 @@ func TestTheTargetLadderIsBoundedByTheActualRoom(t *testing.T) {
 				sig := probeWithRoom(direction, 30, c.room, s.cfg)
 				var zones []zone.Zone
 				if c.barrier > 0 {
-					worst := sig.Close + s.cfg.EntryWidthPips*s.cfg.PipSize/2
+					worst := sig.Close + 4.0*s.cfg.PipSize/2
 					if direction == market.Sell {
 						// The opposing wall of a SELL is demand below the entry; its near edge is its upper edge.
-						worst = sig.Close - s.cfg.EntryWidthPips*s.cfg.PipSize/2
+						worst = sig.Close - 4.0*s.cfg.PipSize/2
 						zones = append(zones, wallAt(zone.KindDemand, worst-c.barrier*s.cfg.PipSize-1, worst-c.barrier*s.cfg.PipSize))
 					} else {
 						zones = append(zones, wallAt(zone.KindSupply, worst+c.barrier*s.cfg.PipSize, worst+c.barrier*s.cfg.PipSize+1))
@@ -131,7 +131,7 @@ func TestAnEntryInsideAnOpposingWallHasNoRoom(t *testing.T) {
 func TestStaleAndFutureBarriersDoNotLimitTheRoom(t *testing.T) {
 	s := testStrategy(t)
 	sig := probeWithRoom(market.Buy, 30, 200, s.cfg)
-	worst := sig.Close + s.cfg.EntryWidthPips*s.cfg.PipSize/2
+	worst := sig.Close + 4.0*s.cfg.PipSize/2
 	stale := wallAt(zone.KindSupply, worst+3, worst+4)
 	stale.State = zone.StateMitigated
 	future := wallAt(zone.KindSupply, worst+3, worst+4)
@@ -354,7 +354,7 @@ func TestCandleConfirmationConfigurationDoesNotChangeRoom(t *testing.T) {
 	params := map[string]any{
 		"pip_size": 0.1, "stop_minimum_pips": 30.0, "stop_maximum_pips": 40.0, "minimum_net_target_pips": 10.0,
 		"maximum_efficiency_ratio": 0.5, "minimum_range_atr": 1.0, "maximum_range_atr": 6.0, "edge_fraction": 0.25, "stop_buffer_atr": 0.0,
-		"entry_width_pips": 4.0, "expiry_minutes": 30.0, "range_lookback_bars": 12, "cooldown_bars": 6, "maximum_signals_per_day": 3,
+		"entry_width_atr": 1e-9, "entry_width_spread_multiple": 4.0, "spread_pips": 1.0, "expiry_minutes": 30.0, "range_lookback_bars": 12, "cooldown_bars": 6, "maximum_signals_per_day": 3,
 		"atr_length": 14, "atr_window_bars": 140, "trading_day_rollover_utc_hour": 22, "symbols": []any{"XAU"}, "reward_risk_ladder": []any{2.0, 1.0},
 		"barrier_buffer_atr": 0.15, "barrier_max_width_atr": 2.0, "barrier_max_width_pips": 100.0,
 	}

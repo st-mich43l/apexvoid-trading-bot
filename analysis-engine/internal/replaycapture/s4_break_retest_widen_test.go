@@ -55,7 +55,7 @@ func TestS4XAURealBarsPublishAWidenedBandSellAndBuy(t *testing.T) {
 		dir     market.Direction
 	}{{s4SellFixture, s4SellCreated, market.Sell}, {s4BuyFixture, s4BuyCreated, market.Buy}} {
 		c := s4Only(t, tc.fixture, tc.created, tc.dir, nil)
-		if c.StrategyVersion != "v5" || c.StructureTimeframe != market.M5 || !evidenceHas(c, strategyutil.EntryBandWidenedEvidence) || !evidenceHas(c, "m5_retest_rejection") || evidenceHas(c, "candle_confirmation_optional") {
+		if c.StrategyVersion != "v6" || c.StructureTimeframe != market.M5 || !evidenceHas(c, strategyutil.EntryBandWidenedEvidence) || !evidenceHas(c, "m5_retest_rejection") || evidenceHas(c, "candle_confirmation_optional") {
 			t.Errorf("%s: version %s frame %s evidence %v", tc.dir, c.StrategyVersion, c.StructureTimeframe, c.Evidence)
 		}
 		if err := c.Validate(); err != nil {

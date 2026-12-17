@@ -19,7 +19,7 @@ import (
 )
 
 const ID strategy.StrategyID = "impulse_retrace"
-const Version = "v2"
+const Version = "v3"
 
 // QualityModel is the version of the ranking score below.
 const QualityModel = "impulse_retrace.quality.v2"
@@ -40,11 +40,12 @@ type Config struct {
 	ImpulseBodyATR                   float64
 	RetraceFraction                  float64
 	StopBufferATR                    float64
-	EntryWidthPips                   float64
-	EntryWindowMinutes               float64
-	CooldownBars                     int
-	ATRLength, ATRWindowBars         int
-	RewardRiskLadder                 []float64
+	// The entry band is max(EntryWidthATR x M5 ATR, EntryWidthSpreadMultiple x spread) wide (PR-MATH1); SpreadPips is the instrument's calibrated spread, injected per instrument.
+	EntryWidthATR, EntryWidthSpreadMultiple, SpreadPips float64
+	EntryWindowMinutes                                  float64
+	CooldownBars                                        int
+	ATRLength, ATRWindowBars                            int
+	RewardRiskLadder                                    []float64
 	// RoomProjection is how far beyond the impulse bar's extreme, as a multiple of the bar's range, the horizon of the room lies when no opposing barrier is
 	// nearer: the equal-leg (1.0) measured move of the impulse. The impulse extreme itself is the first objective, not the end of the room: an entry at the
 	// retrace with the stop beyond the origin has less than 1R to the extreme by construction.
@@ -180,7 +181,7 @@ func (s *Strategy) Evaluate(ctx *analysiscontext.MarketContext) []opportunity.Ca
 func (s *Strategy) candidate(ctx *analysiscontext.MarketContext, activeSession string, bar market.Candle, direction market.Direction, atr float64) (opportunity.Candidate, string) {
 	cfg := s.cfg
 	pip := cfg.PipSize
-	width := cfg.EntryWidthPips * pip
+	width := cfg.entryWidth(atr)
 	span := bar.High - bar.Low
 	if span <= 0 {
 		return opportunity.Candidate{}, ReasonDegenerateGeometry

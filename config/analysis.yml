@@ -941,7 +941,9 @@ analysis:
     # Range Scalp (PR-S4, docs/strategies/range_scalp.md): inside an M5 range that is going sideways, a probe of an edge that closes back inside is faded at
     # market. XAU only. Stop and target are the shared scalp book (auto_algo.strategies.scalping.*, injected): stop 30-40 pips (wider is refused), ladder 2R then 1R.
     range_scalp:
-      version: v2
+      # v3 (PR-MATH1, owner rule 17 Dec 2026): the entry band is max(entry_width_atr x M5 ATR (Wilder), entry_width_spread_multiple x calibrated spread), no longer the fixed entry_width_pips 3.0.
+      # entry_width_atr = fvg_width_cap k=0.85 (noise_calibration 17 Dec 2026, docs/research/math1/report.md, pool M5, n=14927, 90% interval 0.83-0.86).
+      version: v3
       enabled: true
       symbols: [XAU]
       # The range is the high and low of this many closed M5 bars before the signal bar.
@@ -955,8 +957,9 @@ analysis:
       edge_fraction: 0.10
       # Stop = beyond the probe extreme or the range edge by this many ATR (then widened to the scalp minimum).
       stop_buffer_atr: 0.10
-      # Width of the market entry band around the signal close (the XAU deep_entry_minimum_width_pips).
-      entry_width_pips: 3.0
+      # Width of the entry band (PR-MATH1): max(entry_width_atr x M5 ATR, entry_width_spread_multiple x spread).
+      entry_width_atr: 0.85
+      entry_width_spread_multiple: 1.0
       # At most one signal per this many M5 bars, and this many per trading day (rolls over with the session calendar, 17:00 New York).
       cooldown_bars: 6
       maximum_signals_per_day: 8
@@ -969,7 +972,9 @@ analysis:
     # Impulse Retrace Scalp (PR-S4, docs/strategies/impulse_retrace.md): after one forceful M5 displacement bar, the first retrace to its midpoint is traded in the
     # direction of the impulse. XAU only, every session: there is no clock, session or MAD-phase condition. Stop and target are the shared scalp book.
     impulse_retrace:
-      version: v2
+      # v3 (PR-MATH1, owner rule 17 Dec 2026): the entry band is max(entry_width_atr x M5 ATR (Wilder), entry_width_spread_multiple x calibrated spread), no longer the fixed entry_width_pips 3.0.
+      # entry_width_atr = fvg_width_cap k=0.85 (noise_calibration 17 Dec 2026, docs/research/math1/report.md, pool M5, n=14927, 90% interval 0.83-0.86).
+      version: v3
       enabled: true
       symbols: [XAU]
       # The impulse bar's body must be at least this many ATR (Wilder, M5, known before the bar).
@@ -980,8 +985,9 @@ analysis:
       retrace_fraction: 0.50
       # Stop = beyond the impulse bar's origin by this many ATR (then widened to the scalp minimum).
       stop_buffer_atr: 0.10
-      # Width of the limit entry band (the XAU deep_entry_minimum_width_pips).
-      entry_width_pips: 3.0
+      # Width of the entry band (PR-MATH1): max(entry_width_atr x M5 ATR, entry_width_spread_multiple x spread).
+      entry_width_atr: 0.85
+      entry_width_spread_multiple: 1.0
       # Unfilled this many minutes after the impulse bar closes, the setup expires.
       entry_window_minutes: 60
       atr_length: 14
@@ -1132,7 +1138,9 @@ analysis:
       # TECHNICAL stop and targets (no pip envelope, no fixed R:R). It lives in its own `swing` lane, so it never blocks and is never blocked by an intraday plan.
       # ROLLBACK: enabled: false (no candidate is published, the Algo Bot lane stays dormant). Every number below is a HYPOTHESIS taken from the owner's specification,
       # not a tuned value; the measurement in the PR description cannot show an edge.
-      version: v1
+      # v2 (PR-MATH1, owner rule 17 Dec 2026): the spread floor of the stop buffer is the instrument's calibrated spread (config/instruments.yml price_scale.calibrated_spread_pips, injected as
+      # spread_pips), no longer the typical_spread_pips: 3.0 constant of this block. The stop buffer is max(stop_buffer_m30_atr x M30 ATR, spread_multiple x spread).
+      version: v2
       enabled: true
       symbols: [XAU]
       atr_length: 14
@@ -1146,8 +1154,6 @@ analysis:
       m5_retry_after_minutes: 60
       stop_buffer_m30_atr: 0.5
       spread_multiple: 3.0
-      # XAU's typical spread in pips (instrument max_spread_pips is 5). The engine has no live spread; this is only the floor of the stop buffer.
-      typical_spread_pips: 3.0
       max_stop_d1_atr: 1.0
       target_frontrun_m30_atr: 0.1
       min_tp1_r: 1.0

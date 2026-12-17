@@ -137,9 +137,7 @@ func runSwing(t *testing.T, c *replaycapture.Capture, params map[string]any) swi
 			}
 		}
 	}}
-	if params != nil {
-		opts.StrategyParameters = map[string]map[string]any{"htf_swing": params}
-	}
+	opts.StrategyParameters = map[string]map[string]any{"htf_swing": mechanismParams(t, c, "htf_swing", params)}
 	res, err := replaycapture.Replay(doc, c, market.M5, opts)
 	if err != nil {
 		t.Fatal(err)

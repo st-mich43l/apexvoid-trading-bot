@@ -37,6 +37,8 @@ func (s *Strategy) score(bar market.Candle, atr, stop, targetPips, extremeRoomPi
 	m.Measure("impulse_body_atr", bodyATR)
 	m.Measure("impulse_body_dominance", body/span)
 	m.Measure("retrace_fraction", cfg.RetraceFraction)
+	m.Measure("threshold_entry_width_pips", cfg.entryWidth(atr)/cfg.PipSize)
+	m.Measure("threshold_entry_width_atr", cfg.entryWidth(atr)/atr)
 	m.Measure("stop_atr", stop*cfg.PipSize/atr)
 	m.Measure("extreme_room_pips", extremeRoomPips)
 	// Available room (eligibility) is the projected room bounded by any barrier; the structural room is what observation supports. They are published apart.

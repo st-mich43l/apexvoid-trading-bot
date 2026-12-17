@@ -39,9 +39,7 @@ func s2Replay(t *testing.T, capture *replaycapture.Capture, params map[string]an
 		}
 	}
 	opts := replaycapture.Options{DisabledStrategies: off, Telemetry: rec}
-	if params != nil {
-		opts.StrategyParameters = map[string]map[string]any{"confluence_zone": params}
-	}
+	opts.StrategyParameters = map[string]map[string]any{"confluence_zone": mechanismParams(t, capture, "confluence_zone", params)}
 	result, err := memoReplay(doc, capture, market.M5, opts)
 	if err != nil {
 		t.Fatal(err)
@@ -130,7 +128,7 @@ func TestS2H1ZoneIsPublishedOnItsFrame(t *testing.T) {
 	if !ok {
 		t.Fatal("the 26 Nov 01:30 SELL (traded by production, +0.49 R) is published by v5")
 	}
-	if c.StrategyVersion != "v5" || c.Direction != market.Sell || c.StructureTimeframe != market.H1 || c.Structure == nil || c.Structure.Timeframe != market.H1 || !evidenceHas(c, "structure_tf_h1") {
+	if c.StrategyVersion != "v6" || c.Direction != market.Sell || c.StructureTimeframe != market.H1 || c.Structure == nil || c.Structure.Timeframe != market.H1 || !evidenceHas(c, "structure_tf_h1") {
 		t.Fatalf("version %s frame %q structure %+v evidence %v", c.StrategyVersion, c.StructureTimeframe, c.Structure, c.Evidence)
 	}
 	if evidenceHas(c, strategyutil.CandleConfirmationOptionalEvidence) || c.Reaction == nil {

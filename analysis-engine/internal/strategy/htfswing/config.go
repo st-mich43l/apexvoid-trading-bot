@@ -32,9 +32,9 @@ type Config struct {
 
 	StopBufferM30ATR float64
 	SpreadMultiple   float64
-	// TypicalSpreadPips is the instrument's typical spread; the engine has no live spread.
-	TypicalSpreadPips float64
-	MaxStopD1ATR      float64
+	// SpreadPips is the instrument's calibrated spread (config/instruments.yml price_scale.calibrated_spread_pips, injected by the engine; PR-MATH1): the engine has no live quote.
+	SpreadPips   float64
+	MaxStopD1ATR float64
 
 	TargetFrontrunM30ATR float64
 	MinTP1R              float64
@@ -61,7 +61,7 @@ func parseConfig(params map[string]any) (Config, error) {
 	}
 	floats := map[string]*float64{
 		"arm_distance_h4_atr": &c.ArmDistanceH4ATR, "max_poi_distance_d1_atr": &c.MaxPOIDistanceD1ATR,
-		"stop_buffer_m30_atr": &c.StopBufferM30ATR, "spread_multiple": &c.SpreadMultiple, "typical_spread_pips": &c.TypicalSpreadPips,
+		"stop_buffer_m30_atr": &c.StopBufferM30ATR, "spread_multiple": &c.SpreadMultiple, "spread_pips": &c.SpreadPips,
 		"max_stop_d1_atr": &c.MaxStopD1ATR, "target_frontrun_m30_atr": &c.TargetFrontrunM30ATR,
 		"min_tp1_r": &c.MinTP1R, "min_final_r": &c.MinFinalR, "merge_r": &c.MergeR, "entry_valid_hours": &c.EntryValidHours,
 		"engulfing_minimum_range_atr": &c.EngulfingMinimumRangeATR,
@@ -120,7 +120,7 @@ func (c Config) validate() error {
 		}
 	}
 	nonNegative := map[string]float64{
-		"spread_multiple": c.SpreadMultiple, "typical_spread_pips": c.TypicalSpreadPips, "target_frontrun_m30_atr": c.TargetFrontrunM30ATR,
+		"spread_multiple": c.SpreadMultiple, "spread_pips": c.SpreadPips, "target_frontrun_m30_atr": c.TargetFrontrunM30ATR,
 		"merge_r": c.MergeR, "engulfing_minimum_range_atr": c.EngulfingMinimumRangeATR,
 	}
 	for key, v := range nonNegative {

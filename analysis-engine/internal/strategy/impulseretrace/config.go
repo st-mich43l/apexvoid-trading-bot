@@ -12,7 +12,7 @@ func parseConfig(params map[string]any) (Config, error) {
 	err := strategyutil.ParseNumbers("impulse_retrace", params, map[string]*float64{
 		"pip_size": &cfg.PipSize, "stop_minimum_pips": &cfg.StopMinimumPips, "stop_maximum_pips": &cfg.StopMaximumPips,
 		"minimum_net_target_pips": &cfg.MinimumNetTargetPips, "impulse_body_atr": &cfg.ImpulseBodyATR, "retrace_fraction": &cfg.RetraceFraction,
-		"stop_buffer_atr": &cfg.StopBufferATR, "entry_width_pips": &cfg.EntryWidthPips, "entry_window_minutes": &cfg.EntryWindowMinutes,
+		"stop_buffer_atr": &cfg.StopBufferATR, "entry_width_atr": &cfg.EntryWidthATR, "entry_width_spread_multiple": &cfg.EntryWidthSpreadMultiple, "entry_window_minutes": &cfg.EntryWindowMinutes,
 		"room_projection": &cfg.RoomProjection, "barrier_buffer_atr": &cfg.BarrierBufferATR, "barrier_max_width_atr": &cfg.BarrierMaxWidthATR,
 		"barrier_max_width_pips": &cfg.BarrierMaxWidthPips,
 	}, map[string]*int{
@@ -20,6 +20,11 @@ func parseConfig(params map[string]any) (Config, error) {
 	})
 	if err != nil {
 		return Config{}, err
+	}
+	if _, present := params["spread_pips"]; present {
+		if cfg.SpreadPips, err = strategyutil.Float(params, "spread_pips"); err != nil {
+			return Config{}, err
+		}
 	}
 	if cfg.Symbols, err = strategyutil.ParseSymbols(params); err != nil {
 		return Config{}, err
@@ -60,8 +65,8 @@ func parseConfig(params map[string]any) (Config, error) {
 		return Config{}, fmt.Errorf("barrier_buffer_atr must not be negative and barrier_max_width_atr and barrier_max_width_pips must be positive")
 	case cfg.StopBufferATR < 0:
 		return Config{}, fmt.Errorf("stop_buffer_atr must not be negative")
-	case cfg.EntryWidthPips <= 0:
-		return Config{}, fmt.Errorf("entry_width_pips must be positive")
+	case cfg.EntryWidthATR <= 0 || cfg.EntryWidthSpreadMultiple < 0 || cfg.SpreadPips < 0:
+		return Config{}, fmt.Errorf("entry_width_atr must be positive, entry_width_spread_multiple and spread_pips must not be negative")
 	case cfg.EntryWindowMinutes <= 0:
 		return Config{}, fmt.Errorf("entry_window_minutes must be positive")
 	case cfg.CooldownBars < 1:

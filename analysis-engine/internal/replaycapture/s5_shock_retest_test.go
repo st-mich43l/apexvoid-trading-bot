@@ -27,9 +27,7 @@ func s5Replay(t *testing.T, capture *replaycapture.Capture, id string, params ma
 		}
 	}
 	opts := replaycapture.Options{DisabledStrategies: off, Telemetry: rec}
-	if params != nil {
-		opts.StrategyParameters = map[string]map[string]any{id: params}
-	}
+	opts.StrategyParameters = map[string]map[string]any{id: mechanismParams(t, capture, id, params)}
 	result, err := memoReplay(doc, capture, market.M5, opts)
 	if err != nil {
 		t.Fatal(err)
@@ -90,7 +88,7 @@ func s5Only(t *testing.T, capture *replaycapture.Capture, params map[string]any,
 func TestS5XAURealBarsPublishAWidenedBandShock(t *testing.T) {
 	t.Parallel()
 	c := s5Only(t, loadFixture(t, s5ShockFixture), nil, nil)
-	if c.StrategyVersion != "v3" || !evidenceHas(c, strategyutil.EntryBandWidenedEvidence) || c.Direction != market.Sell {
+	if c.StrategyVersion != "v4" || !evidenceHas(c, strategyutil.EntryBandWidenedEvidence) || c.Direction != market.Sell {
 		t.Fatalf("version %s direction %s evidence %v", c.StrategyVersion, c.Direction, c.Evidence)
 	}
 	if err := c.Validate(); err != nil {
