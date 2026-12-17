@@ -38,7 +38,7 @@ physical exception: `fit_entry_legs_to_volume` already drops ladder legs that a 
   logged as `live gate size floored ...`, and the plan carries the effective risk.
 - XAU is risk-sized at a flat 2% of equity from 16 Dec 2026 (`instruments.yml`, XAU `sizing`); before that it used the owner equity table (these two lines describe the equity-table plans that remain, none on XAU). The owner equity table rounds half away from zero to two decimals (`VolumePlanner.EquityTableLots`), so XAU at $1,100 (table 0.12) is 0.03 lots at x0.25, 0.02 at x0.125.
 - Manual `/algo` and manual trades never come here (`manual_plan.py` does not import the gate). The HTF swing lane follows its own tiers; its 2% refusal ("cannot buy 0.01 lot") is judged at full size.
-- Plans carry `risk_tier:`, `risk_multiplier:` (and `day_brake:engaged`) in `analysis.tags` and in the snapshot's `admission`; the trade card shows `Risk: probation x0.25` whenever the plan is below full size.
+- Plans carry `risk_tier:`, `risk_multiplier:` (and `day_brake:engaged`) in `analysis.tags` and in the snapshot's `admission`. The trade card shows no risk line (owner, 17 Dec 2026); the tier is on the plan, the snapshot and the `/recon` card.
 
 ## Visibility
 
