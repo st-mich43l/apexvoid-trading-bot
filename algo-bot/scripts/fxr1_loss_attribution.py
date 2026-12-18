@@ -933,6 +933,11 @@ def selftest_wr1(trade) -> None:
     if t.trend == "against":
       t.r, t.net_usd = 2.0, 40.0
   assert not any(c["passes"] for c in filter_candidates(flipped))
+  # worse on average, in both halves, but carried by one day in each half: the CI includes 0, so only that condition fails
+  noisy = [trade(100 * day + i, symbol="XAU", r=(-3.0 if day in (0, 5) else 0.8) if i < 2 else 0.5, net_usd=1.0, trend="against" if i < 2 else "with",
+                 session="london", opened=monday_of() + (day + (2 if day >= 5 else 0)) * 86400 + 43200) for day in range(10) for i in range(4)]
+  against = next(c for c in filter_candidates(noisy) if (c["factor"], c["value"]) == ("trend", "against"))
+  assert [name for name, held in against["conditions"].items() if not held] == ["CI excludes 0"], against
   # 40% of the losers nearly at TP1 and no factor that passes: GEOMETRY; under 40%: no filter
   def losers_with(nearly: int) -> list[Trade]:
     items = [trade(i, symbol="XAU", r=-1.0 if i < 20 else 0.8, trend="with", session="london", regime="sl60", opened=monday_of() + (i % 5) * 86400 + 43200,
