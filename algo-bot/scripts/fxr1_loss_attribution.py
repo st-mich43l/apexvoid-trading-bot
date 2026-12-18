@@ -69,6 +69,14 @@ GO_PACKAGE = {
 }
 
 
+# These strategies leave ``structure_timeframe`` out of the envelope when the structure is an M5 one (confluencezone.go, ifvg.go, shockretest.go); it is not "unknown".
+M5_WHEN_OMITTED = frozenset({"confluence_zone", "ifvg", "shock_retest"})
+
+
+def structure_tf_of(strategy: str, payload: dict) -> str | None:
+  return payload.get("structure_timeframe") or ("M5" if strategy in M5_WHEN_OMITTED else None)
+
+
 def pip_of(symbol: str) -> float:
   return PIP.get(symbol.upper(), 0.0001)
 
@@ -273,7 +281,7 @@ def build_trade(plan: dict, book: dict, bars: dict[str, list[list[float]]], even
     plan_id=plan["plan_id"], symbol=symbol, strategy=str(book.get("strategy") or "unknown"), direction=direction, opened=plan["opened"], closed=plan["closed"],
     net_usd=plan["net"], r=net_r, path=exit_path(plan), session=session_of(plan["opened"]),
     weekday=dt.datetime.fromtimestamp(plan["opened"], UTC).strftime("%a"), pattern=(context.get("confirmation") or {}).get("pattern"),
-    structure_tf=payload.get("structure_timeframe"), version=book.get("config_fingerprint"),
+    structure_tf=structure_tf_of(str(book.get("strategy") or ""), payload), version=book.get("config_fingerprint"),
   )
   trade.trend = trend_alignment(direction, context.get("higher_timeframes"))
   trade.entry_location = entry_location(direction, fill, zone.get("low"), zone.get("high"))
@@ -895,6 +903,9 @@ def selftest_wr1(trade) -> None:
   # bucket edges, and a full stop after price reached TP1 is flagged
   assert [mfe_bucket_of(x, 1.0) for x in (0.0, 0.299, 0.3, 0.599, 0.6, 0.999)] == ["wrong_from_start"] * 2 + ["some_room"] * 2 + ["nearly_tp1"] * 2
   assert mfe_bucket_of(1.0, 1.0) == "beyond_tp1_r" and mfe_bucket_of(0.9, None) == "nearly_tp1" and mfe_bucket_of(None, 1.0) is None
+
+  # an omitted structure frame is M5 for the strategies that leave it out, and unknown for the rest
+  assert structure_tf_of("ifvg", {}) == "M5" and structure_tf_of("ifvg", {"structure_timeframe": "M15"}) == "M15" and structure_tf_of("round_number", {}) is None
 
   # entry wait from the confirmation bar's close (open + one bar of the timeframe); 61 minutes is >60 and a leak after the F1 deploy
   f1, sl60 = 1_800_000_000, 1_800_600_000
