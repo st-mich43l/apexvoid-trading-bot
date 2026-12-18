@@ -1009,7 +1009,8 @@ def main() -> None:
   data = asyncio.run(read_books(args.db_url, start, end))
   trades, unjoined = assemble(plans, data["books"], bars_by_symbol, data["events"], args.symbol, f1_from, sl60_from)
   broker_plans = len([p for p in plans if p["lane"] in ("go", "auto")])
-  window_text = f"Window {args.start} -> {args.end} (UTC), broker account ...{str(broker['account_id'])[-3:]}, lanes `auto` and `go`. "
+  account = "" if wr1 else f", broker account {broker['account_id']}"  # WR1's report goes into a public PR
+  window_text = f"Window {args.start} -> {args.end} (UTC){account}, lanes `auto` and `go`. "
   if wr1:
     header = ["# WR1: what separates XAU winners from losers since F1 and SL60", "",
               window_text + f"Bars for: {', '.join(sorted(bars_by_symbol))}. R is broker money over money at risk.",
