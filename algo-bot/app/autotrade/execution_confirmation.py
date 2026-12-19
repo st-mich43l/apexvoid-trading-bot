@@ -264,6 +264,9 @@ def _m5_confirmation_bar_ts(match: Any) -> Any:
 
 
 def confirmation_policy_for(match: Any) -> ConfirmationPolicy:
+  from app.autotrade import ltf_choch
+  from app.core.config import runtime_config
+
   strategy = str(getattr(match, "strategy", "") or "")
   profile = lookup_profile(strategy)
   confirmation = None if profile is None else profile.confirmation
@@ -272,6 +275,18 @@ def confirmation_policy_for(match: Any) -> ConfirmationPolicy:
   # technical authority and would reject valid Go candidates whose thesis is
   # not a legacy zone-rejection shape. Execution still owns quote, spread,
   # expiry, invalidation, exposure and order checks below.
+  if ltf_choch.applies(match, ltf_choch.entry_settings(runtime_config)):
+    # PR-SD1: a tapped supply/demand zone is never bought on the touch; a lower-timeframe change of character inside the entry window owns the entry.
+    return ConfirmationPolicy(
+      m5_authoritative=False,
+      m1_required_on_retest=True,
+      allow_same_cycle_publish=False,
+      require_quote_inside_zone=False,
+      level_reaction=False,
+      zone_reaction=False,
+      metadata_valid=bool(getattr(match, "confirmation_bar_ts", None)),
+      reason_code="ltf_choch_required",
+    )
   if GO_ORIGIN_TAG in tuple(getattr(match, "tags", ()) or ()):
     return ConfirmationPolicy(
       m5_authoritative=True,

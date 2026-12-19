@@ -80,6 +80,19 @@ execution:
     mode: "off"
     max_minutes: 60
 
+  # PR-SD1: these strategies publish on the TAP of a zone and are never filled on the touch. The entry is one market order at the close of a lower-timeframe bar that
+  # breaks the latest swing formed since the tap (a change of character), while that close is between window_near_pips and window_far_pips beyond the structural stop S;
+  # the stop is window_far_pips from the fill. An instrument without a fixed stop (execution.entry_risk, i.e. FX) uses its stop envelope min/max for near/far.
+  # No CHoCH within reaction_freshness.max_minutes of the tap close expires the setup. Rollback: enabled_strategies: [] (with analysis publish_on: confirmation).
+  # docs/strategies/supply-demand-tap.md.
+  ltf_choch_entry:
+    enabled_strategies: [supply, demand]
+    window_far_pips: 60
+    window_near_pips: 40
+    ltf_for: {M5: M1, M15: M1, H1: M5}
+    pivot_bars: 2
+    min_body_fraction: 0.6
+
   # The XAU "trade-off" risk leg: one extra resting limit order near the stop at a
   # fixed size. The planner declares it in the TradePlan (entry.risk_leg) and the
   # card prints it; the executor places exactly that leg. Pinned by

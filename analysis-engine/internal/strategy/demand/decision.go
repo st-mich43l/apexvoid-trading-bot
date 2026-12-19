@@ -193,6 +193,10 @@ type decision struct {
 	budgetCode   string // stop-budget evidence ("" without a budget)
 	room         roomResult
 	plan         strategyutil.EntryPlan // the entry candidates evaluated and the one chosen (swing model); empty under the legacy model
+	// Tap publishing (tap.go): the zone is published on its first return, with the event its departure made and whether it sits inside a context-frame zone.
+	tap       bool
+	departure string
+	nested    bool
 }
 
 func (in instance) band() zoneBand {
@@ -298,6 +302,11 @@ func (s *Strategy) best(base *view, instances []instance, refuse func(in instanc
 			found = append(found, d)
 		}
 	}
+	return s.choose(found, refuse)
+}
+
+// choose picks the one decision to publish among those that qualified.
+func (s *Strategy) choose(found []*decision, refuse func(in instance, reason string)) *decision {
 	// One candidate per thesis (S1): a zone nested inside this strategy's own qualifying zone on a longer frame is the same structure at a smaller scale; the higher
 	// frame publishes and the nested one is counted duplicate_thesis (strategyutil.NestedInHigherFrame, the order of PreferHigherTimeframe). Only an M5 zone is
 	// ever the nested one: M15 and H1 zones keep the previous version's behaviour, which is what makes the rollback exact.

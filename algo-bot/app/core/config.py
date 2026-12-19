@@ -144,6 +144,7 @@ def load_runtime_config(path: str | os.PathLike[str] | None = None) -> ConfigNod
   except EntryRiskConfigError as exc:
     raise ConfigurationError(str(exc)) from exc
   _validate_reaction_freshness(config)
+  _validate_ltf_choch(config)
   _validate_entry_risk_geometry(config)
   # ACC1: a bad recon section fails loading, never a silently different alert threshold.
   from app.autotrade.recon import ReconConfigError, parse_recon
@@ -181,6 +182,21 @@ def _validate_reaction_freshness(config: ConfigNode) -> None:
     for symbol in symbols:
       freshness_settings(for_instrument(config, symbol))
   except ReactionFreshnessConfigError as exc:
+    raise ConfigurationError(str(exc)) from exc
+
+
+def _validate_ltf_choch(config: ConfigNode) -> None:
+  """PR-SD1: execution.ltf_choch_entry must parse, and every enabled instrument must have a window for it (a fixed stop or a stop envelope)."""
+  from app.autotrade.ltf_choch import LtfChochConfigError, entry_settings, window_pips
+  from app.runtime.instruments import enabled_instruments, for_instrument
+
+  symbols = () if getattr(config, "instruments", None) is None else enabled_instruments(config)
+  try:
+    settings = entry_settings(config)
+    if settings.enabled_strategies:
+      for symbol in symbols:
+        window_pips(for_instrument(config, symbol), settings)
+  except LtfChochConfigError as exc:
     raise ConfigurationError(str(exc)) from exc
 
 
