@@ -18,7 +18,8 @@ type Config struct {
 	// MomentumBodyFraction of their range.
 	DisplacementATRMult  float64
 	MomentumBodyFraction float64
-	// MaximumZoneTouches is how many touches a zone may have taken and still be tradable (0: no limit).
+	// MaximumZoneTouches is how many touches a zone may have taken and still be tradable. Under publish_on: confirmation 0 means no limit; under publish_on: tap it
+	// means none: only the first return trades.
 	MaximumZoneTouches int
 	// MaximumZoneATR is the widest zone, in ATR of its frame, that is a zone and not a region.
 	MaximumZoneATR float64
@@ -69,6 +70,15 @@ type Config struct {
 	// EntryMinimumWidthPrice is the instrument's narrowest published entry zone for a non-scalp setup in price units (entry_zone_minimum_width_pips x the pip; 0 = none).
 	// The entry planner never offers a price whose band would be narrower.
 	EntryMinimumWidthPrice float64
+
+	// PublishOn is "confirmation" (a reaction on the execution frame, the default) or "tap" (PR-SD1: the first return to the proximal edge; tap.go). The four
+	// require keys below are conditions of a tap; RoomRiskPips is the stop distance its room is measured in where the instrument holds structure to no cap (XAU).
+	PublishOn                string
+	RequireDepartureBreak    bool
+	RequireHTFLocation       bool
+	RequireHTFTrendOrNesting bool
+	M5RequiresParent         bool
+	RoomRiskPips             float64
 
 	// StopBudget is the instrument's stop envelope (strategyutil.StopBudget); the zero value is no budget.
 	StopBudget strategyutil.StopBudget
@@ -162,6 +172,30 @@ func parseConfig(params map[string]any) (Config, error) {
 			return Config{}, fmt.Errorf("entry_zone_minimum_width_pips must be >= 0 and needs execution_pip_size")
 		}
 		c.EntryMinimumWidthPrice = pips * c.StopBudget.PipSize
+	}
+	c.PublishOn = publishOnConfirmation
+	if raw, present := params["publish_on"]; present {
+		if c.PublishOn, ok = raw.(string); !ok || c.PublishOn != publishOnConfirmation && c.PublishOn != publishOnTap {
+			return Config{}, fmt.Errorf("parameter %q must be %q or %q", "publish_on", publishOnConfirmation, publishOnTap)
+		}
+	}
+	for key, dst := range map[string]*bool{
+		"require_departure_break": &c.RequireDepartureBreak, "require_htf_location": &c.RequireHTFLocation,
+		"require_htf_trend_or_nesting": &c.RequireHTFTrendOrNesting, "m5_requires_parent_zone": &c.M5RequiresParent,
+	} {
+		if raw, present := params[key]; present {
+			if *dst, ok = raw.(bool); !ok {
+				return Config{}, fmt.Errorf("parameter %q must be boolean", key)
+			}
+		}
+	}
+	if _, present := params["room_risk_pips"]; present {
+		if c.RoomRiskPips, err0 = strategyutil.Float(params, "room_risk_pips"); err0 != nil {
+			return Config{}, err0
+		}
+		if !(c.RoomRiskPips > 0) {
+			return Config{}, fmt.Errorf("room_risk_pips must be > 0 when set")
+		}
 	}
 	// require_confirmation (S1): the strategy's own key overrides the global analysis.require_candle_confirmation. True: a bare touch of the band never publishes.
 	if c.RequireConfirmation, err = strategyutil.ParseRequireConfirmation(params, strategyutil.RequireCandleConfirmation(params)); err != nil {

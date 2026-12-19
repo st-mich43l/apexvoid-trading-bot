@@ -14,6 +14,19 @@ const s1Fixture = "testdata/s1_zone_strategies_xau_2026-11-26.json"
 
 var s1Strategies = []string{"supply", "demand", "order_block", "fvg"}
 
+// s1Params are one strategy's overrides for these tests: supply and demand run their documented PR-SD1 rollback (publish on a confirmed reaction, up to two touches, 1R of
+// room), which is the behaviour S1 and SL60 are claims about; the tap publishing they ship with is tested in their own packages (tap_test.go).
+func s1Params(id string, params map[string]any) map[string]any {
+	if id != "supply" && id != "demand" {
+		return params
+	}
+	out := map[string]any{"publish_on": "confirmation", "maximum_zone_touches": 2, "minimum_target_r": 1.0}
+	for key, value := range params {
+		out[key] = value
+	}
+	return out
+}
+
 // s1Replay replays the capture with only the four S1 strategies on. params overrides keys of those four (the documented rollback, for example).
 func s1Replay(t *testing.T, capture *replaycapture.Capture, params map[string]any, rec *telemetry.Recorder) []opportunity.Candidate {
 	t.Helper()
@@ -32,7 +45,7 @@ func s1Replay(t *testing.T, capture *replaycapture.Capture, params map[string]an
 	opts := replaycapture.Options{DisabledStrategies: off, Telemetry: rec}
 	opts.StrategyParameters = map[string]map[string]any{}
 	for _, id := range s1Strategies {
-		opts.StrategyParameters[id] = mechanismParams(t, capture, id, params)
+		opts.StrategyParameters[id] = mechanismParams(t, capture, id, s1Params(id, params))
 	}
 	result, err := memoReplay(doc, capture, market.M5, opts)
 	if err != nil {

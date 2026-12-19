@@ -800,8 +800,11 @@ def build_trade_plan_from_strategy_match(
   # RC-1: the execution risk ceiling of a standard XAU plan. Derived here from the configuration and the match (not trusted from an approved measurement, which may predate
   # the configuration or the quote it was measured on): the final plan is judged against it below whatever produced the geometry.
   entry_risk = entry_risk_settings(_instrument_context(str(match.symbol), cfg if cfg is not None else _default_runtime_cfg()))
+  # PR-SD1: an LTF CHoCH entry carries its own fixed stop (ltf_choch_stop_pips): one market order, no RC-1 refit, no card-price snapping, no risk leg.
+  ltf_entry = match.ltf_choch_stop_pips is not None
   risk_capped_plan = (
-    entry_risk.enforced
+    not ltf_entry
+    and entry_risk.enforced
     and str(match.symbol).upper() in {"XAU", "XAUUSD"}
     and GO_ORIGIN_TAG in tuple(match.tags or ())
     and not is_scalp_strategy(str(match.strategy or ""), strategy_mode=str(match.strategy_mode or "") or None)
@@ -813,7 +816,7 @@ def build_trade_plan_from_strategy_match(
   # the card prints, and the executor places exactly them (see card_prices). A risk-capped
   # plan is NOT snapped: rounding the entry toward the stop or the stop away from it would
   # move the ceiling (or tighten the structural stop to recover it); the card prints its exact prices.
-  if not risk_capped_plan:
+  if not risk_capped_plan and not ltf_entry:
     measured = snap_measured_to_card_prices(
       measured,
       direction=direction,
@@ -1049,7 +1052,9 @@ def build_trade_plan_from_strategy_match(
     resolved_max_spread_ticks = int(max_spread_ticks)
 
   slippage_ceiling_ticks: int | None = None
-  if risk_capped_plan and entry_risk.enforce_before_submission:
+  if ltf_entry:
+    slippage_ceiling_ticks = max_slippage_ticks  # a market order at the CHoCH close, not a scalp's chase budget
+  elif risk_capped_plan and entry_risk.enforce_before_submission:
     # RC-1: the fill budget of a risk-capped market leg is what the ceiling leaves above the planned legs; a leg planned AT the ceiling gets 0 ticks (no adverse movement).
     risk_leg_prices = measured.get("planned_leg_entry_prices") or [measured["planned_entry_price"]]
     slippage_ceiling_ticks = adverse_slippage_headroom_ticks(
@@ -1115,7 +1120,7 @@ def build_trade_plan_from_strategy_match(
   # The risk leg is a swing-sized trade-off leg 15 pips inside a 50-70 pip gold
   # stop. A scalp's stop is 30-40 pips (auto_algo.strategies.scalping.stop), so the
   # same leg would still add size to a trade whose point is a fixed, small risk.
-  risk_leg = None if is_scalp_strategy(
+  risk_leg = None if ltf_entry or is_scalp_strategy(
     str(getattr(match, "strategy", "") or ""),
     strategy_mode=str(getattr(match, "strategy_mode", "") or "") or None,
   ) else plan_risk_leg(
