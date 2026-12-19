@@ -65,6 +65,8 @@ from typing import Any
 SECONDS = {"M1": 60, "M5": 300, "M15": 900, "H1": 3600}
 SPREAD = 0.30
 SYMBOL = "XAU"
+DIGITS = 2  # price digits of the quote; --symbol sets SYMBOL, SPREAD and DIGITS for another instrument (PR-REG1)
+SYMBOL_DIGITS = {"XAU": 2, "EURUSD": 5, "GBPUSD": 5, "USDJPY": 3, "GBPJPY": 3}
 EQUITY = 10_000.0
 TERMINAL = {"expired", "invalidated", "cancelled", "failed"}
 
@@ -192,10 +194,11 @@ async def replay(capture: dict, envelope_lines: list[str], start: int, end: int,
         clock.move_to(utc(closed_at))
         m1 = next(row for tf, row in closing[closed_at] if tf == "M1")
         bid = float(m1[4])
-        await client.set(f"price:{SYMBOL}:spot", json.dumps({"bid": round(bid, 2), "ask": round(bid + SPREAD, 2), "ts": closed_at}), ex=3600)
+        await client.set(f"price:{SYMBOL}:spot", json.dumps({"bid": round(bid, DIGITS), "ask": round(bid + SPREAD, DIGITS), "ts": closed_at}), ex=3600)
         for tf, row in closing[closed_at]:
           await add_bar(tf, row)
-        await client.set(f"auto_trade:executor_snapshot:{SYMBOL}", json.dumps({"account_equity": EQUITY, "updated_at": closed_at, "group_ids": [], "ready": True}))
+        for symbol in SYMBOL_DIGITS:  # an FX plan fails closed unless every symbol that shares a currency has a fresh (empty) executor snapshot (PR-REG1)
+          await client.set(f"auto_trade:executor_snapshot:{symbol}", json.dumps({"account_equity": EQUITY, "updated_at": closed_at, "group_ids": [], "ready": True}))
         await client.set(f"analysis:zone_book:{SYMBOL}", json.dumps({"symbol": SYMBOL, "generated_at": closed_at, "barriers": []}))
 
         while pending_events and pending_events[0][0] <= closed_at:
@@ -332,9 +335,15 @@ def main() -> None:
   parser.add_argument("--start", default="2026-09-21", help="UTC; bars before it only warm the frames")
   parser.add_argument("--end", default="2026-09-26")
   parser.add_argument("--log")
+  parser.add_argument("--symbol", default="XAU", choices=sorted(SYMBOL_DIGITS))
+  parser.add_argument("--spread", type=float, help="ask minus bid, in price units; required for a symbol other than XAU")
   args = parser.parse_args()
   root = Path(__file__).resolve().parents[1]
   sys.path.insert(0, str(root))
+  global SYMBOL, SPREAD, DIGITS
+  if args.symbol != "XAU" and args.spread is None:
+    sys.exit("--spread is required for a symbol other than XAU")
+  SYMBOL, DIGITS, SPREAD = args.symbol, SYMBOL_DIGITS[args.symbol], SPREAD if args.spread is None else args.spread
   if args.selftest:
     os.environ.setdefault("APEXVOID_CONFIG_FILE", str(root.parent / "config" / "apexvoid.demo.yml"))
     selftest()

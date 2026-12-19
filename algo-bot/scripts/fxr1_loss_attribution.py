@@ -25,6 +25,11 @@ trade the best move before the stop (MFE in R, bucketed for the full stops), the
 F1 check, win rate and expectancy by regime (bootstrap by trading day), where the losers come from, the separating factors on the current system with a day-bootstrap CI of the
 mean-R difference, and one pre-registered verdict (FILTER / GEOMETRY / INSUFFICIENT). ``--redis-metrics`` is a text file of ``HGETALL auto_trade:metrics:XAU:*`` taken beside
 the run (this script never opens a connection). Read-only; nothing is implemented.
+
+PR-REG1 (did the 17 Dec deploy make the strategies worse, ``--reg1 --math1-at --sl60-at --risk-at --plans DIR --redis-metrics file``): the same trades before and after the
+MATH1 deploy, and a counterfactual on the same bars. ``DIR`` holds, per variant (``i`` master, ``ii`` master with the four zone strategies' MATH1 width formula set back to
+the fixed price, ``iii`` MATH1 reverted) and symbol, ``<variant>-<symbol>.env.jsonl`` (``cmd/replay -envelopes-out``) and ``<variant>-<symbol>.plans.jsonl``
+(``par1_go_plans.py``); ``par1_model.py`` fills them. Writes ``reg1.md`` with the pre-registered verdicts. Read-only.
 """
 
 from __future__ import annotations
@@ -37,6 +42,7 @@ import json
 import math
 import random
 import re
+import statistics
 import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
@@ -196,6 +202,13 @@ def entry_location(direction: str, fill: float, low: float | None, high: float |
   return "beyond" if depth < 0 else "shallow" if depth < 1 / 3 else "middle" if depth < 2 / 3 else "deep"
 
 
+def depth_pips(direction: str, fill: float, low: float | None, high: float | None, pip: float) -> float | None:
+  """REG1: pips from the zone's shallow edge (the one price reaches first: the high for a BUY, the low for a SELL) to the fill; negative is a fill short of the zone."""
+  if low is None or high is None:
+    return None
+  return ((high - fill) if direction == "BUY" else (fill - low)) / pip
+
+
 def trend_alignment(direction: str, higher: list[dict] | None) -> str | None:
   """With or against the higher timeframe: H4 when the engine has it, else H1 (the production feed delivers H1 only)."""
   for frame in ("H4", "H1"):
@@ -249,6 +262,12 @@ class Trade:
   entry_wait_bucket: str | None = None
   regime: str | None = None
   stamped_wait_min: float | None = None
+  # REG1
+  opportunity_id: str | None = None
+  opportunity_at: float | None = None
+  depth_pips: float | None = None
+  tp1_hit: bool = False
+  sl60_case: str | None = None
 
 
 PATHS = ("stop_before_tp1", "tp1_then_stop", "tp2_plus_then_stop", "all_targets", "closed_at_market")
@@ -284,6 +303,10 @@ def build_trade(plan: dict, book: dict, bars: dict[str, list[list[float]]], even
     structure_tf=structure_tf_of(str(book.get("strategy") or ""), payload), version=book.get("config_fingerprint"),
   )
   trade.trend = trend_alignment(direction, context.get("higher_timeframes"))
+  trade.opportunity_id = payload.get("id") or book.get("opportunity_id")
+  trade.opportunity_at = payload.get("created_at")
+  trade.depth_pips = depth_pips(direction, fill, zone.get("low"), zone.get("high"), pip)
+  trade.tp1_hit = plan.get("targets_booked", 0) >= 1 or trade.path in ("tp1_then_stop", "tp2_plus_then_stop", "all_targets")
   trade.entry_location = entry_location(direction, fill, zone.get("low"), zone.get("high"))
   trade.news = "news" if near_news(plan["opened"], symbol, events) else "quiet"
   if stop_distance:
@@ -309,6 +332,7 @@ def build_trade(plan: dict, book: dict, bars: dict[str, list[list[float]]], even
       trade.mfe_bucket = mfe_bucket_of(trade.mfe_before_stop_r, trade.tp1_r)
   admission = book.get("admission") or {}
   admission = json.loads(admission) if isinstance(admission, str) else admission
+  trade.sl60_case = admission.get("sl60_case")
   close = confirmation_close(payload, admission, book.get("admitted_at"))
   if close is not None:
     trade.entry_wait_min = (plan["opened"] - close) / 60.0
@@ -772,7 +796,7 @@ async def read_books(db_url: str, start: int, end: int) -> dict:
     async with connection.transaction():
       await connection.execute("SET TRANSACTION READ ONLY")
       books = await connection.fetch(
-        "SELECT r.group_id, r.symbol, r.closed_at, r.net_r, r.net_usd, r.exit_source, r.stop_slippage_pips, r.commission_usd, o.strategy, "
+        "SELECT r.group_id, s.opportunity_id, r.symbol, r.closed_at, r.net_r, r.net_usd, r.exit_source, r.stop_slippage_pips, r.commission_usd, o.strategy, "
         "s.spot_spread_pips, s.config_fingerprint, s.technical_targets_pips::text AS targets, s.plan::text AS plan, o.creation_envelope::text AS envelope, "
         "s.admission::text AS admission, s.admitted_at, "
         "(SELECT max(f.confirmation_age_seconds_at_fill) FROM auto_trade_fills f WHERE f.group_id = r.group_id) AS stamped_wait_s "
@@ -812,6 +836,336 @@ def assemble(broker_plans: list[dict], books: list[dict], bars_by_symbol: dict[s
     book = {**book, "tp1": first_target(book.get("plan")), "envelope": book.get("envelope")}
     trades.append(build_trade(plan, book, bars_by_symbol.get(str(book["symbol"]).upper(), {}), events, f1_from, sl60_from))
   return trades, unjoined
+
+
+# ------------------------------------------------------------------------------------------------------------------------------------------ REG1
+
+ZONE_FAMILY = ("supply", "demand", "order_block", "fvg")
+MATH1_STRATEGIES = ("confluence_zone", "supply", "demand", "order_block", "fvg", "ifvg", "crt", "break_retest", "round_number", "asia_range", "shock_retest",
+                    "range_scalp", "impulse_retrace", "htf_swing")
+REG1_MIN_ONLY, REG1_GAP_R, REG1_MIN_CASE_B, REG1_TARGET_N = 8, 0.3, 10, 40
+MATCH_SECONDS = 3600  # two variants' plans are the same setup when strategy and direction agree, the zones overlap and they were created within one F1 window
+LIVE_MATCH_SECONDS = 300
+PRICE_TICK = {"XAU": 0.01, "USDJPY": 0.001, "GBPJPY": 0.001, "EURUSD": 0.00001, "GBPUSD": 0.00001}
+XAU_MODEL_SPREAD = 0.4  # PAR1c's calibrated XAU spread; the other symbols take the books' median spread at publication
+RISK_WEIGHT = 0.333  # PAR1c's calibrated RISK leg share
+
+
+@dataclass
+class Sim:
+  """One replayed plan of one variant, filled (or not) by ``par1_model``."""
+  symbol: str
+  strategy: str
+  direction: str
+  opportunity_id: str
+  opportunity_at: float
+  created: float
+  low: float
+  high: float
+  filled: bool
+  r: float | None
+
+
+def read_jsonl(path: Path) -> list[dict]:
+  return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def envelope_payloads(path: Path) -> dict[str, dict]:
+  return {row["payload"]["id"]: row["payload"] for row in read_jsonl(path)}
+
+
+def simulate_plans(plans: list[dict], payloads: dict[str, dict], m1: list[list[float]], symbol: str, spread: float) -> list[Sim]:
+  import par1_model
+
+  par1_model.TICK, par1_model.PIP = PRICE_TICK[symbol], pip_of(symbol)
+  params = par1_model.Params(spread=spread, delay=0, tp_first=False, risk_weight=RISK_WEIGHT, risk_since=10**12)  # a plan's declared RISK leg only
+  times = [b[0] for b in m1]
+  out = []
+  for plan in plans:
+    if plan.get("kind") != "plan":
+      continue
+    payload = payloads[plan["go_opportunity_id"]]
+    run = par1_model.simulate(par1_model.spec_from_plan(plan), m1, params, times)
+    out.append(Sim(
+      symbol=symbol, strategy=plan["go_strategy"], direction=plan["analysis"]["direction"], opportunity_id=plan["go_opportunity_id"],
+      opportunity_at=float(payload["created_at"]), created=float(plan["created_at"]), low=float(payload["entry"]["low"]), high=float(payload["entry"]["high"]),
+      filled=run.filled, r=run.r if run.filled else None,
+    ))
+  return out
+
+
+def match_plans(left: list[Sim], right: list[Sim]) -> tuple[list[tuple[Sim, Sim]], list[Sim], list[Sim]]:
+  """Filled plans of two variants paired one to one, nearest in time first. Returns (pairs, only left, only right)."""
+  a, b = [x for x in left if x.filled], [x for x in right if x.filled]
+  candidates = sorted(
+    (abs(x.opportunity_at - y.opportunity_at), i, j) for i, x in enumerate(a) for j, y in enumerate(b)
+    if (x.symbol, x.strategy, x.direction) == (y.symbol, y.strategy, y.direction) and abs(x.opportunity_at - y.opportunity_at) <= MATCH_SECONDS
+    and x.low <= y.high and y.low <= x.high
+  )
+  used_a, used_b, pairs = set(), set(), []
+  for _, i, j in candidates:
+    if i not in used_a and j not in used_b:
+      used_a.add(i)
+      used_b.add(j)
+      pairs.append((a[i], b[j]))
+  return pairs, [x for i, x in enumerate(a) if i not in used_a], [y for j, y in enumerate(b) if j not in used_b]
+
+
+def live_of(sim: Sim, live: list[Trade]) -> Trade | None:
+  """The broker trade of a replayed plan: the same opportunity id, else the same symbol, strategy and direction within one M5 bar."""
+  for t in live:
+    if t.opportunity_id == sim.opportunity_id:
+      return t
+  near = [t for t in live if (t.symbol, t.strategy, t.direction) == (sim.symbol, sim.strategy, sim.direction) and t.opportunity_at is not None
+          and abs(t.opportunity_at - sim.opportunity_at) <= LIVE_MATCH_SECONDS]
+  return min(near, key=lambda t: abs(t.opportunity_at - sim.opportunity_at)) if near else None
+
+
+def revert_verdict(only_i: list[Sim], only_other: list[Sim], live_before: list[Trade], live_after: list[Trade]) -> bool:
+  """The pre-registered rule: at least 8 trades only master took, their mean R more than 0.3R below the mean R of the trades taken instead, and the live after-window
+  agreeing in sign (its mean R below the live before-window's)."""
+  if len(only_i) < REG1_MIN_ONLY or not only_other:
+    return False
+  if not mean(s.r for s in only_i) < mean(s.r for s in only_other) - REG1_GAP_R:
+    return False
+  before, after = mean_r(live_before), mean_r(live_after)
+  return before is not None and after is not None and after < before
+
+
+def sl60_verdict(case_a: list[Trade], case_b: list[Trade]) -> bool:
+  a, b = mean_r(case_a), mean_r(case_b)
+  return len(case_b) >= REG1_MIN_CASE_B and a is not None and b is not None and b < a - REG1_GAP_R
+
+
+def open_days(start: float, end: float) -> float:
+  """Days the market was open in the window: the weekend (Friday 22:00 to Sunday 22:00 UTC) is left out."""
+  total, t = 0.0, start
+  while t < end:
+    step = min(3600 - t % 3600, end - t)
+    moment = dt.datetime.fromtimestamp(t, UTC)
+    day, hour = moment.weekday(), moment.hour
+    if not (day == 5 or (day == 4 and hour >= 22) or (day == 6 and hour < 22)):
+      total += step
+    t += step
+  return total / 86400
+
+
+def date_of_target(n: int, days: float, as_of: float, target: int = REG1_TARGET_N) -> str:
+  if n >= target:
+    return "reached"
+  if not n or not days:
+    return "never at this rate (no trades)"
+  left = math.ceil((target - n) * days / n)
+  day = dt.datetime.fromtimestamp(as_of, UTC).date()
+  while left > 0:
+    day += dt.timedelta(days=1)
+    if day.weekday() < 5:
+      left -= 1
+  return day.isoformat()
+
+
+def fmt_r(value: float | None) -> str:
+  return "-" if value is None else f"{value:+.3f}"
+
+
+def median_or_none(values: list[float]) -> float | None:
+  return statistics.median(values) if values else None
+
+
+def quartiles(values: list[float]) -> str:
+  if not values:
+    return "n=0"
+  ordered = sorted(values)
+  at = lambda q: ordered[round(q * (len(ordered) - 1))]
+  return f"n={len(ordered)}, {at(0.25):.1f} / {at(0.5):.1f} / {at(0.75):.1f}"
+
+
+def window_row(label: list[str], trades: list[Trade], days: float) -> list:
+  if not trades:
+    return [*label, 0, "-", "-", "-", "-", "-", "0.00", "-"]
+  interval = day_bootstrap(trades, mean_r)
+  depth = median_or_none([t.depth_pips for t in trades if t.depth_pips is not None])
+  return [
+    *label, len(trades), f"{100 * sum(t.net_usd > 0 for t in trades) / len(trades):.0f}%", f"{100 * sum(t.tp1_hit for t in trades) / len(trades):.0f}%",
+    fmt_r(mean_r(trades)), "-" if interval is None else f"{interval[0]:+.2f} .. {interval[1]:+.2f}", f"{sum(t.net_usd for t in trades):+.2f}",
+    f"{len(trades) / days:.2f}" if days else "-", "-" if depth is None else f"{depth:.1f}",
+  ]
+
+
+def median_spread(books: list[dict], symbol: str) -> float:
+  if symbol == "XAU":
+    return XAU_MODEL_SPREAD
+  seen = [float(b["spot_spread_pips"]) for b in books if str(b.get("symbol")).upper() == symbol and b.get("spot_spread_pips") is not None]
+  return (median_or_none(seen) or 0.0) * pip_of(symbol)
+
+
+def counterfactual_section(sims: dict[str, list[Sim]], live: list[Trade], since: float, live_before: list[Trade], live_after: list[Trade]) -> tuple[list[str], list[tuple]]:
+  """Plans and fills per strategy x symbol in each variant for plans created from ``since``, and the (i)-only against taken-instead comparisons."""
+  chosen = {v: [s for s in rows if s.created >= since] for v, rows in sims.items()}
+  keys = sorted({(s.strategy, s.symbol) for rows in chosen.values() for s in rows})
+  counts, compare, verdict_rows = [], [], []
+  for strategy, symbol in keys:
+    of = lambda rows: [s for s in rows if (s.strategy, s.symbol) == (strategy, symbol)]  # noqa: B023
+    cell = [strategy, symbol]
+    for v in ("i", "ii", "iii"):
+      rows = of(chosen[v])
+      filled = [s.r for s in rows if s.filled]
+      cell += [len(rows), len(filled), fmt_r(mean(filled) if filled else None)]
+    counts.append(cell)
+    if strategy not in MATH1_STRATEGIES:
+      continue
+    other = "ii" if strategy in ZONE_FAMILY else "iii"
+    for variant in sorted({"ii", "iii"} if strategy in ZONE_FAMILY else {"iii"}):
+      pairs, only_i, only_v = match_plans(of(chosen["i"]), of(chosen[variant]))
+      real = [t for t in (live_of(s, live) for s in only_i) if t is not None]
+      compare.append([
+        strategy, symbol, f"(i) vs ({variant})", len(only_i), fmt_r(mean(s.r for s in only_i) if only_i else None),
+        f"{len(real)}: {fmt_r(mean_r(real))}", len(only_v), fmt_r(mean(s.r for s in only_v) if only_v else None),
+        len(pairs), fmt_r(mean(a.r for a, _ in pairs) if pairs else None), fmt_r(mean(b.r for _, b in pairs) if pairs else None),
+      ])
+      if variant == other:
+        before = [t for t in live_before if (t.strategy, t.symbol) == (strategy, symbol)]
+        after = [t for t in live_after if (t.strategy, t.symbol) == (strategy, symbol)]
+        verdict_rows.append((strategy, symbol, revert_verdict(only_i, only_v, before, after), len(only_i), mean(s.r for s in only_i) if only_i else None,
+                             len(only_v), mean(s.r for s in only_v) if only_v else None, len(after)))
+  lines = [
+    "Plans / fills / mean model R of the fills. (i) master, (ii) the four zone strategies' width back to the fixed price, (iii) all of MATH1 reverted.", "",
+    table(["strategy", "symbol", "(i) plans", "fills", "R", "(ii) plans", "fills", "R", "(iii) plans", "fills", "R"], counts), "",
+    "Only (i) took = MATH1 added it; only the other took = MATH1 removed it; both = the same setup filled in the two variants.", "",
+    table(["strategy", "symbol", "pair", "only (i)", "R", "of these really traded: n, live R", "only other", "R", "both", "R in (i)", "R in other"], compare), "",
+  ]
+  return lines, verdict_rows
+
+
+def build_reg1_report(live: list[Trade], unjoined: int, books: list[dict], sims: dict[str, list[Sim]], widths: list[list], detected: set[str], times: dict[str, str], math1: float,
+                      sl60: float, risk: float, start: float, end: float, redis_text: str) -> str:
+  before = [t for t in live if start <= t.opened < math1]
+  after = [t for t in live if t.opened >= math1]
+  days_before, days_after = open_days(start, math1), open_days(math1, end)
+  header = ["strategy", "symbol", "window", "n", "win", "TP1 hit", "mean R", "90% CI (days)", "net $", "trades/day", "median depth (pips)"]
+  rows = []
+  for strategy, symbol in sorted({(t.strategy, t.symbol) for t in before + after}):
+    for name, trades, days in (("before", before, days_before), ("after", after, days_after)):
+      rows.append(window_row([strategy, symbol, name], [t for t in trades if (t.strategy, t.symbol) == (strategy, symbol)], days))
+  for label, members in (("**zone family**", ZONE_FAMILY), ("**everything else**", None), ("**all**", ())):
+    for name, trades, days in (("before", before, days_before), ("after", after, days_after)):
+      chosen = [t for t in trades if (t.strategy in members if members else (t.strategy not in ZONE_FAMILY) if members is None else True)]
+      rows.append(window_row([label, "all", name], chosen, days))
+
+  unstamped = [t for t in live if t.r is None]
+  lines = [
+    "# REG1: did the 17 Dec deploy (MATH1, SL60, XAU 4%) make the strategies worse?", "",
+    f"Deploys (end of the `Build & Deploy` run): MATH1 {times['math1']} UTC, SL60 {times['sl60']} UTC, XAU auto risk {times['risk']} UTC.",
+    f"Before = first fill {times['start']} -> MATH1 ({days_before:.1f} open days, {len(before)} trades); after = MATH1 -> {times['end']} ({days_after:.1f} open days, {len(after)} trades).",
+    f"Broker plans that could not be joined to the books: {unjoined}. Trades without an R: {len(unstamped)}. R is broker money over money at risk, lanes `auto` and `go`.", "",
+    "## Live, before against after", "", table(header, rows), "",
+  ]
+
+  cf_lines, verdict_rows = counterfactual_section(sims, live, math1, before, after)
+  matched = sum(any(live_of(s, [t]) for s in sims["i"] if s.filled and s.created >= math1) for t in after)
+  lines += [
+    "## Counterfactual on the after window (the pre-registered one)", "",
+    (f"Replay check: replay (i) detected the opportunity of {sum(t.opportunity_id in detected for t in after)} of the {len(after)} live after-window trades and built a "
+     f"filled plan for {matched} of them (the offline Algo Bot path has no positions, no GATE1 day brake and an empty zone book). The fill model is PAR1c's, which "
+     "**failed its hold-out** (73% same win/loss against the 85% needed): read these R values as a comparison of configs under one model, not as money."), "", *cf_lines,
+    "## Zone width, (i) against (ii), pips: n, quartile 1 / median / quartile 3 (published entry band)", "", table(["strategy", "symbol", "window", "(i)", "(ii)"], widths), "",
+  ]
+  zone_only = []
+  for strategy in ZONE_FAMILY:
+    a = [s for s in sims["i"] if s.strategy == strategy]
+    b = [s for s in sims["ii"] if s.strategy == strategy]
+    pairs, only_i, only_ii = match_plans(a, b)
+    zone_only.append([strategy, len(only_i), fmt_r(mean(s.r for s in only_i) if only_i else None), len(only_ii), fmt_r(mean(s.r for s in only_ii) if only_ii else None),
+                      len(pairs), fmt_r(mean(x.r for x, _ in pairs) if pairs else None), fmt_r(mean(y.r for _, y in pairs) if pairs else None)])
+  lines += [
+    "## Exploratory, NOT part of the rule: the same (i) against (ii) over the whole study window, all symbols", "",
+    f"Plans created from {times['start']}: the width formula applied to bars from before it was live. More trades, so it shows the direction of the effect.", "",
+    table(["strategy", "only (i)", "R", "only (ii)", "R", "both", "R in (i)", "R in (ii)"], zone_only), "",
+  ]
+
+  cases = redis_hash(redis_text, "auto_trade:metrics:XAU:sl60_geometry")
+  counts = Counter()
+  for name, value in cases.items():
+    counts[dict(part.split("=", 1) for part in name.split(":") if "=" in part).get("case", "?")] += int(value)
+  xau = [t for t in after if t.symbol == "XAU" and t.opened >= sl60]
+  by_case = {c: [t for t in xau if t.sl60_case == c] for c in "abcd"}
+  late = sum(int(v) for v in redis_hash(redis_text, "auto_trade:metrics:XAU:late_fill").values())
+  waits = redis_hash(redis_text, "auto_trade:metrics:XAU:entry_wait_seconds")
+  wait_rows = [[name.split("=", 1)[1].rsplit(":", 1)[0], waits[name], f"{int(waits[name.replace(':count', ':sum')]) / int(waits[name]) / 60:.1f}"]
+               for name in sorted(waits) if name.endswith(":count")]
+  hurts = sl60_verdict(by_case["a"], by_case["b"])
+  lines += [
+    "## SL60 (XAU)", "",
+    "Plans built by geometry case (counter `sl60_geometry`): " + ", ".join(f"{c}={counts.get(c, 0)}" for c in "abcd") + ".",
+    f"Live XAU trades after SL60: {len(xau)}; by case: " + ", ".join(f"{c}: n={len(by_case[c])}, mean R {fmt_r(mean_r(by_case[c]))}" for c in "abcd") +
+    f"; no case recorded: {sum(t.sl60_case is None for t in xau)}.",
+    f"`late_fill` = {late} (must be 0).", "", table(["strategy", "fills", "mean entry wait, minutes"], wait_rows), "",
+  ]
+
+  four = [t for t in after if t.symbol == "XAU" and t.opened >= risk]
+  net = sum(t.net_usd for t in four)
+  lines += [
+    "## Risk check: 4% against 2% (money, not a strategy result)", "",
+    (f"XAU auto trades first filled after the 4% deploy: {len(four)}. At their real size: {net:+.2f} $. At half size (the 2% of before, ignoring lot rounding): "
+     f"{net / 2:+.2f} $. The risk change moved the window by {net / 2:+.2f} $."), "",
+    "## Verdicts", "",
+  ]
+  flagged = [row for row in verdict_rows if row[2]]
+  for strategy, symbol, _, n_i, r_i, n_o, r_o, n_after in flagged:
+    lines.append(f"- **MATH1-REVERT-KEYS: {strategy}** ({symbol}): only (i) n={n_i} at {fmt_r(r_i)}R against only-other n={n_o} at {fmt_r(r_o)}R; live after n={n_after}.")
+  if hurts:
+    lines.append(f"- **SL60-CASE-B: hurts**: case b n={len(by_case['b'])} at {fmt_r(mean_r(by_case['b']))}R against case a {fmt_r(mean_r(by_case['a']))}R. SL60 is not changed.")
+  if not flagged and not hurts:
+    lines.append("- **NO-REGRESSION** by the pre-registered rule. This is not evidence that nothing got worse: the rule's sample sizes were not reached.")
+  largest = max((row[3] for row in verdict_rows), default=0)
+  lines += [
+    f"- Largest \"only (i)\" cell: n={largest} (rule needs {REG1_MIN_ONLY}). Live case-b trades: {len(by_case['b'])} (rule needs {REG1_MIN_CASE_B}), case a: {len(by_case['a'])}.",
+    (f"- About {len({r[0] for r in verdict_rows})} strategies x {len({r[1] for r in verdict_rows})} symbols of cells are tested: expect one or two false flags at these thresholds. "
+     "A `MATH1-REVERT-KEYS` needs the counterfactual and the live after-window to agree in sign."), "",
+  ]
+  rate_rows = []
+  for strategy in sorted({t.strategy for t in before + after}):
+    n = sum(t.strategy == strategy for t in after)
+    rate_rows.append([strategy, n, f"{n / days_after:.2f}" if days_after else "-", date_of_target(n, days_after, end)])
+  lines += [f"After-window n per strategy and the date the current rate reaches {REG1_TARGET_N} trades:", "",
+            table(["strategy", "after n", "trades per open day", f"{REG1_TARGET_N} trades on"], rate_rows), ""]
+  return "\n".join(lines)
+
+
+def redis_hash(text: str, key: str) -> dict[str, str]:
+  """One hash out of the ``## <key>`` / field / value text; empty when the key is not there (a counter never incremented)."""
+  out, inside, field_name = {}, False, None
+  for line in text.splitlines():
+    if line.startswith("## "):
+      inside, field_name = line[3:].strip() == key, None
+    elif inside and line:
+      if field_name is None:
+        field_name = line
+      else:
+        out[field_name], field_name = line, None
+  return out
+
+
+def load_variants(folder: Path, bars_by_symbol: dict[str, dict], books: list[dict], math1: float) -> tuple[dict[str, list[Sim]], list[list], set[str]]:
+  """The three variants' simulated plans, the zone-width rows of (i) against (ii), and the opportunity ids replay (i) detected."""
+  sims: dict[str, list[Sim]] = {"i": [], "ii": [], "iii": []}
+  widths: dict[tuple, dict[str, list[float]]] = defaultdict(lambda: {"i": [], "ii": []})
+  detected: set[str] = set()
+  for variant in sims:
+    for symbol, bars in sorted(bars_by_symbol.items()):
+      payloads = envelope_payloads(folder / f"{variant}-{symbol}.env.jsonl")
+      plans = read_jsonl(folder / f"{variant}-{symbol}.plans.jsonl")
+      if variant == "i":
+        detected |= set(payloads)
+      sims[variant] += simulate_plans(plans, payloads, bars["M1"], symbol, median_spread(books, symbol))
+      if variant == "iii":
+        continue
+      for payload in payloads.values():
+        if payload["strategy"] in ZONE_FAMILY:
+          width = (float(payload["entry"]["high"]) - float(payload["entry"]["low"])) / pip_of(symbol)
+          widths[(payload["strategy"], symbol, "after MATH1" if payload["created_at"] >= math1 else "before")][variant].append(width)
+  rows = [[*key, quartiles(value["i"]), quartiles(value["ii"])] for key, value in sorted(widths.items())]
+  return sims, rows, detected
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------- selftest
@@ -892,6 +1246,30 @@ def selftest() -> None:
     assert not re.search(rf"^\s*(import|from)\s+{banned}\b", text, re.MULTILINE), banned
   assert len(re.findall(r"\.write_text\(|\.write_bytes\(|open\([^)]*[\"']w", head)) == 1, "the report is written in one place"
   selftest_wr1(trade)
+  # REG1: depth from the shallow edge, one-to-one matching, the two verdict rules and the open-market days
+  assert depth_pips("BUY", 99.0, 98.0, 100.0, 0.1) == 10.0 and depth_pips("SELL", 101.0, 100.0, 102.0, 0.1) == 10.0 and depth_pips("BUY", 101.0, 98.0, 100.0, 0.1) == -10.0
+
+  def sim(ident: str, at: float, r: float, low: float = 100.0, high: float = 101.0, filled: bool = True) -> Sim:
+    return Sim("XAU", "supply", "SELL", ident, at, at, low, high, filled, r if filled else None)
+
+  pairs, only_a, only_b = match_plans([sim("a", 0, 1.0), sim("b", 600, -1.0), sim("c", 90_000, -1.0)], [sim("x", 300, 1.0), sim("y", 90_000, 1.0, 200.0, 201.0)])
+  assert [(a.opportunity_id, b.opportunity_id) for a, b in pairs] == [("a", "x")] and [s.opportunity_id for s in only_a] == ["b", "c"] and [s.opportunity_id for s in only_b] == ["y"]
+  assert match_plans([sim("a", 0, 1.0, filled=False)], [sim("x", 0, 1.0)])[1:] == ([], [sim("x", 0, 1.0)])
+
+  def live_trade(r: float, case: str | None = None) -> Trade:
+    return Trade("p", "XAU", "supply", "SELL", 0.0, 1.0, r, r, "stop_before_tp1", sl60_case=case)
+
+  worse, better = [sim(str(i), i, -0.5) for i in range(8)], [sim("o", 0, 0.0)]
+  assert revert_verdict(worse, better, [live_trade(0.2)], [live_trade(-0.2)])
+  assert not revert_verdict(worse[:7], better, [live_trade(0.2)], [live_trade(-0.2)]), "fewer than 8"
+  assert not revert_verdict(worse, better, [live_trade(-0.2)], [live_trade(0.2)]), "the live after-window disagrees in sign"
+  assert not revert_verdict(worse, [sim("o", 0, -0.3)], [live_trade(0.2)], [live_trade(-0.2)]), "a gap under 0.3R"
+  assert sl60_verdict([live_trade(0.5, "a")], [live_trade(0.0, "b")] * 10) and not sl60_verdict([live_trade(0.5, "a")], [live_trade(0.0, "b")] * 9)
+  assert not sl60_verdict([], [live_trade(-1.0, "b")] * 10), "no case a to compare with"
+  friday = instant("2026-12-18T00:00:00")
+  assert open_days(friday, friday + 3 * 86400) == (22 + 2) / 24
+  assert date_of_target(10, 2.0, friday, 40) == "2026-12-28" and date_of_target(0, 2.0, friday) == "never at this rate (no trades)"
+  assert redis_hash("## k\na\n1\nb\n2\n## other\nc\n3\n", "k") == {"a": "1", "b": "2"} and redis_hash("## k\n", "missing") == {}
   print("selftest ok")
 
 
@@ -1005,6 +1383,11 @@ def main() -> None:
   parser.add_argument("--f1-from", help="WR1: the real F1 deploy time, UTC")
   parser.add_argument("--sl60-from", help="WR1: the real SL60 deploy time, UTC")
   parser.add_argument("--redis-metrics", help="WR1: text of HGETALL on auto_trade:metrics:XAU:* (each key on a '## <key>' line)")
+  parser.add_argument("--reg1", action="store_true", help="PR-REG1: before/after the 17 Dec deploy and the counterfactual; --start is the start of the before window")
+  parser.add_argument("--math1-at", help="REG1: the MATH1 deploy time, UTC")
+  parser.add_argument("--sl60-at", help="REG1: the SL60 deploy time, UTC")
+  parser.add_argument("--risk-at", help="REG1: the XAU 4%% deploy time, UTC")
+  parser.add_argument("--plans", help="REG1: folder of <variant>-<symbol>.env.jsonl and .plans.jsonl")
   args = parser.parse_args()
   if args.selftest:
     selftest()
@@ -1023,6 +1406,18 @@ def main() -> None:
     capture = json.loads(Path(path).read_text(encoding="utf-8"))
     bars_by_symbol[str(capture["symbol"]).upper()] = capture["timeframes"]
   data = asyncio.run(read_books(args.db_url, start, end))
+  if args.reg1:
+    if not all((args.math1_at, args.sl60_at, args.risk_at, args.plans, args.redis_metrics)):
+      sys.exit("REG1 needs --math1-at, --sl60-at, --risk-at, --plans and --redis-metrics")
+    math1, sl60, risk = instant(args.math1_at), instant(args.sl60_at), instant(args.risk_at)
+    trades, unjoined = assemble(plans, data["books"], bars_by_symbol, data["events"])
+    sims, widths, detected = load_variants(Path(args.plans), bars_by_symbol, data["books"], math1)
+    times = {"math1": args.math1_at, "sl60": args.sl60_at, "risk": args.risk_at, "start": args.start, "end": args.end}
+    report = build_reg1_report([t for t in trades if t.opened >= start], unjoined, data["books"], sims, widths, detected, times, math1, sl60, risk, start,
+                               min(end, max(b[-1][0] for b in (v["M1"] for v in bars_by_symbol.values()))), Path(args.redis_metrics).read_text(encoding="utf-8"))
+    write_out(Path(args.out), "reg1.md", report)
+    print(report)
+    return
   trades, unjoined = assemble(plans, data["books"], bars_by_symbol, data["events"], args.symbol, f1_from, sl60_from)
   broker_plans = len([p for p in plans if p["lane"] in ("go", "auto")])
   account = "" if wr1 else f", broker account {broker['account_id']}"  # WR1's report goes into a public PR
