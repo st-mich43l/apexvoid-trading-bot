@@ -81,6 +81,7 @@ from app.autotrade.risk_leg import load_account_equity
 from app.autotrade.units import effective_units, live_pip_value_per_lot
 from app.autotrade import scalp_outcome
 from app.autotrade import live_gate
+from app.autotrade import ltf_choch
 from app.autotrade import reaction_freshness
 from app.autotrade import sl60_observability
 from app.autotrade import swing_cards, swing_lane
@@ -1039,6 +1040,21 @@ async def _persist_v8_confirmation_phase(
   )
 
 
+async def _ltf_entry_executable(client: Any, match: StrategyMatch, spot: AutoTradeSpot, symbol: str, inst: Any) -> bool | None:
+  """PR-SD1: whether a tapped zone's lower-timeframe CHoCH can be entered now; None for any other match. Reads only: the outcome is recorded by ``_ltf_choch_trigger``."""
+  settings = ltf_choch.entry_settings(inst)
+  if not ltf_choch.applies(match, settings):
+    return None
+  try:
+    step = await ltf_choch.advance(
+      client, symbol, match, settings, inst, pip=units.pip_size(symbol), quote=float(_executable_spot_price(spot, match.direction)),
+      now=int(datetime.now(timezone.utc).timestamp()),
+    )
+  except (ltf_choch.LtfChochConfigError, TypeError, ValueError):
+    return False
+  return step.outcome in ltf_choch.ORDER_OUTCOMES
+
+
 def _execution_quote_access(
   match: StrategyMatch,
   spot: AutoTradeSpot | None,
@@ -1122,6 +1138,95 @@ def _execution_quote_access(
   else:
     execution_eligible = evidence.inside
   return evidence, execution_eligible
+
+
+async def _ltf_choch_trigger(
+  client: Any,
+  symbol: str,
+  match: StrategyMatch,
+  spot: AutoTradeSpot,
+  settings: ltf_choch.LtfChochSettings,
+  inst: Any,
+  evidence: Any,
+  now_ts: int,
+) -> tuple[ExecutionConfirmation, ltf_choch.Step] | None:
+  """PR-SD1: has this tapped zone's lower-timeframe CHoCH triggered? None while it waits (IN_ZONE_WAITING_M1) and when the setup ended here."""
+  setup_id = match.match_id
+  try:
+    step = await ltf_choch.advance(
+      client, symbol, match, settings, inst, pip=units.pip_size(symbol), quote=float(_executable_spot_price(spot, match.direction)), now=now_ts,
+    )
+  except (ltf_choch.LtfChochConfigError, TypeError, ValueError) as exc:
+    await _record_v8_build_rejected(client, symbol, match, "ltf_choch_unavailable", str(exc), {})
+    return None
+  episode_id = deterministic_episode_id(setup_id, match.direction, match.entry_low, match.entry_high, step.tap_ts)
+  if step.outcome == ltf_choch.WAITING:
+    await _persist_v8_confirmation_phase(
+      client, symbol, match,
+      new_state(
+        setup_id, IN_ZONE_WAITING_M1, now=now_ts, episode_id=episode_id, zone_entered_at=step.tap_ts,
+        last_evaluated_m1_ts=step.verdict.last_bar_ts,
+      ),
+      reason_code=ltf_choch.WAITING_REASON,
+      message=f"zone tapped; waiting for an {step.ltf} change of character out of the zone",
+      evidence=evidence,
+      status="waiting",
+    )
+    return None
+  if step.outcome in ltf_choch.TERMINAL_OUTCOMES:
+    await increment_metric(
+      client, ltf_choch.METRIC, symbol=symbol, dimensions={"strategy": ltf_choch.catalog_id(match), "outcome": step.outcome},
+    )
+    expired = step.outcome == ltf_choch.EXPIRED_NO_CHOCH
+    state = EXPIRED if expired else INVALIDATED
+    message = {
+      ltf_choch.EXPIRED_NO_CHOCH: f"no {step.ltf} change of character in time after the tap",
+      ltf_choch.OUTSIDE_ZONE: f"the {step.ltf} change of character did not start inside the zone",
+      ltf_choch.ZONE_FAILED: f"an {step.ltf} bar closed beyond the zone's distal edge; the zone failed",
+    }[step.outcome]
+    try:
+      await transition_setup(client, setup_id, state, reason_code=step.outcome)
+    except SetupLifecycleError:
+      log.exception("v8 setup could not end symbol=%s setup_id=%s reason=%s", symbol, setup_id, step.outcome)
+    await _persist_v8_confirmation_phase(
+      client, symbol, match,
+      new_state(setup_id, CONFIRMATION_EXPIRED if expired else CONFIRMATION_INVALIDATED, now=now_ts, episode_id=episode_id),
+      reason_code=step.outcome, message=message, evidence=evidence, status="expired" if expired else "blocked",
+    )
+    await emit_lifecycle(
+      client, state, symbol=symbol, match_id=setup_id, correlation_id=setup_id, timeframe=match.source_tf,
+      reason_code=step.outcome, message=message, publish_status=True,
+    )
+    return None
+  source = f"{ltf_choch.CONFIRMATION_SOURCE_PREFIX}{step.ltf.lower()}"
+  bar_ts = int(step.verdict.bar_ts)
+  order = "at the market" if step.limit_price is None else f"by a limit at {step.limit_price:g}, where the {step.stop_pips:g}-pip stop fits"
+  await _persist_v8_confirmation_phase(
+    client, symbol, match,
+    new_state(
+      setup_id, TRIGGER_READY, now=now_ts, episode_id=episode_id, zone_entered_at=step.tap_ts, last_evaluated_m1_ts=bar_ts,
+      trigger_bar_ts=bar_ts, trigger_pattern="ltf_choch", trigger_source=source, trigger_consumed=True,
+    ),
+    reason_code="ltf_choch_triggered",
+    message=f"{step.ltf} change of character out of the zone; entry {order}",
+    evidence=evidence,
+    status="checking",
+  )
+  confirmation = ExecutionConfirmation(
+    source=source, pattern="ltf_choch", bar_ts=bar_ts, wick_extreme=None, zone_episode_id=episode_id,
+    message=f"{step.ltf} change of character out of the zone; entry {order}",
+  )
+  return confirmation, step
+
+
+async def _count_ltf_entry(client: Any, symbol: str, match: StrategyMatch, step: ltf_choch.Step) -> None:
+  """PR-SD1: ``sd_entry{outcome=entered|limit_placed}`` and the seconds from the tap's close to the order (``sd_wait_seconds``, summed; divide by the entries). Never blocks."""
+  try:
+    await increment_metric(client, ltf_choch.METRIC, symbol=symbol, dimensions={"strategy": ltf_choch.catalog_id(match), "outcome": step.outcome})
+    waited = max(0, int(datetime.now(timezone.utc).timestamp()) - (step.tap_ts + 300))
+    await client.hincrby(f"auto_trade:metrics:{symbol.upper()}", ltf_choch.WAIT_METRIC, waited)
+  except Exception:
+    log.exception("sd entry metric failed symbol=%s setup_id=%s", symbol, match.match_id)
 
 
 async def _publish_trade_plan_v8(
@@ -1318,9 +1423,15 @@ async def _publish_trade_plan_v8(
     await _scalp_outcome(client, match, scalp_outcome.WAITING_RETEST_EXPIRED)
     return None
 
+  # PR-SD1: a tapped supply/demand zone has its own expiry and failure rules (app.autotrade.ltf_choch): the F1 expiry and the quote-beyond-structure cancel below are not
+  # applied while it waits; a CLOSE beyond the zone's distal edge on the lower timeframe ends it there.
+  ltf_settings = ltf_choch.entry_settings(inst)
+  ltf_entry = ltf_choch.applies(match, ltf_settings)
+  ltf_step: ltf_choch.Step | None = None
+
   # F1: the confirmed reaction may only be entered for a limited time. A setup here has no published plan, so no leg of it can be filled.
   freshness = reaction_freshness.freshness_settings(inst)
-  if reaction_freshness.applies(match, freshness) and reaction_freshness.is_stale(match, freshness, now_ts):
+  if not ltf_entry and reaction_freshness.applies(match, freshness) and reaction_freshness.is_stale(match, freshness, now_ts):
     await _expire_stale_reaction(client, symbol, match, policy, evidence, now_ts)
     return None
 
@@ -1328,7 +1439,7 @@ async def _publish_trade_plan_v8(
     evidence.executable_quote
     if evidence.executable_quote is not None else float(spot.price)
   )
-  structure_invalidated = (
+  structure_invalidated = not ltf_entry and (
     match.direction == "BUY" and invalidation_quote < match.structure_swing
     or match.direction == "SELL" and invalidation_quote > match.structure_swing
   )
@@ -1439,6 +1550,11 @@ async def _publish_trade_plan_v8(
     parse_bar_timestamp(match.confirmation_bar_ts)
     or int(match.issued_at)
   )
+  if ltf_entry:
+    triggered = await _ltf_choch_trigger(client, symbol, match, spot, ltf_settings, inst, evidence, now_ts)
+    if triggered is None:
+      return None
+    confirmation, ltf_step = triggered
 
   # WORKER_ACKNOWLEDGED / ARMED_WAITING_TRIGGER removed. CONFIRMED setups
   # either wait for retest (outside zone) or continue with zone-presence
@@ -1892,6 +2008,14 @@ async def _publish_trade_plan_v8(
 
   entry_reference = _executable_spot_price(spot, match.direction)
   execution_match = match
+  if ltf_step is not None:
+    # One order: at the market, or a limit at the better price the fixed stop fits (SD1b). Every check below judges that price, and the stop is the configured distance from it.
+    if ltf_step.limit_price is not None:
+      entry_reference = ltf_step.limit_price
+    execution_match = replace(
+      match, entry_low=float(entry_reference), entry_high=float(entry_reference), ltf_choch_stop_pips=ltf_step.stop_pips,
+      ltf_choch_limit_price=ltf_step.limit_price, ltf_choch_entry_expires_at=ltf_step.expires_at,
+    )
   if (
     isinstance(getattr(match, "trendline_v2", None), dict)
     and str(match.trendline_v2.get("version", "")).casefold() == "v2"
@@ -2099,8 +2223,9 @@ async def _publish_trade_plan_v8(
       setup_id=setup_id,
       strategy=str(match_for_plan.strategy),
       direction=str(match_for_plan.direction),
-      low=float(match_for_plan.entry_low),
-      high=float(match_for_plan.entry_high),
+      # The zone, not the fill price, is the corridor a tapped zone claims.
+      low=float(match.entry_low if ltf_step is not None else match_for_plan.entry_low),
+      high=float(match.entry_high if ltf_step is not None else match_for_plan.entry_high),
       atr=float(match_for_plan.atr or 0.0),
       now=now_ts,
       quality=float(match_for_plan.quality_overall or 0.0),
@@ -2322,7 +2447,8 @@ async def _publish_trade_plan_v8(
     )
     return None
   gate_order_type = (
-    gate_policy.policy.order_type_preference
+    "market" if ltf_step is not None
+    else gate_policy.policy.order_type_preference
     if gate_policy.policy is not None else "either"
   )
   gate_direction = str(match_for_plan.direction).upper()
@@ -2375,6 +2501,10 @@ async def _publish_trade_plan_v8(
     publication_ts = int(datetime.now(timezone.utc).timestamp())
     # GATE1: the size of this plan follows its strategy's settled expectancy and the day's realized R. Only size moves; nothing is refused here.
     risk_decision = await live_gate.decide(client, symbol, live_gate.strategy_id_of(match_for_plan), now=publication_ts)
+    if ltf_step is not None:
+      gate_measured.update(ltf_step.evidence())
+      gate_measured["sd_entry_type"] = "market" if ltf_step.limit_price is None else "limit"
+      gate_measured["sd_entry_price"] = float(entry_reference)
     gate_measured["risk_tier"] = risk_decision.tier
     gate_measured["risk_multiplier"] = float(risk_decision.multiplier)
     gate_measured["day_brake"] = risk_decision.brake
@@ -2728,6 +2858,8 @@ async def _publish_trade_plan_v8(
     await publish_trade_plan(client, plan)
     plan_on_stream = True
     await sl60_observability.remember_geometry(client, plan.plan_id, gate_measured)
+    if ltf_step is not None:
+      await _count_ltf_entry(client, symbol, match, ltf_step)
     await transition_setup(
       client, setup_id, PLAN_PUBLISHED, reason_code="v8_stream_publish",
     )
@@ -3131,6 +3263,7 @@ _WAITING_RETEST_PUBLICATION_REASONS = frozenset({
   "waiting_retest",
   "reaction_confirmation_handoff",
   "waiting_m1_retest",
+  "waiting_ltf_choch",
   "trigger_price_left_zone",
   "stale_m1_trigger_ignored",
   "entry_contract_satisfied",
@@ -3424,6 +3557,10 @@ async def _handle_event(
       intent_id = f"strategy:{routed_match.match_id}"
       intent_matches[intent_id] = routed_match
       group_id = _strategy_group_id(routed_match)
+      tradable = bool(spot is not None and spot.fresh)
+      if tradable:
+        ltf_ready = await _ltf_entry_executable(client, routed_match, spot, symbol, execution_inst)
+        tradable = ltf_ready if ltf_ready is not None else _execution_quote_access(routed_match, spot, symbol, execution_inst)[1]
       intent = execution_intent_for_match(
         routed_match,
         symbol=symbol,
@@ -3433,13 +3570,7 @@ async def _handle_event(
         # Only an intent whose executable quote is inside its entry contract can
         # publish this cycle; the rest merely wait for a retest and must not
         # create a BUY-vs-SELL conflict with one that can.
-        executable_now=bool(
-          spot is not None
-          and spot.fresh
-          and _execution_quote_access(
-            routed_match, spot, symbol, execution_inst,
-          )[1]
-        ),
+        executable_now=bool(tradable),
       )
       intents.append(intent)
       intent_subjects[intent_id] = routed_match

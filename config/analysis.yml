@@ -323,7 +323,12 @@ analysis:
       # v16 (PR-MATH1, owner rule 17 Dec 2026): the entry slice of a wide zone is max(entry_max_width_atr x the structure frame's simple ATR, entry_max_width_spread_multiple x calibrated spread), no longer the
       # instrument's fixed entry_max_width_price. entry_max_width_atr = fvg_width_cap k=0.87 (noise_calibration 17 Dec 2026, docs/research/math1/report.md, pool ALL, simple-ATR variant, n=20990; the
       # report's Wilder-variant 90% interval is 0.83-0.85). Rollback: none by config alone (the price_scale key is no longer read here); see the PR.
-      version: v16
+      # v17 (PR-SD1, docs/strategies/supply-demand-tap.md): publish_on: tap. The zone is published on the closed M5 bar that FIRST returns to its proximal edge; no
+      # candle of the zone's frame confirms it (the Algo Bot waits for a lower-timeframe change of character, execution.ltf_choch_entry). Conditions: the departure broke the
+      # last opposite swing (BOS or CHoCH), first return only (maximum_zone_touches: 0), the context frame (H1 for M5/M15 zones, H4 for H1) has the zone in premium (PDPosition >= 0.5)
+      # and trends down or holds it inside its own fresh supply zone, an M5 zone lies inside a fresh M15/H1 zone, and minimum_target_r x the stop distance is free in front.
+      # Rollback: publish_on: confirmation, maximum_zone_touches: 2, minimum_target_r: 1.0.
+      version: v17
       entry_max_width_atr: 0.87
       entry_max_width_spread_multiple: 1.0
       enabled: true
@@ -362,9 +367,8 @@ analysis:
       base_max_candle_atr: 1.5
       minimum_zone_atr: 0.2
       strong_departure_atr: 2.0
-      # A zone already touched more than this many times is spent and does not publish (0 = no limit). 2026-10 replay, dev and out-of-sample halves: supply
-      # setups on zones touched 3+ times averaged -0.06R / -0.21R, fresher zones +0.04R / +0.12R (hypothetical; docs/strategies/supply.md).
-      maximum_zone_touches: 2
+      # publish_on: tap: how many EARLIER returns a zone may have taken and still publish (0: only the first return trades). Under publish_on: confirmation 0 means no limit.
+      maximum_zone_touches: 0
       # A zone wider than this share of its frame's ATR is a region, not a zone; a wider entry band is clipped to its proximal slice (entry_max_width_price,
       # replaced per instrument by the engine).
       maximum_zone_atr: 3.0
@@ -376,7 +380,9 @@ analysis:
       invalidation_buffer_atr: 0.5
       # Room: the nearest opposing obstacle below the entry (unbroken causal fractal pivots of obstacle_pivot_bars on the structure frame (M15/H1) only, never M5, and the low of
       # the departure) must be at least minimum_target_r x risk away, otherwise no_target_room; with nothing in the way the target is fallback_target_r x risk.
-      minimum_target_r: 1.0
+      # publish_on: tap: the risk here is the stop the Algo Bot will place (stop_envelope.max_pips where the instrument has a cap, else room_risk_pips), measured from the
+      # assumed fill, one stop distance beyond the structural stop.
+      minimum_target_r: 2.0
       fallback_target_r: 2.0
       obstacle_pivot_bars: 2
       # The zone score (how much evidence sits under a zone) is owned here. A zone in the premium half of its structure frame's dealing range earns
@@ -387,6 +393,14 @@ analysis:
       confluence_floor: 2
       fibonacci_enabled: true
       expiry_hours: 24.0
+      # PR-SD1 (see version note above).
+      publish_on: tap
+      require_departure_break: true
+      require_htf_location: true
+      require_htf_trend_or_nesting: true
+      m5_requires_parent_zone: true
+      # The fixed execution stop of an instrument with no structural cap (XAU: execution.entry_risk.fixed_stop_pips).
+      room_risk_pips: 60
     demand:
       # v8 (docs/strategies/demand.md): self-contained, BUY only. A zone is found on M15/H1 (the range of the candles before a strong upward departure), M5
       # confirms and executes, and an entry with no room to the nearest opposing structure is refused (counted as strategy_refused{strategy="demand"}). The
@@ -400,7 +414,12 @@ analysis:
       # v14 (PR-MATH1, owner rule 17 Dec 2026): the entry slice of a wide zone is max(entry_max_width_atr x the structure frame's simple ATR, entry_max_width_spread_multiple x calibrated spread), no longer the
       # instrument's fixed entry_max_width_price. entry_max_width_atr = fvg_width_cap k=0.87 (noise_calibration 17 Dec 2026, docs/research/math1/report.md, pool ALL, simple-ATR variant, n=20990; the
       # report's Wilder-variant 90% interval is 0.83-0.85). Rollback: none by config alone (the price_scale key is no longer read here); see the PR.
-      version: v14
+      # v15 (PR-SD1, docs/strategies/supply-demand-tap.md): publish_on: tap. The zone is published on the closed M5 bar that FIRST returns to its proximal edge; no
+      # candle of the zone's frame confirms it (the Algo Bot waits for a lower-timeframe change of character, execution.ltf_choch_entry). Conditions: the departure broke the
+      # last opposite swing (BOS or CHoCH), first return only (maximum_zone_touches: 0), the context frame (H1 for M5/M15 zones, H4 for H1) has the zone in discount (PDPosition <= 0.5)
+      # and trends up or holds it inside its own fresh demand zone, an M5 zone lies inside a fresh M15/H1 zone, and minimum_target_r x the stop distance is free in front.
+      # Rollback: publish_on: confirmation, maximum_zone_touches: 2, minimum_target_r: 1.0.
+      version: v15
       entry_max_width_atr: 0.87
       entry_max_width_spread_multiple: 1.0
       enabled: true
@@ -439,9 +458,8 @@ analysis:
       base_max_candle_atr: 1.5
       minimum_zone_atr: 0.2
       strong_departure_atr: 2.0
-      # A zone already touched more than this many times is spent and does not publish (0 = no limit). 2026-10 replay, dev and out-of-sample halves: demand
-      # setups on zones touched 3+ times averaged -0.31R / -0.39R against -0.08R / -0.22R on zones touched at most once (docs/strategies/demand.md).
-      maximum_zone_touches: 2
+      # publish_on: tap: how many EARLIER returns a zone may have taken and still publish (0: only the first return trades). Under publish_on: confirmation 0 means no limit.
+      maximum_zone_touches: 0
       # A zone wider than this share of its frame's ATR is a region, not a zone; a wider entry band is clipped to its proximal slice (entry_max_width_price,
       # replaced per instrument by the engine).
       maximum_zone_atr: 3.0
@@ -453,7 +471,9 @@ analysis:
       invalidation_buffer_atr: 0.5
       # Room: the nearest opposing obstacle above the entry (unbroken causal fractal pivots of obstacle_pivot_bars on the structure frame (M15/H1) only, never M5, and the high of
       # the departure) must be at least minimum_target_r x risk away, otherwise no_target_room; with nothing in the way the target is fallback_target_r x risk.
-      minimum_target_r: 1.0
+      # publish_on: tap: the risk here is the stop the Algo Bot will place (stop_envelope.max_pips where the instrument has a cap, else room_risk_pips), measured from the
+      # assumed fill, one stop distance beyond the structural stop.
+      minimum_target_r: 2.0
       fallback_target_r: 2.0
       obstacle_pivot_bars: 2
       # The zone score (how much evidence sits under a zone) is owned here. A zone in the discount half of its structure frame's dealing range earns
@@ -464,6 +484,14 @@ analysis:
       confluence_floor: 2
       fibonacci_enabled: true
       expiry_hours: 24.0
+      # PR-SD1 (see version note above).
+      publish_on: tap
+      require_departure_break: true
+      require_htf_location: true
+      require_htf_trend_or_nesting: true
+      m5_requires_parent_zone: true
+      # The fixed execution stop of an instrument with no structural cap (XAU: execution.entry_risk.fixed_stop_pips).
+      room_risk_pips: 60
     order_block:
       # v10 (docs/strategies/order_block.md): self-contained. A block is found on M15/H1 (a displacement leg that broke structure, the body of the last opposite
       # candle before it), M5 confirms and executes, and an entry with no room to the nearest opposing structure is refused (counted as

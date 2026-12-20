@@ -57,7 +57,16 @@ func (s *Strategy) candidate(ctx candidateContext, d *decision) (opportunity.Can
 	formedAt, confirmedAt := conf.TouchTime, conf.ConfirmationTime
 	setupKey := fmt.Sprintf("zone:%s:rejection:%d:%d", d.id, conf.TouchTime, conf.ConfirmationTime)
 	evidence := []string{zoneEvidence}
-	if conf.Type != "" { // the confirmation evidence is published only when a confirming candle showed it
+	if d.tap {
+		setupKey = fmt.Sprintf("zone:%s:tap:%d", d.id, conf.TouchTime)
+		evidence = append(evidence, tapEvidence)
+		if d.departure != "" && d.departure != "none" {
+			evidence = append(evidence, "departure_break_"+d.departure)
+		}
+		if d.nested {
+			evidence = append(evidence, htfNestedEvidence)
+		}
+	} else if conf.Type != "" { // the confirmation evidence is published only when a confirming candle showed it
 		evidence = append(evidence, confirmedEvidence)
 	} else {
 		evidence = append(evidence, strategyutil.CandleConfirmationOptionalEvidence)
@@ -98,7 +107,7 @@ func (s *Strategy) candidate(ctx candidateContext, d *decision) (opportunity.Can
 	candidate.Structure = s.structureZone(d, structLow, structHigh)
 	candidate.Structure.Swing = zoneSwing(d)
 	candidate.EntryPlan = entryPlan(d)
-	if conf.Type != "" {
+	if conf.Type != "" || d.tap { // a tap carries the tap bar as its touch and confirmation, with no pattern
 		candidate.Reaction = &opportunity.ReactionConfirmation{
 			ZoneID: d.id, TouchBarTime: conf.TouchTime, ConfirmationBarTime: conf.ConfirmationTime, ReactionType: "rejection", Pattern: conf.Type,
 		}

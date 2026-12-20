@@ -1,5 +1,7 @@
 # Supply (supply v15)
 
+> **PR-SD1 (v17, `publish_on: tap`):** this strategy now publishes on the first return to the zone, with higher-frame conditions, and the Algo Bot enters on a lower-timeframe CHoCH: [supply-demand-tap.md](supply-demand-tap.md). What follows about confirmation, touches, room and the premium/discount score describes `publish_on: confirmation` (the rollback).
+
 > **PR-MATH1 (17 Dec 2026, supply v16):** every threshold on this page that was a fixed pip number (`*_pips`, `entry_max_width_price`, `typical_spread_pips`) is now `max(<name>_atr x ATR, <name>_spread_multiple x spread)`, the ATR multiple measured on market noise. The keys and values are in [thresholds](../research/math1/thresholds.md), the study in [report](../research/math1/report.md), and what the change did to the candidates in [replay](../research/math1/replay.md). Where a formula below still names a `*_pips` key, read the `*_atr` / `*_spread_multiple` pair that replaced it.
 
 

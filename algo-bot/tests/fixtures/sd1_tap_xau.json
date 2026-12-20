@@ -1,0 +1,546 @@
+{
+ "_comment": "Real PR-SD1 tap envelopes from the branch's replay of 1 Sep - 18 Dec 2026 (XAU, M15 zones). Market data only.",
+ "BUY": {
+  "event_id": "replay-opp_d34a4eff554c7aae1706088b3b2e5babff871f55181a5fdf24461b1a5c2b8e53",
+  "event_type": "analysis.opportunity.v1",
+  "event_version": 1,
+  "occurred_at": 1788513000,
+  "produced_at": 1788513000,
+  "producer": "apexvoid-analysis-engine",
+  "correlation_id": "replay-opp_d34a4eff554c7aae1706088b3b2e5babff871f55181a5fdf24461b1a5c2b8e53",
+  "config_version": 3,
+  "config_fingerprint": "991d0276b06f2395ee3a775b14082b85b3ce69f5ff2107e02c11c44bf8c9f5c2",
+  "payload": {
+   "id": "opp_d34a4eff554c7aae1706088b3b2e5babff871f55181a5fdf24461b1a5c2b8e53",
+   "strategy": "demand",
+   "symbol": "XAU",
+   "timeframe": "M5",
+   "structure_timeframe": "M15",
+   "structure": {
+    "timeframe": "M15",
+    "low": 4460.28,
+    "high": 4473.39,
+    "formed_at": 1788505200,
+    "swing": {
+     "zone_id": "technique:supply_demand:buy:1788505200@M15",
+     "major_swing_class": "MAJOR",
+     "zone_strength": "strong",
+     "swing_anchor_price": 4460.28,
+     "proximal_price": 4473.39,
+     "distal_price": 4460.28,
+     "swing_confirmed_at": 1788506100,
+     "base_formed_at": 1788505200,
+     "departure_confirmed_at": 1788507000,
+     "base_candles": 6,
+     "prominence_atr": 4.749348619072526,
+     "departure_atr": 3.454977840233537,
+     "efficiency": 0.7773237997957103,
+     "external": true,
+     "shift": "CHoCH"
+    }
+   },
+   "direction": "BUY",
+   "entry": {
+    "low": 4460.28,
+    "high": 4473.39
+   },
+   "invalidation": {
+    "price": 4458.33,
+    "label": "demand_zone_invalidated"
+   },
+   "targets": [
+    {
+     "price": {
+      "price": 4490.78,
+      "label": "nearest_opposing_structure"
+     }
+    }
+   ],
+   "evidence": [
+    {
+     "code": "m5_demand_zone_confirmed"
+    },
+    {
+     "code": "m5_demand_zone_tap"
+    },
+    {
+     "code": "departure_break_choch"
+    },
+    {
+     "code": "htf_context_nested"
+    },
+    {
+     "code": "htf_zone_m15"
+    },
+    {
+     "code": "m5_demand_zone_discount"
+    },
+    {
+     "code": "major_swing_major"
+    },
+    {
+     "code": "zone_strength_strong"
+    }
+   ],
+   "quality": {
+    "overall": 0.6502673251814357,
+    "components": {
+     "available_room_pips": 173.89999999999418,
+     "barrier_ahead": 1,
+     "barrier_room_pips": 1260.8567857142843,
+     "deep_entry_pips": 0,
+     "effective_risk_pips": 150.57563911914258,
+     "effective_room_r": 1.1549012909212775,
+     "entry_chase_atr": 0,
+     "entry_favourable_depth_atr": 0.8497795578755865,
+     "execution_atr_available": 1,
+     "pd_position": 0.2592446114297097,
+     "quality_model_version": 4,
+     "reaction_confirmed": 0,
+     "room_limited_by_barrier": 0,
+     "room_r": 4.40792731865228,
+     "room_reward_risk": 1.1549012909212775,
+     "room_structural": 1,
+     "score_displacement_efficiency": 0.9433094994892757,
+     "score_entry_location": 1,
+     "score_rejection": 0,
+     "score_room": 0.07745064546063873,
+     "score_structure": 0.3,
+     "score_structure_shift": 1,
+     "score_swing_significance": 0.5733310173122721,
+     "score_zone_departure": 1,
+     "score_zone_freshness": 1,
+     "score_zone_precision": 0.6085820895521701,
+     "structural_risk_pips": 150.57563911914258,
+     "structure_atr_available": 1,
+     "structure_shift_kind": 1,
+     "swing_approach_atr": 4.079989577905224,
+     "swing_class": 2,
+     "swing_prominence_atr": 4.749348619072526,
+     "target_room_pips": 173.89999999999418,
+     "threshold_entry_width_cap_atr": 0.8700000000000001,
+     "threshold_entry_width_cap_pips": 61.35364285714315,
+     "zone_departure_atr": 3.454977840233537,
+     "zone_strength": 2,
+     "zone_touches": 0,
+     "zone_width_atr": 2.28283582089566
+    }
+   },
+   "algorithm_version": {
+    "structure": "v2",
+    "liquidity": "v1"
+   },
+   "formed_at": 1788513000,
+   "created_at": 1788513000,
+   "expires_at": 1788599400,
+   "technical_context": {
+    "atr": 3.5621428571429794,
+    "reference_price": 4470.08,
+    "reference_time": 1788513000,
+    "bias": {
+     "direction": "SELL",
+     "layer": "internal"
+    },
+    "higher_timeframes": [
+     {
+      "timeframe": "H1",
+      "direction": "BUY",
+      "layer": "internal",
+      "reference_time": 1788508800
+     },
+     {
+      "timeframe": "M15",
+      "direction": "SELL",
+      "layer": "micro",
+      "reference_time": 1788512400
+     }
+    ],
+    "confirmation": {
+     "zone_id": "technique:supply_demand:buy:1788505200@M15",
+     "touch_bar_time": 1788513000,
+     "confirmation_bar_time": 1788513000,
+     "reaction_type": "rejection"
+    },
+    "candle_evidence": {
+     "version": 2,
+     "direction": "BUY",
+     "displacement": {
+      "score": 0.4,
+      "patterns": [
+       "strong_reclaim"
+      ],
+      "body_atr": 1.4064567876478975,
+      "range_atr": 1.6928012833368011,
+      "body_dominance": 0,
+      "close_location": 0.16749585406303624,
+      "reclaim": true,
+      "reclaim_depth_atr": 2.7511529977942217,
+      "engulfing": false
+     },
+     "indecision": {
+      "doji": false,
+      "spinning_top": false,
+      "inside_bar": false,
+      "body_fraction": 0.8308457711442245,
+      "compression_score": 0
+     },
+     "base_score": 0.4,
+     "synergy_bonus": 0,
+     "final_score": 0.4,
+     "primary_pattern": "strong_reclaim",
+     "all_patterns": [
+      "strong_reclaim"
+     ]
+    },
+    "mad": {
+     "version": 3,
+     "phase": "expand",
+     "confidence": 0.4,
+     "affinity": 0,
+     "direction": "SELL",
+     "sweep_side": "high",
+     "reclaim": true,
+     "range_quality_atr": 7.548826950070016,
+     "displacement_atr": 1.3531181070782756,
+     "acceptance_closes": 0,
+     "sweep_penetration_atr": 0.848698572628003,
+     "reclaim_depth_atr": 0.5665675586389003,
+     "reason_code": "asia_sweep_reclaim_expansion",
+     "timeframe": "M5",
+     "active": true,
+     "observed_at": 1788513000,
+     "range": {
+      "id": "asia:1788472800",
+      "kind": "asia",
+      "timeframe": "M5",
+      "high": 4487.17,
+      "low": 4460.28,
+      "formed_from": 1788472800,
+      "sealed_at": 1788505200,
+      "bar_count": 108,
+      "expected_bars": 108
+     },
+     "sequence": {
+      "id": "asia:1788472800:high:1788507900",
+      "status": "complete",
+      "stages": [
+       "range",
+       "sweep",
+       "reclaim",
+       "expansion"
+      ],
+      "direction": "SELL",
+      "sweep_side": "high",
+      "swept_level": 4487.17,
+      "sweep_at": 1788507900,
+      "reclaim_at": 1788508200,
+      "sweep_penetration_atr": 0.848698572628003,
+      "reclaim_depth_atr": 0.5665675586389003,
+      "expansion_direction": "SELL",
+      "expansion_basis": "displacement",
+      "expansion_started_at": 1788508500,
+      "expansion_confirmed_at": 1788510900,
+      "expansion_strength": 0.4
+     },
+     "relation": "irrelevant",
+     "relation_reasons": [
+      "strategy_not_amd_relevant"
+     ]
+    },
+    "confluence": {
+     "version": "v1",
+     "selected_stars": 3,
+     "v1_stars": 3,
+     "v2_stars": 1,
+     "v2_raw": 6.938775510204081,
+     "raw_factor_score": 4,
+     "zone_quality_score": 2.938775510204082,
+     "mad_bonus": 0,
+     "factors": {
+      "htf_aligned": true,
+      "touches": 0,
+      "wick_rejection": false,
+      "displacement_grade": false,
+      "session_context": false,
+      "structural_agreement": false,
+      "fib_touch": false,
+      "choch": false
+     }
+    }
+   },
+   "stop_envelope": {
+    "floor_pips": 50,
+    "cap_pips": 70,
+    "desired_minimum_pips": 50,
+    "source": "strategy_default"
+   }
+  }
+ },
+ "SELL": {
+  "event_id": "replay-opp_8cd5fe70ac70cacdf81239b71143c969a08fd710fbbe5b402caaaa23cbb0044b",
+  "event_type": "analysis.opportunity.v1",
+  "event_version": 1,
+  "occurred_at": 1789647300,
+  "produced_at": 1789647300,
+  "producer": "apexvoid-analysis-engine",
+  "correlation_id": "replay-opp_8cd5fe70ac70cacdf81239b71143c969a08fd710fbbe5b402caaaa23cbb0044b",
+  "config_version": 3,
+  "config_fingerprint": "991d0276b06f2395ee3a775b14082b85b3ce69f5ff2107e02c11c44bf8c9f5c2",
+  "payload": {
+   "id": "opp_8cd5fe70ac70cacdf81239b71143c969a08fd710fbbe5b402caaaa23cbb0044b",
+   "strategy": "supply",
+   "symbol": "XAU",
+   "timeframe": "M5",
+   "structure_timeframe": "M15",
+   "structure": {
+    "timeframe": "M15",
+    "low": 4359.74,
+    "high": 4367.49,
+    "formed_at": 1789581600,
+    "swing": {
+     "zone_id": "technique:supply_demand:sell:1789581600@M15",
+     "major_swing_class": "INTERMEDIATE",
+     "zone_strength": "moderate",
+     "swing_anchor_price": 4367.49,
+     "proximal_price": 4359.74,
+     "distal_price": 4367.49,
+     "swing_confirmed_at": 1789583400,
+     "base_formed_at": 1789581600,
+     "departure_confirmed_at": 1789581600,
+     "base_candles": 1,
+     "prominence_atr": 8.603538586893286,
+     "departure_atr": 4.014550110580808,
+     "efficiency": 0.8276499244078572,
+     "external": true
+    }
+   },
+   "direction": "SELL",
+   "entry": {
+    "low": 4359.74,
+    "high": 4367.49
+   },
+   "invalidation": {
+    "price": 4370.82,
+    "label": "supply_zone_invalidated"
+   },
+   "targets": [
+    {
+     "price": {
+      "price": 4323.48,
+      "label": "nearest_opposing_structure"
+     }
+    }
+   ],
+   "evidence": [
+    {
+     "code": "m5_supply_zone_confirmed"
+    },
+    {
+     "code": "m5_supply_zone_tap"
+    },
+    {
+     "code": "departure_break_bos"
+    },
+    {
+     "code": "htf_context_nested"
+    },
+    {
+     "code": "htf_zone_m15"
+    },
+    {
+     "code": "m5_supply_zone_premium"
+    },
+    {
+     "code": "major_swing_intermediate"
+    },
+    {
+     "code": "zone_strength_moderate"
+    }
+   ],
+   "quality": {
+    "overall": 0.6550329155834914,
+    "components": {
+     "available_room_pips": 362.6000000000022,
+     "barrier_ahead": 1,
+     "barrier_room_pips": 449.22392857142825,
+     "deep_entry_pips": 0,
+     "effective_risk_pips": 110.74278861359744,
+     "effective_room_r": 3.274253832140549,
+     "entry_chase_atr": 0,
+     "entry_favourable_depth_atr": 0.8904186812984579,
+     "execution_atr_available": 1,
+     "pd_position": 0.8927403531720011,
+     "quality_model_version": 4,
+     "reaction_confirmed": 0,
+     "room_limited_by_barrier": 0,
+     "room_r": 6.889046476893327,
+     "room_reward_risk": 3.274253832140549,
+     "room_structural": 1,
+     "score_displacement_efficiency": 1,
+     "score_entry_location": 1,
+     "score_rejection": 0,
+     "score_room": 1,
+     "score_structure": 0.1,
+     "score_structure_shift": 0,
+     "score_swing_significance": 0.45032915583491445,
+     "score_zone_departure": 1,
+     "score_zone_freshness": 1,
+     "score_zone_precision": 1,
+     "structural_risk_pips": 110.74278861359744,
+     "structure_atr_available": 1,
+     "structure_shift_kind": 0,
+     "swing_approach_atr": 3.526481201257115,
+     "swing_class": 1,
+     "swing_prominence_atr": 8.603538586893286,
+     "target_room_pips": 362.6000000000022,
+     "threshold_entry_width_cap_atr": 0.87,
+     "threshold_entry_width_cap_pips": 84.60128571428592,
+     "zone_departure_atr": 4.014550110580808,
+     "zone_strength": 1,
+     "zone_touches": 0,
+     "zone_width_atr": 0.631474799208475
+    }
+   },
+   "algorithm_version": {
+    "structure": "v2",
+    "liquidity": "v1"
+   },
+   "formed_at": 1789647300,
+   "created_at": 1789647300,
+   "expires_at": 1789733700,
+   "technical_context": {
+    "atr": 7.450714285714249,
+    "reference_price": 4365.66,
+    "reference_time": 1789647300,
+    "bias": {
+     "direction": "BUY",
+     "layer": "intermediate"
+    },
+    "higher_timeframes": [
+     {
+      "timeframe": "H1",
+      "direction": "BUY",
+      "layer": "intermediate",
+      "reference_time": 1789642800
+     },
+     {
+      "timeframe": "M15",
+      "direction": "SELL",
+      "layer": "intermediate",
+      "reference_time": 1789646400
+     }
+    ],
+    "confirmation": {
+     "zone_id": "technique:supply_demand:sell:1789581600@M15",
+     "touch_bar_time": 1789647300,
+     "confirmation_bar_time": 1789647300,
+     "reaction_type": "rejection"
+    },
+    "candle_evidence": {
+     "version": 2,
+     "direction": "SELL",
+     "displacement": {
+      "score": 0.4,
+      "patterns": [
+       "strong_reclaim"
+      ],
+      "body_atr": 1.4763685169207243,
+      "range_atr": 1.723324705205665,
+      "body_dominance": 0,
+      "close_location": 0.9501557632398504,
+      "reclaim": true,
+      "reclaim_depth_atr": 0.24561403508771074,
+      "engulfing": false
+     },
+     "indecision": {
+      "doji": false,
+      "spinning_top": false,
+      "inside_bar": false,
+      "body_fraction": 0.8566978193146321,
+      "compression_score": 0
+     },
+     "base_score": 0.4,
+     "synergy_bonus": 0,
+     "final_score": 0.4,
+     "primary_pattern": "strong_reclaim",
+     "all_patterns": [
+      "strong_reclaim"
+     ]
+    },
+    "mad": {
+     "version": 3,
+     "phase": "unclear",
+     "confidence": 0,
+     "affinity": 0,
+     "direction": "BUY",
+     "reclaim": false,
+     "range_quality_atr": 8.129421915444349,
+     "break_distance_atr": 6.379254146294696,
+     "displacement_atr": 3.3513565334100783,
+     "acceptance_closes": 19,
+     "reason_code": "expansion_failed_back_inside",
+     "timeframe": "M5",
+     "active": false,
+     "observed_at": 1789647300,
+     "range": {
+      "id": "asia:1789596000",
+      "kind": "asia",
+      "timeframe": "M5",
+      "high": 4318.13,
+      "low": 4257.56,
+      "formed_from": 1789596000,
+      "sealed_at": 1789628400,
+      "bar_count": 108,
+      "expected_bars": 108
+     },
+     "sequence": {
+      "id": "asia:1789596000:expansion:BUY:1789629000",
+      "status": "invalidated",
+      "stages": [
+       "range",
+       "expansion"
+      ],
+      "direction": "BUY",
+      "expansion_direction": "BUY",
+      "expansion_basis": "break_accepted",
+      "expansion_started_at": 1789629000,
+      "expansion_confirmed_at": 1789629300,
+      "expansion_strength": 0.9,
+      "invalidation_reason": "expansion_failed_back_inside",
+      "note": "sweep_accepted_beyond_level"
+     },
+     "relation": "irrelevant",
+     "relation_reasons": [
+      "strategy_not_amd_relevant"
+     ]
+    },
+    "confluence": {
+     "version": "v1",
+     "selected_stars": 3,
+     "v1_stars": 3,
+     "v2_stars": 1,
+     "v2_raw": 3.020408163265306,
+     "raw_factor_score": 0,
+     "zone_quality_score": 3.020408163265306,
+     "mad_bonus": 0,
+     "factors": {
+      "htf_aligned": false,
+      "touches": 0,
+      "wick_rejection": false,
+      "displacement_grade": false,
+      "session_context": false,
+      "structural_agreement": false,
+      "fib_touch": false,
+      "choch": false
+     }
+    }
+   },
+   "stop_envelope": {
+    "floor_pips": 50,
+    "cap_pips": 70,
+    "desired_minimum_pips": 50,
+    "source": "strategy_default"
+   }
+  }
+ }
+}

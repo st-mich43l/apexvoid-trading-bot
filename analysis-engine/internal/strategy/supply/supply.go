@@ -19,7 +19,7 @@ import (
 )
 
 const ID strategy.StrategyID = "supply"
-const Version = "v16"
+const Version = "v17"
 
 const (
 	structureVersion = "v2"
@@ -80,7 +80,11 @@ func (s *Strategy) Evaluate(ctx *context.MarketContext) []opportunity.Candidate 
 		higher = append(higher, held...)
 		instances = append(instances, bind(tf, frameContext.Legacy.Bars, base.frame.Bars, found, s.cfg.BindWithinExecutionWindow)...)
 	}
-	d := s.best(base, instances, func(in instance, reason string) {
+	decide := s.best
+	if s.cfg.PublishOn == publishOnTap {
+		decide = s.bestTap
+	}
+	d := decide(base, instances, func(in instance, reason string) {
 		refusals[strategy.Refusal{Reason: reason, Timeframe: in.Timeframe}]++
 	})
 	if d == nil {

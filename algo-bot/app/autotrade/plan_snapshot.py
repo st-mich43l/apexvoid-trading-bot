@@ -29,6 +29,9 @@ _ADMISSION_FIELDS = (
   "confirmation_age_seconds_at_publish", "reaction_freshness_max_minutes", "risk_tier", "risk_multiplier", "day_brake",
   # PR-SL60: the fixed-stop geometry of the plan (case, structural stop S, level L, noise buffer, the entry's shift beyond Go's zone).
   "sl60_case", "sl60_live_state", "structural_stop_price", "level_price", "noise_buffer_pips", "entry_shift_beyond_zone_pips", "fixed_stop_pips",
+  # PR-SD1/SD1b: the tap, the zone, the broken lower-timeframe swing, the reaction extreme, its buffer and stop, and the order of an LTF CHoCH entry.
+  "sd_tap_ts", "sd_ltf", "sd_zone_proximal", "sd_zone_distal", "sd_choch_bar_ts", "sd_choch_close", "sd_broken_swing", "sd_reaction_extreme", "sd_buffer",
+  "sd_ltf_stop", "sd_entry_type", "sd_entry_price",
 )
 
 

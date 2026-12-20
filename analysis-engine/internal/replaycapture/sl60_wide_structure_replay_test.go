@@ -24,7 +24,7 @@ func TestSL60PublishesTheWideXAUStructuresTheCapRefused(t *testing.T) {
 		opts := replaycapture.Options{DisabledStrategies: off}
 		opts.StrategyParameters = map[string]map[string]any{}
 		for _, id := range s1Strategies {
-			opts.StrategyParameters[id] = mechanismParams(t, capture, id, nil)
+			opts.StrategyParameters[id] = mechanismParams(t, capture, id, s1Params(id, nil))
 		}
 		if refuseWide {
 			opts.RefuseWideStops, opts.RefuseWideDeepEntryMinimumWidthPips = true, 30
