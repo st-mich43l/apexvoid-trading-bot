@@ -276,7 +276,7 @@ def confirmation_policy_for(match: Any) -> ConfirmationPolicy:
   # not a legacy zone-rejection shape. Execution still owns quote, spread,
   # expiry, invalidation, exposure and order checks below.
   if ltf_choch.applies(match, ltf_choch.entry_settings(runtime_config)):
-    # PR-SD1: a tapped supply/demand zone is never bought on the touch; a lower-timeframe change of character inside the entry window owns the entry.
+    # PR-SD1: a tapped supply/demand zone is never bought on the touch; a lower-timeframe change of character out of the zone owns the entry.
     return ConfirmationPolicy(
       m5_authoritative=False,
       m1_required_on_retest=True,

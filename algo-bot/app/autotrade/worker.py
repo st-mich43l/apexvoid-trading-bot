@@ -1040,15 +1040,19 @@ async def _persist_v8_confirmation_phase(
   )
 
 
-def _ltf_window_executable(match: StrategyMatch, spot: AutoTradeSpot, symbol: str, inst: Any) -> bool | None:
-  """PR-SD1: whether a tapped zone's executable quote sits in its entry window now; None for any other match."""
+async def _ltf_entry_executable(client: Any, match: StrategyMatch, spot: AutoTradeSpot, symbol: str, inst: Any) -> bool | None:
+  """PR-SD1: whether a tapped zone's lower-timeframe CHoCH can be entered now; None for any other match. Reads only: the outcome is recorded by ``_ltf_choch_trigger``."""
   settings = ltf_choch.entry_settings(inst)
-  if not ltf_choch.applies(match, settings) or match.go_invalidation_price is None:
+  if not ltf_choch.applies(match, settings):
     return None
-  near, far = ltf_choch.window_pips(inst, settings)
-  sign = 1.0 if str(match.direction).upper() == "BUY" else -1.0
-  beyond = sign * (float(_executable_spot_price(spot, match.direction)) - float(match.go_invalidation_price)) / units.pip_size(symbol)
-  return near - 1e-9 <= beyond <= far + 1e-9
+  try:
+    step = await ltf_choch.advance(
+      client, symbol, match, settings, inst, pip=units.pip_size(symbol), quote=float(_executable_spot_price(spot, match.direction)),
+      now=int(datetime.now(timezone.utc).timestamp()),
+    )
+  except (ltf_choch.LtfChochConfigError, TypeError, ValueError):
+    return False
+  return step.outcome == ltf_choch.ENTERED
 
 
 def _execution_quote_access(
@@ -1164,7 +1168,7 @@ async def _ltf_choch_trigger(
         last_evaluated_m1_ts=step.verdict.last_bar_ts,
       ),
       reason_code=ltf_choch.WAITING_REASON,
-      message=f"zone tapped; waiting for an {step.ltf} change of character between {step.window_low:.5f} and {step.window_high:.5f}",
+      message=f"zone tapped; waiting for an {step.ltf} change of character out of the zone",
       evidence=evidence,
       status="waiting",
     )
@@ -1177,8 +1181,9 @@ async def _ltf_choch_trigger(
     state = EXPIRED if expired else INVALIDATED
     message = {
       ltf_choch.EXPIRED_NO_CHOCH: f"no {step.ltf} change of character in time after the tap",
-      ltf_choch.OUTSIDE_WINDOW: f"the {step.ltf} change of character closed beyond the entry window; not chased",
-      ltf_choch.ZONE_FAILED: f"an {step.ltf} bar closed beyond the structural stop; the zone failed",
+      ltf_choch.TOO_WIDE: f"the {step.ltf} change of character closed more than {step.stop_pips:g} pips from its reaction; not chased",
+      ltf_choch.OUTSIDE_ZONE: f"the {step.ltf} change of character did not start inside the zone",
+      ltf_choch.ZONE_FAILED: f"an {step.ltf} bar closed beyond the zone's distal edge; the zone failed",
     }[step.outcome]
     try:
       await transition_setup(client, setup_id, state, reason_code=step.outcome)
@@ -1203,13 +1208,13 @@ async def _ltf_choch_trigger(
       trigger_bar_ts=bar_ts, trigger_pattern="ltf_choch", trigger_source=source, trigger_consumed=True,
     ),
     reason_code="ltf_choch_triggered",
-    message=f"{step.ltf} change of character inside the entry window",
+    message=f"{step.ltf} change of character out of the zone",
     evidence=evidence,
     status="checking",
   )
   confirmation = ExecutionConfirmation(
     source=source, pattern="ltf_choch", bar_ts=bar_ts, wick_extreme=None, zone_episode_id=episode_id,
-    message=f"{step.ltf} change of character inside the entry window",
+    message=f"{step.ltf} change of character out of the zone",
   )
   return confirmation, step
 
@@ -1419,7 +1424,7 @@ async def _publish_trade_plan_v8(
     return None
 
   # PR-SD1: a tapped supply/demand zone has its own expiry and failure rules (app.autotrade.ltf_choch): the F1 expiry and the quote-beyond-structure cancel below are not
-  # applied while it waits; a CLOSE beyond S on the lower timeframe ends it there.
+  # applied while it waits; a CLOSE beyond the zone's distal edge on the lower timeframe ends it there.
   ltf_settings = ltf_choch.entry_settings(inst)
   ltf_entry = ltf_choch.applies(match, ltf_settings)
   ltf_step: ltf_choch.Step | None = None
@@ -2004,8 +2009,8 @@ async def _publish_trade_plan_v8(
   entry_reference = _executable_spot_price(spot, match.direction)
   execution_match = match
   if ltf_step is not None:
-    # One market order at the CHoCH close; every check below judges that price, and the stop is the window's far distance from it.
-    execution_match = replace(match, entry_low=float(entry_reference), entry_high=float(entry_reference), ltf_choch_stop_pips=ltf_step.far_pips)
+    # One market order at the CHoCH close; every check below judges that price, and the stop is the configured distance from it (at or beyond the reaction's stop).
+    execution_match = replace(match, entry_low=float(entry_reference), entry_high=float(entry_reference), ltf_choch_stop_pips=ltf_step.stop_pips)
   if (
     isinstance(getattr(match, "trendline_v2", None), dict)
     and str(match.trendline_v2.get("version", "")).casefold() == "v2"
@@ -3546,6 +3551,10 @@ async def _handle_event(
       intent_id = f"strategy:{routed_match.match_id}"
       intent_matches[intent_id] = routed_match
       group_id = _strategy_group_id(routed_match)
+      tradable = bool(spot is not None and spot.fresh)
+      if tradable:
+        ltf_ready = await _ltf_entry_executable(client, routed_match, spot, symbol, execution_inst)
+        tradable = ltf_ready if ltf_ready is not None else _execution_quote_access(routed_match, spot, symbol, execution_inst)[1]
       intent = execution_intent_for_match(
         routed_match,
         symbol=symbol,
@@ -3555,15 +3564,7 @@ async def _handle_event(
         # Only an intent whose executable quote is inside its entry contract can
         # publish this cycle; the rest merely wait for a retest and must not
         # create a BUY-vs-SELL conflict with one that can.
-        executable_now=bool(
-          spot is not None
-          and spot.fresh
-          and (
-            window
-            if (window := _ltf_window_executable(routed_match, spot, symbol, execution_inst)) is not None
-            else _execution_quote_access(routed_match, spot, symbol, execution_inst)[1]
-          )
-        ),
+        executable_now=bool(tradable),
       )
       intents.append(intent)
       intent_subjects[intent_id] = routed_match

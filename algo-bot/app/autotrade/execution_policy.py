@@ -806,7 +806,7 @@ def evaluate_execution_policy(
       risk_targeted_entry_pips = float(reaction_execution.stop_min_pips)
   route_plan = ExecutionRoutePlan(
     route=ROUTE_MARKET, planned_entry_price=quote, planned_leg_entry_prices=(quote,), entry_geometry="single",
-    routing_reason="lower-timeframe CHoCH inside the entry window", valid=True, immediate_market=True,
+    routing_reason="lower-timeframe CHoCH out of the tapped zone", valid=True, immediate_market=True,
   ) if ltf_entry else resolve_single_price_route(
     direction=direction,
     price=float(match.execution_price),

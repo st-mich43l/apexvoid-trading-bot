@@ -381,7 +381,7 @@ analysis:
       # Room: the nearest opposing obstacle below the entry (unbroken causal fractal pivots of obstacle_pivot_bars on the structure frame (M15/H1) only, never M5, and the low of
       # the departure) must be at least minimum_target_r x risk away, otherwise no_target_room; with nothing in the way the target is fallback_target_r x risk.
       # publish_on: tap: the risk here is the stop the Algo Bot will place (stop_envelope.max_pips where the instrument has a cap, else room_risk_pips), measured from the
-      # worst fill of the entry window, one stop distance beyond the structural stop.
+      # assumed fill, one stop distance beyond the structural stop.
       minimum_target_r: 2.0
       fallback_target_r: 2.0
       obstacle_pivot_bars: 2
@@ -472,7 +472,7 @@ analysis:
       # Room: the nearest opposing obstacle above the entry (unbroken causal fractal pivots of obstacle_pivot_bars on the structure frame (M15/H1) only, never M5, and the high of
       # the departure) must be at least minimum_target_r x risk away, otherwise no_target_room; with nothing in the way the target is fallback_target_r x risk.
       # publish_on: tap: the risk here is the stop the Algo Bot will place (stop_envelope.max_pips where the instrument has a cap, else room_risk_pips), measured from the
-      # worst fill of the entry window, one stop distance beyond the structural stop.
+      # assumed fill, one stop distance beyond the structural stop.
       minimum_target_r: 2.0
       fallback_target_r: 2.0
       obstacle_pivot_bars: 2

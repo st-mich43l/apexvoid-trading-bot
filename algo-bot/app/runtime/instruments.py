@@ -697,6 +697,11 @@ class EffectiveInstrument:
     return self._technical_targeting.get(strategy_key(strategy))
 
   @property
+  def calibrated_spread_pips(self) -> float:
+    """PR-MATH1: ``price_scale.calibrated_spread_pips``, the spread floor of a noise threshold."""
+    return float((self._raw.get("price_scale") or {}).get("calibrated_spread_pips") or 0.0)
+
+  @property
   def entry_zone_min_width_pips(self) -> float:
     """The narrowest entry zone a non-scalping opportunity may be planned from (``stop_envelope.min_entry_zone_width_pips``); 0 when the instrument has none."""
     envelope = self._raw.get("stop_envelope") or {}

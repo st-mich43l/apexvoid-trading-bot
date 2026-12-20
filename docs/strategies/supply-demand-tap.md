@@ -28,35 +28,66 @@ The engine publishes once per tap; the opportunity then lives until its own expi
 
 ## Entry (Algo Bot, `app/autotrade/ltf_choch.py`, `execution.ltf_choch_entry`)
 
-The tap is never bought.
+The tap is never bought. The stop is anchored to the lower-timeframe reaction, not to the zone (SD1b).
 
-- **Window**: S + 40 to S + 60 pips. An instrument without a fixed stop uses its stop envelope (min to max), e.g. EURUSD 12-20.
 - **Lower timeframe**: M1 for M5 and M15 zones, M5 for H1 zones. Closed bars only.
-- **Trigger**: after price has been inside the window (or deeper), a bar closes above the latest swing high (2 bars each side) formed since the tap, bullish, with a body of at least 0.6 of its range.
-- **Order**: one market order at that close. Stop exactly 60 pips (the window's far edge) from the fill, which is at or beyond S. No ladder, no risk leg, no SL60 case-b refit. Targets, break-even and sizing follow the existing rules for a 60-pip stop.
+- **Trigger**: a bar closes above the latest swing high (2 bars each side) formed since the tap, bullish, with a body of at least 0.6 of its range.
+- **R_L**, the reaction low: the lowest price from the tap to the trigger bar. It must lie inside the zone (not below the distal edge less the buffer, not above the proximal edge).
+- **S_ltf** = R_L less the noise buffer of the lower timeframe: `max(invalidation_buffer_atr x simple ATR(14), buffer_spread_multiple x calibrated spread)`.
+- **Fit**: the trigger's close, and the quote that fills, must be within the stop distance of S_ltf. The stop distance is 60 pips (`stop_pips`); an instrument without a fixed stop uses its stop envelope maximum (EURUSD 20).
+- **Order**: one market order at that close, stop exactly the stop distance from the fill, which is at or beyond S_ltf. No ladder, no risk leg, no SL60 case-b refit. Targets, break-even and sizing follow the existing rules for that stop.
+- **The zone** only gives the area and the invalidation.
 
 | Outcome (`sd_entry{outcome}`) | When | Setup |
 |---|---|---|
-| `entered` | the trigger closed inside the window | plan published; `sd_wait_seconds` adds tap close → publish |
-| `choch_outside_window` | the trigger closed, or the quote already is, beyond S + 60 | ended |
-| `zone_failed` | a lower-timeframe bar closed below S first | ended |
+| `entered` | the trigger passed every check | plan published; `sd_wait_seconds` adds tap close → publish |
+| `choch_reaction_too_wide` | the trigger's close, or the quote, is more than the stop distance from S_ltf | ended, not chased |
+| `reaction_outside_zone` | R_L is not inside the zone | ended |
+| `zone_failed` | a lower-timeframe bar closed below the distal edge less the buffer before a trigger | ended |
 | `expired_no_ltf_choch` | no trigger within `reaction_freshness.max_minutes` (60) of the tap close | expired |
 
-A trigger whose close is below the window waits for the next one. Only the latest closed bar can be traded: a trigger the bot did not see in time is not entered late. While waiting the setup is `IN_ZONE_WAITING_M1` (`waiting_ltf_choch`).
+Only the latest closed bar can be traded: a trigger the bot did not see in time is not entered late. While waiting the setup is `IN_ZONE_WAITING_M1` (`waiting_ltf_choch`).
 
-The plan records `confirmation_source: ltf_choch_m1` (or `_m5`), the trade card shows "LTF CHoCH M1", and the plan's audit record carries `sd_tap_ts`, `sd_ltf`, `sd_structural_stop`, `sd_window_low`, `sd_window_high`, `sd_choch_bar_ts`, `sd_choch_close`, `sd_broken_swing`, `sd_fill`.
+The plan records `confirmation_source: ltf_choch_m1` (or `_m5`), the trade card shows "LTF CHoCH M1", and the plan's audit record carries `sd_tap_ts`, `sd_ltf`, `sd_zone_proximal`, `sd_zone_distal`, `sd_choch_bar_ts`, `sd_choch_close`, `sd_broken_swing`, `sd_reaction_extreme`, `sd_buffer`, `sd_ltf_stop`, `sd_fill`.
 
 ## Configuration
 
 `analysis.strategies.{supply,demand}`: `publish_on: tap`, `require_departure_break`, `require_htf_location`, `require_htf_trend_or_nesting`, `m5_requires_parent_zone` (all true), `maximum_zone_touches: 0`, `minimum_target_r: 2.0`, `room_risk_pips: 60`.
 
-`execution.ltf_choch_entry`: `enabled_strategies: [supply, demand]`, `window_far_pips: 60`, `window_near_pips: 40`, `ltf_for: {M5: M1, M15: M1, H1: M5}`, `pivot_bars: 2`, `min_body_fraction: 0.6`.
+`execution.ltf_choch_entry`: `enabled_strategies: [supply, demand]`, `stop_pips: 60`, `buffer_spread_multiple: 1.0`, `ltf_for: {M5: M1, M15: M1, H1: M5}`, `pivot_bars: 2`, `min_body_fraction: 0.6`. The ATR multiple is each strategy's `invalidation_buffer_atr` (0.5).
 
-## Measured before deploy: these two strategies almost stop trading
+## Measured before deploy: these two strategies still almost stop trading
 
-Replay of 1 Sep to 18 Dec 2026, five symbols, Go replay plus the Algo Bot plan path: master planned 825 supply/demand trades (674 filled), this version planned **1**. Of 61 published taps, 1 entered, 12 were `choch_outside_window`, 13 `zone_failed`, 35 `expired_no_ltf_choch`.
+Replay of 1 Sep to 18 Dec 2026, five symbols, Go replay plus the Algo Bot plan path: master planned 825 supply/demand trades (674 filled), this version planned **2** (both XAU).
 
-The main reason is geometry: on XAU the tapped proximal edge is a median 151 pips beyond S (none of the 55 is within 60), so a tap starts far above the S+40..S+60 window and price usually does not reach it within the hour (23 of the 29 XAU expiries), or goes through it. The thresholds are the owner's and were not tuned to this result.
+| 61 published taps | XAU (55) | FX (6) |
+|---|---|---|
+| `entered` | 2 | 0 |
+| `choch_reaction_too_wide` | 35 | 1 |
+| `reaction_outside_zone` | 3 | 0 |
+| `zone_failed` | 11 | 0 |
+| `expired_no_ltf_choch` | 4 | 5 |
+
+**Why 60 pips rarely fits**: over the 40 XAU taps that produced a CHoCH, the tap (proximal edge) is a median 54 pips from S_ltf, but the CHoCH closes a median 87 pips from it (quartiles 67 / 87 / 116). The close that breaks the post-tap swing is usually already back above the proximal edge (32 of 40, median 33 pips above).
+
+**Why so few are published**: zones counted once, at their first tap inside the window, in the order the gates run.
+
+| Gate | XAU | EURUSD | GBPUSD | USDJPY | GBPJPY |
+|---|---|---|---|---|---|
+| zones tapped | 1427 | 1424 | 1476 | 1383 | 1395 |
+| `zone_strength_below_minimum` | -83 | -121 | -111 | -103 | -105 |
+| `zone_aged` | -43 | -37 | -32 | -29 | -35 |
+| `zone_not_fresh` | -42 | -43 | -40 | -32 | -24 |
+| `departure_no_break` | -655 | -650 | -701 | -648 | -673 |
+| `m5_zone_unnested` | -368 | -362 | -382 | -368 | -354 |
+| `zone_wrong_half` | -98 | -77 | -86 | -75 | -100 |
+| `against_htf` | -43 | -61 | -48 | -55 | -45 |
+| confluence floor | -7 | -10 | -11 | -7 | -4 |
+| `no_target_room` | -23 | -63 | -65 | -64 | -51 |
+| passed every gate | 65 | 0 | 0 | 2 | 4 |
+| published (one zone per bar) | 55 | 0 | 0 | 2 | 4 |
+
+The thresholds are the owner's and were not tuned to this result.
 
 ## Rollback
 

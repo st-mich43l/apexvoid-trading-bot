@@ -186,8 +186,8 @@ def _validate_reaction_freshness(config: ConfigNode) -> None:
 
 
 def _validate_ltf_choch(config: ConfigNode) -> None:
-  """PR-SD1: execution.ltf_choch_entry must parse, and every enabled instrument must have a window for it (a fixed stop or a stop envelope)."""
-  from app.autotrade.ltf_choch import LtfChochConfigError, entry_settings, window_pips
+  """PR-SD1: execution.ltf_choch_entry must parse, and every enabled instrument must have a stop distance (fixed or its envelope) and a noise buffer for it."""
+  from app.autotrade.ltf_choch import LtfChochConfigError, entry_settings, noise_of, stop_pips_of
   from app.runtime.instruments import enabled_instruments, for_instrument
 
   symbols = () if getattr(config, "instruments", None) is None else enabled_instruments(config)
@@ -195,7 +195,10 @@ def _validate_ltf_choch(config: ConfigNode) -> None:
     settings = entry_settings(config)
     if settings.enabled_strategies:
       for symbol in symbols:
-        window_pips(for_instrument(config, symbol), settings)
+        inst = for_instrument(config, symbol)
+        stop_pips_of(inst, settings)
+        for strategy_id in settings.enabled_strategies:
+          noise_of(inst, strategy_id, settings, pip=inst.units.pip_size)
   except LtfChochConfigError as exc:
     raise ConfigurationError(str(exc)) from exc
 

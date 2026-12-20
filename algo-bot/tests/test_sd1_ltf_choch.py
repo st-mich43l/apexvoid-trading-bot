@@ -1,9 +1,9 @@
-"""PR-SD1: Supply/Demand enter on a lower-timeframe change of character inside a window above the structural stop S (``execution.ltf_choch_entry``).
+"""PR-SD1/SD1b: Supply/Demand enter on a lower-timeframe change of character out of the tapped zone, stop anchored to that reaction (``execution.ltf_choch_entry``).
 
 Run from ``algo-bot``:  ``python -m unittest tests.test_sd1_ltf_choch``.
 
-The two opportunities are real tap envelopes of the Go engine (tests/fixtures/sd1_tap_xau.json). The M1 bars after the tap are synthetic, written as offsets from S in
-dollars (XAU: 10 pips), so one BUY script and its mirror prove both directions. The admission cases run the production adapter, ``worker._publish_trade_plan_v8``,
+The two opportunities are real tap envelopes of the Go engine (tests/fixtures/sd1_tap_xau.json). The M1 bars after the tap are synthetic, written as offsets from the
+zone's DISTAL edge in dollars (XAU: 10 pips) toward the proximal edge, so one BUY script and its mirror prove both directions. The admission cases run the production adapter, ``worker._publish_trade_plan_v8``,
 execution policy and plan builder against an in-memory Redis; only the news calendar, the Postgres write and the worker's wall clock are replaced.
 """
 from __future__ import annotations
@@ -45,13 +45,15 @@ with open(os.path.join(os.path.dirname(__file__), "fixtures", "sd1_tap_xau.json"
   TAPS = json.load(handle)
 DIRECTIONS = ("BUY", "SELL")
 
-# (open, high, low, close) of the M1 bars from the tap on, in dollars beyond S. Price slides into the window (S+4..S+6), makes a swing high at bar 5 (S+5.0) and
-# bar 8 closes through it at S+5.6 with a full body.
-SLIDE = [(9.0, 9.2, 8.0, 8.2), (8.2, 8.3, 6.5, 6.7), (6.7, 6.8, 4.8, 5.0), (4.9, 4.9, 4.2, 4.4), (4.4, 4.6, 4.2, 4.5),
-         (4.5, 5.0, 4.4, 4.7), (4.7, 4.8, 4.3, 4.5), (4.5, 4.7, 4.3, 4.6)]
-CHOCH = SLIDE + [(4.6, 5.7, 4.5, 5.6)]
-CHOCH_PAST_THE_WINDOW = SLIDE + [(4.6, 7.0, 4.5, 6.8)]
-CLOSE_BEYOND_S = SLIDE[:3] + [(5.0, 5.0, -0.5, -0.3)]
+# (open, high, low, close) of the M1 bars from the tap on, in dollars inside the zone from its distal edge. Price slides into the zone, makes its reaction low at bar 3
+# (+2.0), a swing high at bar 5 (+4.0) and bar 8 closes through it at +4.6 with a full body. Stop distance: 60 pips = $6.
+SLIDE = [(7.6, 7.7, 6.4, 6.6), (6.6, 6.7, 4.8, 5.0), (5.0, 5.0, 3.1, 3.3), (3.3, 3.3, 2.0, 2.2), (2.2, 2.6, 2.1, 2.5),
+         (2.5, 4.0, 2.4, 3.6), (3.6, 3.7, 2.8, 3.0), (3.0, 3.5, 2.8, 3.1)]
+CHOCH = SLIDE + [(3.1, 4.7, 3.0, 4.6)]
+CHOCH_TOO_WIDE = SLIDE + [(3.1, 8.1, 3.0, 8.0)]                                                   # 6.5 from the reaction low less the buffer
+WICK_BEYOND_THE_ZONE = CHOCH[:3] + [(3.3, 3.3, -2.5, 2.2)] + CHOCH[4:]                             # closes back inside, the low does not
+REACTION_ABOVE_THE_ZONE = [tuple(v + 12.0 for v in row) for row in CHOCH]                          # both zones are narrower than 14
+CLOSE_BEYOND_THE_ZONE = SLIDE[:3] + [(3.3, 3.3, -2.2, -2.0)]
 
 
 def match_of(direction):
@@ -59,9 +61,15 @@ def match_of(direction):
   return go.build_strategy_match(parse(copy.deepcopy(raw)), profile=go.REVIEWED_SCOPES[raw["payload"]["strategy"]], now=raw["payload"]["created_at"] + 330)
 
 
+def zone_of(match):
+  """(proximal, distal) of the tapped zone."""
+  edges = (float(match.entry_high), float(match.entry_low))
+  return edges if match.direction == "BUY" else edges[::-1]
+
+
 def price(match, offset):
   sign = 1 if match.direction == "BUY" else -1
-  return round(float(match.go_invalidation_price) + sign * offset, 2)
+  return round(zone_of(match)[1] + sign * offset, 2)
 
 
 def bar(match, t, offsets):
@@ -73,16 +81,26 @@ def bar(match, t, offsets):
 
 class SettingsTests(unittest.TestCase):
   def test_the_shipped_configuration(self):
-    settings = ltf_choch.entry_settings(instrument_geometry.instrument_runtime("XAU"))
+    xau, eurusd = instrument_geometry.instrument_runtime("XAU"), instrument_geometry.instrument_runtime("EURUSD")
+    settings = ltf_choch.entry_settings(xau)
     self.assertEqual(settings.enabled_strategies, ("supply", "demand"))
-    self.assertEqual(ltf_choch.window_pips(instrument_geometry.instrument_runtime("XAU"), settings), (40.0, 60.0))
-    # FX has no fixed stop: the window is its stop envelope
-    self.assertEqual(ltf_choch.window_pips(instrument_geometry.instrument_runtime("EURUSD"), settings), (12.0, 20.0))
+    self.assertEqual(ltf_choch.stop_pips_of(xau, settings), 60.0)
+    self.assertEqual(ltf_choch.stop_pips_of(eurusd, settings), 20.0)   # FX has no fixed stop: its stop envelope maximum
+    for strategy in settings.enabled_strategies:
+      noise = ltf_choch.noise_of(xau, strategy, settings, pip=0.1)
+      self.assertEqual((noise.atr_multiple, noise.atr_length), (0.5, 14))
+      self.assertAlmostEqual(noise.spread_floor, 0.1)   # 1.0 x the calibrated 1.0 pip
+      self.assertEqual(ltf_choch.noise_of(eurusd, strategy, settings, pip=0.0001).spread_floor, 0.0)
+
+  def test_the_buffer_is_the_atr_multiple_floored_at_the_spread(self):
+    bars = [ltf_choch.Bar(i * 60, 10.0, 11.0, 9.0, 10.0) for i in range(3)]
+    self.assertEqual(ltf_choch._buffers(bars, ltf_choch.Noise(0.5, 14, 0.1)), [1.0, 1.0, 1.0])
+    self.assertEqual(ltf_choch._buffers(bars, ltf_choch.Noise(0.5, 14, 3.0)), [3.0, 3.0, 3.0])
 
   def test_bad_values_fail_closed(self):
     for section in (
-      {"window_near_pips": 60, "window_far_pips": 40}, {"window_near_pips": 0}, {"ltf_for": {"M5": "M15"}}, {"pivot_bars": 0},
-      {"min_body_fraction": 1.5}, {"enabled_strategies": "supply"}, {"window": 60}, "on",
+      {"stop_pips": 0}, {"stop_pips": "60"}, {"buffer_spread_multiple": -1}, {"ltf_for": {"M5": "M15"}}, {"pivot_bars": 0},
+      {"min_body_fraction": 1.5}, {"enabled_strategies": "supply"}, {"window_far_pips": 60}, "on",
     ):
       with self.subTest(section=section), self.assertRaises(ltf_choch.LtfChochConfigError):
         ltf_choch.parse_ltf_choch(section)
@@ -102,45 +120,48 @@ class SettingsTests(unittest.TestCase):
 
 
 class ChochRuleTests(unittest.TestCase):
-  """The pure rule, BUY and its SELL mirror."""
+  """The pure rule, BUY and its SELL mirror, with a fixed $0.5 buffer."""
 
   def verdict(self, direction, offsets, **kwargs):
     match = match_of(direction)
     bars = [bar(match, i * 60, row) for i, row in enumerate(offsets)]
     rule = ltf_choch.buy_choch if direction == "BUY" else ltf_choch.sell_choch
-    return match, rule(bars, tap_ts=0, stop=float(match.go_invalidation_price), near=4.0, far=6.0, **kwargs)
+    proximal, distal = zone_of(match)
+    return match, rule(bars, tap_ts=0, proximal=proximal, distal=distal, noise=ltf_choch.Noise(0.0, 14, 0.5), stop_distance=6.0, **kwargs)
 
   def test_entry_on_the_close_through_the_post_tap_swing(self):
     for direction in DIRECTIONS:
       with self.subTest(direction=direction):
         match, verdict = self.verdict(direction, CHOCH)
         self.assertEqual((verdict.outcome, verdict.bar_ts), (ltf_choch.ENTERED, 8 * 60))
-        self.assertAlmostEqual(verdict.swing, price(match, 5.0))
-        self.assertAlmostEqual(verdict.close, price(match, 5.6))
+        self.assertAlmostEqual(verdict.swing, price(match, 4.0))
+        self.assertAlmostEqual(verdict.close, price(match, 4.6))
+        self.assertAlmostEqual(verdict.reaction, price(match, 2.0))
+        self.assertAlmostEqual(verdict.ltf_stop, price(match, 1.5))
 
-  def test_a_break_past_the_window_is_not_chased(self):
+  def test_a_reaction_too_wide_for_the_stop_is_not_chased(self):
     for direction in DIRECTIONS:
       with self.subTest(direction=direction):
-        self.assertEqual(self.verdict(direction, CHOCH_PAST_THE_WINDOW)[1].outcome, ltf_choch.OUTSIDE_WINDOW)
+        self.assertEqual(self.verdict(direction, CHOCH_TOO_WIDE)[1].outcome, ltf_choch.TOO_WIDE)
 
-  def test_a_close_beyond_s_kills_the_zone_even_if_a_break_follows(self):
+  def test_the_reaction_must_lie_inside_the_zone(self):
+    for direction in DIRECTIONS:
+      for rows in (WICK_BEYOND_THE_ZONE, REACTION_ABOVE_THE_ZONE):
+        with self.subTest(direction=direction, rows=rows[3]):
+          self.assertEqual(self.verdict(direction, rows)[1].outcome, ltf_choch.OUTSIDE_ZONE)
+
+  def test_a_close_beyond_the_distal_edge_kills_the_zone_even_if_a_break_follows(self):
     for direction in DIRECTIONS:
       with self.subTest(direction=direction):
-        self.assertEqual(self.verdict(direction, CLOSE_BEYOND_S + CHOCH[4:])[1].outcome, ltf_choch.ZONE_FAILED)
+        self.assertEqual(self.verdict(direction, CLOSE_BEYOND_THE_ZONE + CHOCH[4:])[1].outcome, ltf_choch.ZONE_FAILED)
 
   def test_a_weak_body_or_a_wick_is_not_a_change_of_character(self):
     for direction in DIRECTIONS:
       with self.subTest(direction=direction):
-        weak = SLIDE + [(5.2, 5.7, 4.5, 5.4)]   # body 0.2 of a 1.2 range
-        wick = SLIDE + [(4.4, 5.7, 4.3, 4.9)]   # trades through the swing, closes under it
+        weak = SLIDE + [(4.2, 4.7, 3.0, 4.4)]   # body 0.2 of a 1.7 range
+        wick = SLIDE + [(3.1, 4.7, 3.0, 3.8)]   # trades through the swing, closes under it
         for rows in (weak, wick, SLIDE):
           self.assertEqual(self.verdict(direction, rows)[1].outcome, ltf_choch.WAITING)
-
-  def test_a_break_before_price_reached_the_window_does_not_count(self):
-    above = [(12.0, 12.2, 11.0, 11.2), (11.2, 11.3, 9.5, 9.7), (9.7, 9.8, 8.0, 8.2), (8.2, 9.0, 8.1, 8.5), (8.5, 8.6, 7.9, 8.3), (8.3, 8.6, 8.0, 8.4), (8.4, 10.0, 8.3, 9.9)]
-    for direction in DIRECTIONS:
-      with self.subTest(direction=direction):
-        self.assertEqual(self.verdict(direction, above)[1].outcome, ltf_choch.WAITING)
 
   def test_an_old_trigger_is_not_traded_late(self):
     for direction in DIRECTIONS:
@@ -203,7 +224,7 @@ class AdmissionTests(unittest.IsolatedAsyncioTestCase):
         plan_id, plans, match, client = await self.run_after(direction, CHOCH)
         self.assertIsNotNone(plan_id)
         plan = plans[0]
-        fill = price(match, 5.6)
+        fill = price(match, 4.6)
         sign = 1 if direction == "BUY" else -1
         self.assertEqual(plan["entry"]["type"], "market")
         self.assertAlmostEqual(float(plan["entry"]["order_price"]), fill, places=2)
@@ -211,13 +232,16 @@ class AdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertLessEqual(len(plan["entry"].get("legs") or []), 1)
         self.assertFalse(plan.get("risk_leg"))
         self.assertAlmostEqual(float(plan["stop"]["price"]), fill - sign * 6.0, places=2)
-        self.assertGreaterEqual(sign * (float(match.go_invalidation_price) - float(plan["stop"]["price"])), -1e-9, "the stop is at or beyond S")
         self.assertEqual(plan["provenance"]["confirmation_source"], "ltf_choch_m1")
         admission = self.snapshots[-1]["admission"]
         self.assertEqual(admission["sd_ltf"], "M1")
         self.assertAlmostEqual(admission["sd_fill"], fill, places=2)
-        self.assertAlmostEqual(admission["sd_broken_swing"], price(match, 5.0), places=2)
-        self.assertAlmostEqual(admission["sd_structural_stop"], float(match.go_invalidation_price))
+        self.assertAlmostEqual(admission["sd_broken_swing"], price(match, 4.0), places=2)
+        self.assertAlmostEqual(admission["sd_reaction_extreme"], price(match, 2.0), places=2)
+        self.assertAlmostEqual(admission["sd_buffer"], 0.656, places=2)   # 0.5 x the M1 ATR at the CHoCH bar
+        self.assertAlmostEqual(admission["sd_ltf_stop"], price(match, 2.0) - sign * 0.656, places=2)
+        self.assertEqual((admission["sd_zone_proximal"], admission["sd_zone_distal"]), zone_of(match))
+        self.assertGreaterEqual(sign * (admission["sd_ltf_stop"] - float(plan["stop"]["price"])), -1e-9, "the stop is at or beyond S_ltf")
         self.assertEqual(await self.outcome_count(client, match, ltf_choch.ENTERED), "1")
         self.assertIsNotNone(await client.hget("auto_trade:metrics:XAU", "sd_wait_seconds"))
 
@@ -248,8 +272,9 @@ class AdmissionTests(unittest.IsolatedAsyncioTestCase):
 
   async def test_the_terminal_outcomes(self):
     cases = (
-      (CHOCH_PAST_THE_WINDOW, None, ltf_choch.OUTSIDE_WINDOW, "invalidated"),
-      (CLOSE_BEYOND_S, None, ltf_choch.ZONE_FAILED, "invalidated"),
+      (CHOCH_TOO_WIDE, None, ltf_choch.TOO_WIDE, "invalidated"),
+      (WICK_BEYOND_THE_ZONE, None, ltf_choch.OUTSIDE_ZONE, "invalidated"),
+      (CLOSE_BEYOND_THE_ZONE, None, ltf_choch.ZONE_FAILED, "invalidated"),
       (SLIDE, 300 + 3600 + 1, ltf_choch.EXPIRED_NO_CHOCH, "expired"),
     )
     for direction in DIRECTIONS:
@@ -262,12 +287,35 @@ class AdmissionTests(unittest.IsolatedAsyncioTestCase):
           self.assertEqual((await load_setup(client, match.match_id)).state, state)
           self.assertEqual(await self.outcome_count(client, match, outcome), "1")
 
-  async def test_a_quote_that_already_left_the_window_is_not_chased(self):
+  async def test_a_quote_that_already_ran_too_far_is_not_chased(self):
     for direction in DIRECTIONS:
       with self.subTest(direction=direction):
-        plan_id, plans, match, client = await self.run_after(direction, CHOCH, quote_offset=6.5)
+        plan_id, plans, match, client = await self.run_after(direction, CHOCH, quote_offset=7.6)   # 6.26 from S_ltf
         self.assertIsNone(plan_id)
-        self.assertEqual(await self.outcome_count(client, match, ltf_choch.OUTSIDE_WINDOW), "1")
+        self.assertEqual(await self.outcome_count(client, match, ltf_choch.TOO_WIDE), "1")
+
+  async def test_the_arbitration_view_matches_the_trigger(self):
+    inst = instrument_geometry.instrument_runtime("XAU")
+    for direction in DIRECTIONS:
+      for rows, expected in ((CHOCH, True), (SLIDE, False)):
+        with self.subTest(direction=direction, expected=expected):
+          match = match_of(direction)
+          created = TAPS[direction]["payload"]["created_at"]
+          clock = created + 60 * len(rows) + 2
+          client = fake_aioredis.FakeRedis(decode_responses=True)
+          for i, offsets in enumerate(rows):
+            b = bar(match, created + i * 60, offsets)
+            await client.zadd("bars:XAU:M1", {json.dumps({"t": b.t, "o": b.o, "h": b.h, "l": b.l, "c": b.c, "v": 1}): b.t})
+
+          class PinnedDatetime:
+            @staticmethod
+            def now(tz=None):
+              return datetime.datetime.fromtimestamp(clock, tz)
+
+          last = price(match, rows[-1][3])
+          spot = AutoTradeSpot(price=last, ts=clock, fresh=True, bid=last, ask=last)
+          with mock.patch.object(worker, "datetime", PinnedDatetime):
+            self.assertIs(await worker._ltf_entry_executable(client, match, spot, "XAU", inst), expected)
 
 
 if __name__ == "__main__":

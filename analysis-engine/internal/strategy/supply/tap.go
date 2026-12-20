@@ -1,7 +1,7 @@
 package supply
 
 // Tap publishing (PR-SD1, publish_on: tap). The zone is published on the closed M5 bar that FIRST returns to its proximal (lower) edge. No reaction is judged here: the
-// Algo Bot waits for a lower-timeframe change of character inside its entry window. A zone publishes only when every condition holds: its departure broke structure, this
+// Algo Bot waits for a lower-timeframe change of character out of the zone. A zone publishes only when every condition holds: its departure broke structure, this
 // is its first return, the higher frame agrees (location, then trend or nesting), an M5 zone has a higher-frame parent, and there is room.
 
 import (
@@ -303,7 +303,7 @@ func (s *Strategy) tap(v *view, t *tapContext, in instance, refuse func(reason s
 	if score.SelectedStars < s.cfg.ConfluenceFloor {
 		return nil
 	}
-	// Room is judged from the worst fill the entry window allows, one stop distance below S.
+	// Room is judged from one stop distance below S. The Algo Bot's entry (SD1b) can be anywhere the CHoCH closes, so this is an assumed fill, not its worst one.
 	risk := s.riskPrice()
 	if !(risk > 0) {
 		risk = invalidation - structLow
@@ -324,7 +324,7 @@ func (s *Strategy) tap(v *view, t *tapContext, in instance, refuse func(reason s
 		inst: in, v: v, id: v.instanceID(in),
 		conf: &confirmation{TouchIndex: last, ConfirmationIndex: last, TouchTime: at, ConfirmationTime: at},
 		res:  &result{zone: z, structuralLow: structLow, structuralHigh: structHigh, score: score, stars: score.SelectedStars},
-		// The published band is the whole zone: the entry is the Algo Bot's window above S, not a price Go chooses inside it.
+		// The published band is the whole zone: the Algo Bot takes its entry from the lower timeframe, not from a price Go chooses inside it.
 		reference: structLow, entryLow: structLow, entryHigh: structHigh, invalidation: invalidation, room: room,
 		tap: true, departure: strings.ToLower(event.String()), nested: nested,
 	}
