@@ -1,5 +1,7 @@
 # Supply and demand: major-swing structure and AE-owned entry (SD-1 to SD-7)
 
+Under SD-R1, each strategy reads its own M15 and H1 zones. The M5 close evaluates their reactions. In the opportunity envelope, `structure` preserves the original band and formation time, `technical_context.confirmation.zone_id` identifies its parent, and `entry` contains the refined band. Compare `invalidation` with `final_stop_price` in the execution plan snapshot when auditing a fill.
+
 `supply` v14 and `demand` v12. The mirror of one another: everything below is written for supply (SELL, a zone above price) and holds for demand with every price
 reflected (a swing LOW, an upward departure, the proximal edge is the zone's HIGH). The Analysis Engine owns every fact on this page; Algo Bot records a few of
 them and decides nothing from them.

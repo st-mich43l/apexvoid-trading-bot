@@ -327,7 +327,8 @@ analysis:
       entry_max_width_atr: 0.87
       entry_max_width_spread_multiple: 1.0
       enabled: true
-      structure_timeframes: [M5, M15, H1]
+      # SD-R1: M5 confirms reactions to zones formed on these frames.
+      structure_timeframes: [M15, H1]
       require_confirmation: true
       structure_close_buffer_atr: 0.1
       # The departure: a leg of same-direction candles that moved at least displacement_atr_mult x ATR, most of them with a body of at least
@@ -404,7 +405,8 @@ analysis:
       entry_max_width_atr: 0.87
       entry_max_width_spread_multiple: 1.0
       enabled: true
-      structure_timeframes: [M5, M15, H1]
+      # SD-R1: M5 confirms reactions to zones formed on these frames.
+      structure_timeframes: [M15, H1]
       require_confirmation: true
       structure_close_buffer_atr: 0.1
       # The departure: a leg of same-direction candles that moved at least displacement_atr_mult x ATR, most of them with a body of at least

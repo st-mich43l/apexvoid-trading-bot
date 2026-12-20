@@ -38,7 +38,7 @@ func shippedParams(t *testing.T) map[string]any {
 	return nil
 }
 
-func TestTheShippedConfigurationRequiresConfirmationAndListsM5M15H1(t *testing.T) {
+func TestShippedOriginsAndM5Confirmation(t *testing.T) {
 	required, optional, frames, err := demand.ConfirmationForTest(shippedParams(t))
 	if err != nil {
 		t.Fatal(err)
@@ -46,7 +46,7 @@ func TestTheShippedConfigurationRequiresConfirmationAndListsM5M15H1(t *testing.T
 	if !required || optional {
 		t.Fatalf("require_confirmation: true means a bare touch never publishes: required=%v optional=%v", required, optional)
 	}
-	if want := []market.Timeframe{market.M5, market.M15, market.H1}; !reflect.DeepEqual(frames, want) {
+	if want := []market.Timeframe{market.M15, market.H1}; !reflect.DeepEqual(frames, want) {
 		t.Fatalf("structure frames %v, want %v", frames, want)
 	}
 }
@@ -81,6 +81,8 @@ func TestWithoutItsOwnKeyTheGlobalSwitchDecides(t *testing.T) {
 
 func TestM1IsNeverAStructureFrameAndTheKeyMustBeABoolean(t *testing.T) {
 	for name, mutate := range map[string]func(map[string]any){
+		"missing frames": func(p map[string]any) { delete(p, "structure_timeframes") },
+		"M5 listed":      func(p map[string]any) { p["structure_timeframes"] = []any{"M5", "M15"} },
 		"M1 listed":      func(p map[string]any) { p["structure_timeframes"] = []any{"M1", "M15"} },
 		"an empty list":  func(p map[string]any) { p["structure_timeframes"] = []any{} },
 		"a duplicate":    func(p map[string]any) { p["structure_timeframes"] = []any{"M15", "M15"} },

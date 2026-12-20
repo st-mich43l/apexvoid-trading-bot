@@ -121,8 +121,8 @@ class ScopeProfile:
 REVIEWED_SCOPES: dict[str, ScopeProfile] = {
   "key_level": ScopeProfile("key_level", "Key Level", "key_level", None, frozenset({"M5"}), "go_m5_reaction", evidence_prefixes=("m5_key_level_",)),
   "confluence_zone": ScopeProfile("confluence_zone", "Confluence Zone", "confluence_zone", None, frozenset({"M5"}), "go_m5_confluence", requires_reaction=True, evidence_prefixes=("m5_distinct_zone_overlap", "m5_confluence_reaction")),
-  "supply": ScopeProfile("supply", "Supply Demand", "supply", "SELL", frozenset({"M5"}), "go_m5_zone", True, ("m5_supply_zone_",)),
-  "demand": ScopeProfile("demand", "Supply Demand", "demand", "BUY", frozenset({"M5"}), "go_m5_zone", True, ("m5_demand_zone_",)),
+  "supply": ScopeProfile("supply", "Supply Demand", "supply", "SELL", frozenset({"M5"}), "go_m5_zone", True, ("m5_supply_zone_", "supply_zone_")),
+  "demand": ScopeProfile("demand", "Supply Demand", "demand", "BUY", frozenset({"M5"}), "go_m5_zone", True, ("m5_demand_zone_", "demand_zone_")),
   "order_block": ScopeProfile("order_block", "Order Block", "order_block", None, frozenset({"M5"}), "go_m5_order_block", requires_reaction=True, evidence_prefixes=("m5_order_block_",)),
   "fvg": ScopeProfile("fvg", "FVG", "fvg", None, frozenset({"M5"}), "go_m5_fvg", requires_reaction=True, evidence_prefixes=("m5_fvg_",)),
   "ifvg": ScopeProfile("ifvg", "iFVG", "ifvg", None, frozenset({"M5"}), "go_m5_ifvg", requires_reaction=True, evidence_prefixes=("m5_ifvg_",)),
