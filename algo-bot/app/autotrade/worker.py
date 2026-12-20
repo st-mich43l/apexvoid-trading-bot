@@ -1052,7 +1052,7 @@ async def _ltf_entry_executable(client: Any, match: StrategyMatch, spot: AutoTra
     )
   except (ltf_choch.LtfChochConfigError, TypeError, ValueError):
     return False
-  return step.outcome == ltf_choch.ENTERED
+  return step.outcome in ltf_choch.ORDER_OUTCOMES
 
 
 def _execution_quote_access(
@@ -1181,7 +1181,6 @@ async def _ltf_choch_trigger(
     state = EXPIRED if expired else INVALIDATED
     message = {
       ltf_choch.EXPIRED_NO_CHOCH: f"no {step.ltf} change of character in time after the tap",
-      ltf_choch.TOO_WIDE: f"the {step.ltf} change of character closed more than {step.stop_pips:g} pips from its reaction; not chased",
       ltf_choch.OUTSIDE_ZONE: f"the {step.ltf} change of character did not start inside the zone",
       ltf_choch.ZONE_FAILED: f"an {step.ltf} bar closed beyond the zone's distal edge; the zone failed",
     }[step.outcome]
@@ -1201,6 +1200,7 @@ async def _ltf_choch_trigger(
     return None
   source = f"{ltf_choch.CONFIRMATION_SOURCE_PREFIX}{step.ltf.lower()}"
   bar_ts = int(step.verdict.bar_ts)
+  order = "at the market" if step.limit_price is None else f"by a limit at {step.limit_price:g}, where the {step.stop_pips:g}-pip stop fits"
   await _persist_v8_confirmation_phase(
     client, symbol, match,
     new_state(
@@ -1208,21 +1208,21 @@ async def _ltf_choch_trigger(
       trigger_bar_ts=bar_ts, trigger_pattern="ltf_choch", trigger_source=source, trigger_consumed=True,
     ),
     reason_code="ltf_choch_triggered",
-    message=f"{step.ltf} change of character out of the zone",
+    message=f"{step.ltf} change of character out of the zone; entry {order}",
     evidence=evidence,
     status="checking",
   )
   confirmation = ExecutionConfirmation(
     source=source, pattern="ltf_choch", bar_ts=bar_ts, wick_extreme=None, zone_episode_id=episode_id,
-    message=f"{step.ltf} change of character out of the zone",
+    message=f"{step.ltf} change of character out of the zone; entry {order}",
   )
   return confirmation, step
 
 
 async def _count_ltf_entry(client: Any, symbol: str, match: StrategyMatch, step: ltf_choch.Step) -> None:
-  """PR-SD1: ``sd_entry{outcome=entered}`` and the seconds from the tap's close to the entry (``sd_wait_seconds``, summed; divide by the entries). Never blocks."""
+  """PR-SD1: ``sd_entry{outcome=entered|limit_placed}`` and the seconds from the tap's close to the order (``sd_wait_seconds``, summed; divide by the entries). Never blocks."""
   try:
-    await increment_metric(client, ltf_choch.METRIC, symbol=symbol, dimensions={"strategy": ltf_choch.catalog_id(match), "outcome": ltf_choch.ENTERED})
+    await increment_metric(client, ltf_choch.METRIC, symbol=symbol, dimensions={"strategy": ltf_choch.catalog_id(match), "outcome": step.outcome})
     waited = max(0, int(datetime.now(timezone.utc).timestamp()) - (step.tap_ts + 300))
     await client.hincrby(f"auto_trade:metrics:{symbol.upper()}", ltf_choch.WAIT_METRIC, waited)
   except Exception:
@@ -2009,8 +2009,13 @@ async def _publish_trade_plan_v8(
   entry_reference = _executable_spot_price(spot, match.direction)
   execution_match = match
   if ltf_step is not None:
-    # One market order at the CHoCH close; every check below judges that price, and the stop is the configured distance from it (at or beyond the reaction's stop).
-    execution_match = replace(match, entry_low=float(entry_reference), entry_high=float(entry_reference), ltf_choch_stop_pips=ltf_step.stop_pips)
+    # One order: at the market, or a limit at the better price the fixed stop fits (SD1b). Every check below judges that price, and the stop is the configured distance from it.
+    if ltf_step.limit_price is not None:
+      entry_reference = ltf_step.limit_price
+    execution_match = replace(
+      match, entry_low=float(entry_reference), entry_high=float(entry_reference), ltf_choch_stop_pips=ltf_step.stop_pips,
+      ltf_choch_limit_price=ltf_step.limit_price, ltf_choch_entry_expires_at=ltf_step.expires_at,
+    )
   if (
     isinstance(getattr(match, "trendline_v2", None), dict)
     and str(match.trendline_v2.get("version", "")).casefold() == "v2"
@@ -2498,7 +2503,8 @@ async def _publish_trade_plan_v8(
     risk_decision = await live_gate.decide(client, symbol, live_gate.strategy_id_of(match_for_plan), now=publication_ts)
     if ltf_step is not None:
       gate_measured.update(ltf_step.evidence())
-      gate_measured["sd_fill"] = float(entry_reference)
+      gate_measured["sd_entry_type"] = "market" if ltf_step.limit_price is None else "limit"
+      gate_measured["sd_entry_price"] = float(entry_reference)
     gate_measured["risk_tier"] = risk_decision.tier
     gate_measured["risk_multiplier"] = float(risk_decision.multiplier)
     gate_measured["day_brake"] = risk_decision.brake

@@ -34,21 +34,24 @@ The tap is never bought. The stop is anchored to the lower-timeframe reaction, n
 - **Trigger**: a bar closes above the latest swing high (2 bars each side) formed since the tap, bullish, with a body of at least 0.6 of its range.
 - **R_L**, the reaction low: the lowest price from the tap to the trigger bar. It must lie inside the zone (not below the distal edge less the buffer, not above the proximal edge).
 - **S_ltf** = R_L less the noise buffer of the lower timeframe: `max(invalidation_buffer_atr x simple ATR(14), buffer_spread_multiple x calibrated spread)`.
-- **Fit**: the trigger's close, and the quote that fills, must be within the stop distance of S_ltf. The stop distance is 60 pips (`stop_pips`); an instrument without a fixed stop uses its stop envelope maximum (EURUSD 20).
-- **Order**: one market order at that close, stop exactly the stop distance from the fill, which is at or beyond S_ltf. No ladder, no risk leg, no SL60 case-b refit. Targets, break-even and sizing follow the existing rules for that stop.
+- **Stop**: always the stop distance, 60 pips (`stop_pips`); an instrument without a fixed stop uses its stop envelope maximum (EURUSD 20).
+- **Order**, judged on the executable quote when the trigger closes:
+  - within the stop distance of S_ltf: one market order, stop one stop distance from the fill (at or beyond S_ltf);
+  - farther than that: one **limit order at the better price**, one stop distance from S_ltf, stop at S_ltf. It rests until `reaction_freshness.max_minutes` (60) after the tap close and is then withdrawn. The price is never chased.
+  - No ladder, no risk leg, no SL60 case-b refit. Targets, break-even and sizing follow the existing rules for that stop.
 - **The zone** only gives the area and the invalidation.
 
 | Outcome (`sd_entry{outcome}`) | When | Setup |
 |---|---|---|
-| `entered` | the trigger passed every check | plan published; `sd_wait_seconds` adds tap close → publish |
-| `choch_reaction_too_wide` | the trigger's close, or the quote, is more than the stop distance from S_ltf | ended, not chased |
+| `entered` | the trigger passed and the quote is within the stop distance of S_ltf | market plan published; `sd_wait_seconds` adds tap close → publish |
+| `limit_placed` | the trigger passed and the quote is farther | limit plan published; same metric |
 | `reaction_outside_zone` | R_L is not inside the zone | ended |
 | `zone_failed` | a lower-timeframe bar closed below the distal edge less the buffer before a trigger | ended |
 | `expired_no_ltf_choch` | no trigger within `reaction_freshness.max_minutes` (60) of the tap close | expired |
 
 Only the latest closed bar can be traded: a trigger the bot did not see in time is not entered late. While waiting the setup is `IN_ZONE_WAITING_M1` (`waiting_ltf_choch`).
 
-The plan records `confirmation_source: ltf_choch_m1` (or `_m5`), the trade card shows "LTF CHoCH M1", and the plan's audit record carries `sd_tap_ts`, `sd_ltf`, `sd_zone_proximal`, `sd_zone_distal`, `sd_choch_bar_ts`, `sd_choch_close`, `sd_broken_swing`, `sd_reaction_extreme`, `sd_buffer`, `sd_ltf_stop`, `sd_fill`.
+The plan records `confirmation_source: ltf_choch_m1` (or `_m5`), the trade card shows "LTF CHoCH M1", and the plan's audit record carries `sd_tap_ts`, `sd_ltf`, `sd_zone_proximal`, `sd_zone_distal`, `sd_choch_bar_ts`, `sd_choch_close`, `sd_broken_swing`, `sd_reaction_extreme`, `sd_buffer`, `sd_ltf_stop`, `sd_entry_type`, `sd_entry_price`.
 
 ## Configuration
 
@@ -56,19 +59,25 @@ The plan records `confirmation_source: ltf_choch_m1` (or `_m5`), the trade card 
 
 `execution.ltf_choch_entry`: `enabled_strategies: [supply, demand]`, `stop_pips: 60`, `buffer_spread_multiple: 1.0`, `ltf_for: {M5: M1, M15: M1, H1: M5}`, `pivot_bars: 2`, `min_body_fraction: 0.6`. The ATR multiple is each strategy's `invalidation_buffer_atr` (0.5).
 
-## Measured before deploy: these two strategies still almost stop trading
+## Measured before deploy: far fewer trades, and mean R is worse
 
-Replay of 1 Sep to 18 Dec 2026, five symbols, Go replay plus the Algo Bot plan path: master planned 825 supply/demand trades (674 filled), this version planned **2** (both XAU).
+Replay of 1 Sep to 18 Dec 2026, five symbols, Go replay plus the Algo Bot plan path, against the previous version (a fill at or after a limit's expiry counts as unfilled on both sides).
 
-| 61 published taps | XAU (55) | FX (6) |
+| | previous version | this version |
 |---|---|---|
-| `entered` | 2 | 0 |
-| `choch_reaction_too_wide` | 35 | 1 |
-| `reaction_outside_zone` | 3 | 0 |
-| `zone_failed` | 11 | 0 |
-| `expired_no_ltf_choch` | 4 | 5 |
+| planned / filled | 825 / 673 | 37 / 26 |
+| win % | 48.0 | 38.5 |
+| mean R (90% CI) | -0.024 (-0.11 to +0.06) | **-0.358 (-0.62 to -0.07)** |
+| net R | -16.5 | -9.3 |
 
-**Why 60 pips rarely fits**: over the 40 XAU taps that produced a CHoCH, the tap (proximal edge) is a median 54 pips from S_ltf, but the CHoCH closes a median 87 pips from it (quartiles 67 / 87 / 116). The close that breaks the post-tap swing is usually already back above the proximal edge (32 of 40, median 33 pips above).
+| this version | planned | filled | win % | mean R |
+|---|---|---|---|---|
+| market order | 2 | 2 | 100 | +1.28 |
+| limit at the better price | 35 | 24 | 33.3 | -0.49 |
+
+Of the 61 published taps: 37 orders, 9 `expired_no_ltf_choch`, 10 `zone_failed`, 3 `reaction_outside_zone`, 2 suppressed as a thesis already owned.
+
+**Why the limits lose**: of the 23 filled XAU limits 16 went straight to the stop. The 11 that never filled are the ones where price left without coming back (it ran 40 to 236 pips past the limit in the trade's direction, median 122).
 
 **Why so few are published**: zones counted once, at their first tap inside the window, in the order the gates run.
 

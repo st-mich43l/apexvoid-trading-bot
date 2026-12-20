@@ -800,7 +800,7 @@ def build_trade_plan_from_strategy_match(
   # RC-1: the execution risk ceiling of a standard XAU plan. Derived here from the configuration and the match (not trusted from an approved measurement, which may predate
   # the configuration or the quote it was measured on): the final plan is judged against it below whatever produced the geometry.
   entry_risk = entry_risk_settings(_instrument_context(str(match.symbol), cfg if cfg is not None else _default_runtime_cfg()))
-  # PR-SD1: an LTF CHoCH entry carries its own fixed stop (ltf_choch_stop_pips): one market order, no RC-1 refit, no card-price snapping, no risk leg.
+  # PR-SD1: an LTF CHoCH entry carries its own fixed stop (ltf_choch_stop_pips): one order, no RC-1 refit, no card-price snapping, no risk leg.
   ltf_entry = match.ltf_choch_stop_pips is not None
   risk_capped_plan = (
     not ltf_entry
@@ -909,6 +909,9 @@ def build_trade_plan_from_strategy_match(
         {"confirmation_age_seconds_at_publish": reaction_freshness.age_seconds(match, int(clock)), "reaction_freshness_max_minutes": freshness.max_minutes},
       )
     entry_expires_at = min(published_expires_at, deadline)
+  # PR-SD1b: a resting LTF CHoCH limit is withdrawn when the tap's window ends, on every instrument (F1 above is on only where the instrument turns it on).
+  if match.ltf_choch_limit_price is not None and match.ltf_choch_entry_expires_at is not None:
+    entry_expires_at = min(entry_expires_at, int(match.ltf_choch_entry_expires_at))
 
   formation_bar_ts = _parse_bar_ts(
     str(match.touch_bar_ts or match.event_ts), match.issued_at,
@@ -1053,7 +1056,7 @@ def build_trade_plan_from_strategy_match(
 
   slippage_ceiling_ticks: int | None = None
   if ltf_entry:
-    slippage_ceiling_ticks = max_slippage_ticks  # a market order at the CHoCH close, not a scalp's chase budget
+    slippage_ceiling_ticks = max_slippage_ticks  # one order at the CHoCH (market or limit), not a scalp's chase budget
   elif risk_capped_plan and entry_risk.enforce_before_submission:
     # RC-1: the fill budget of a risk-capped market leg is what the ceiling leaves above the planned legs; a leg planned AT the ceiling gets 0 ticks (no adverse movement).
     risk_leg_prices = measured.get("planned_leg_entry_prices") or [measured["planned_entry_price"]]

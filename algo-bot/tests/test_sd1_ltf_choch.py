@@ -50,7 +50,7 @@ DIRECTIONS = ("BUY", "SELL")
 SLIDE = [(7.6, 7.7, 6.4, 6.6), (6.6, 6.7, 4.8, 5.0), (5.0, 5.0, 3.1, 3.3), (3.3, 3.3, 2.0, 2.2), (2.2, 2.6, 2.1, 2.5),
          (2.5, 4.0, 2.4, 3.6), (3.6, 3.7, 2.8, 3.0), (3.0, 3.5, 2.8, 3.1)]
 CHOCH = SLIDE + [(3.1, 4.7, 3.0, 4.6)]
-CHOCH_TOO_WIDE = SLIDE + [(3.1, 8.1, 3.0, 8.0)]                                                   # 6.5 from the reaction low less the buffer
+CHOCH_FAR = SLIDE + [(3.1, 8.1, 3.0, 8.0)]                                                        # 6.66 from S_ltf: the stop does not fit at the market
 WICK_BEYOND_THE_ZONE = CHOCH[:3] + [(3.3, 3.3, -2.5, 2.2)] + CHOCH[4:]                             # closes back inside, the low does not
 REACTION_ABOVE_THE_ZONE = [tuple(v + 12.0 for v in row) for row in CHOCH]                          # both zones are narrower than 14
 CLOSE_BEYOND_THE_ZONE = SLIDE[:3] + [(3.3, 3.3, -2.2, -2.0)]
@@ -127,7 +127,7 @@ class ChochRuleTests(unittest.TestCase):
     bars = [bar(match, i * 60, row) for i, row in enumerate(offsets)]
     rule = ltf_choch.buy_choch if direction == "BUY" else ltf_choch.sell_choch
     proximal, distal = zone_of(match)
-    return match, rule(bars, tap_ts=0, proximal=proximal, distal=distal, noise=ltf_choch.Noise(0.0, 14, 0.5), stop_distance=6.0, **kwargs)
+    return match, rule(bars, tap_ts=0, proximal=proximal, distal=distal, noise=ltf_choch.Noise(0.0, 14, 0.5), **kwargs)
 
   def test_entry_on_the_close_through_the_post_tap_swing(self):
     for direction in DIRECTIONS:
@@ -139,10 +139,10 @@ class ChochRuleTests(unittest.TestCase):
         self.assertAlmostEqual(verdict.reaction, price(match, 2.0))
         self.assertAlmostEqual(verdict.ltf_stop, price(match, 1.5))
 
-  def test_a_reaction_too_wide_for_the_stop_is_not_chased(self):
-    for direction in DIRECTIONS:
-      with self.subTest(direction=direction):
-        self.assertEqual(self.verdict(direction, CHOCH_TOO_WIDE)[1].outcome, ltf_choch.TOO_WIDE)
+  def test_the_limit_sits_one_stop_from_s_ltf_rounded_toward_it(self):
+    self.assertEqual(ltf_choch.limit_price_of(4461.6244, buy=True, stop_distance=6.0, digits=2), 4467.62)
+    self.assertEqual(ltf_choch.limit_price_of(4366.1456, buy=False, stop_distance=6.0, digits=2), 4360.15)
+    self.assertEqual(ltf_choch.limit_price_of(1.1000, buy=True, stop_distance=0.002, digits=5), 1.102)
 
   def test_the_reaction_must_lie_inside_the_zone(self):
     for direction in DIRECTIONS:
@@ -218,7 +218,7 @@ class AdmissionTests(unittest.IsolatedAsyncioTestCase):
     strategy = ltf_choch.catalog_id(match)
     return await client.hget("auto_trade:metrics:XAU:sd_entry", f"outcome={outcome}:strategy={strategy}")
 
-  async def test_entry_is_one_market_order_with_a_60_pip_stop(self):
+  async def test_entry_within_the_stop_is_one_market_order_with_a_60_pip_stop(self):
     for direction in DIRECTIONS:
       with self.subTest(direction=direction):
         plan_id, plans, match, client = await self.run_after(direction, CHOCH)
@@ -235,7 +235,7 @@ class AdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(plan["provenance"]["confirmation_source"], "ltf_choch_m1")
         admission = self.snapshots[-1]["admission"]
         self.assertEqual(admission["sd_ltf"], "M1")
-        self.assertAlmostEqual(admission["sd_fill"], fill, places=2)
+        self.assertAlmostEqual(admission["sd_entry_price"], fill, places=2)
         self.assertAlmostEqual(admission["sd_broken_swing"], price(match, 4.0), places=2)
         self.assertAlmostEqual(admission["sd_reaction_extreme"], price(match, 2.0), places=2)
         self.assertAlmostEqual(admission["sd_buffer"], 0.656, places=2)   # 0.5 x the M1 ATR at the CHoCH bar
@@ -272,7 +272,6 @@ class AdmissionTests(unittest.IsolatedAsyncioTestCase):
 
   async def test_the_terminal_outcomes(self):
     cases = (
-      (CHOCH_TOO_WIDE, None, ltf_choch.TOO_WIDE, "invalidated"),
       (WICK_BEYOND_THE_ZONE, None, ltf_choch.OUTSIDE_ZONE, "invalidated"),
       (CLOSE_BEYOND_THE_ZONE, None, ltf_choch.ZONE_FAILED, "invalidated"),
       (SLIDE, 300 + 3600 + 1, ltf_choch.EXPIRED_NO_CHOCH, "expired"),
@@ -287,18 +286,33 @@ class AdmissionTests(unittest.IsolatedAsyncioTestCase):
           self.assertEqual((await load_setup(client, match.match_id)).state, state)
           self.assertEqual(await self.outcome_count(client, match, outcome), "1")
 
-  async def test_a_quote_that_already_ran_too_far_is_not_chased(self):
+  async def test_a_stop_that_does_not_fit_at_the_market_becomes_a_limit_at_the_better_price(self):
     for direction in DIRECTIONS:
-      with self.subTest(direction=direction):
-        plan_id, plans, match, client = await self.run_after(direction, CHOCH, quote_offset=7.6)   # 6.26 from S_ltf
-        self.assertIsNone(plan_id)
-        self.assertEqual(await self.outcome_count(client, match, ltf_choch.TOO_WIDE), "1")
+      # the CHoCH closes too far from its reaction, or it fits and the quote has run since
+      for rows, quote_offset in ((CHOCH_FAR, None), (CHOCH, 7.6)):
+        with self.subTest(direction=direction, quote_offset=quote_offset):
+          plan_id, plans, match, client = await self.run_after(direction, rows, quote_offset=quote_offset)
+          self.assertIsNotNone(plan_id)
+          plan, admission = plans[0], self.snapshots[-1]["admission"]
+          sign = 1 if direction == "BUY" else -1
+          limit, stop = float(plan["entry"]["order_price"]), float(plan["stop"]["price"])
+          self.assertEqual(plan["entry"]["type"], "single_limit")
+          self.assertEqual(limit, ltf_choch.limit_price_of(admission["sd_ltf_stop"], buy=direction == "BUY", stop_distance=6.0, digits=2))
+          self.assertAlmostEqual(stop, limit - sign * 6.0, places=2)
+          self.assertGreaterEqual(sign * (admission["sd_ltf_stop"] - stop), -1e-9, "the stop is at or beyond S_ltf")
+          self.assertGreater(sign * (price(match, rows[-1][3] if quote_offset is None else quote_offset) - limit), 0, "a better price than the market")
+          self.assertAlmostEqual(float(plan["targets"][0]["price"]), limit + sign * 6.0, places=2)
+          self.assertEqual(int(plan["entry"]["expires_at"]), admission["sd_tap_ts"] + 300 + 3600, "withdrawn when the tap's window ends")
+          self.assertLessEqual(len(plan["entry"].get("legs") or []), 1)
+          self.assertFalse(plan.get("risk_leg"))
+          self.assertEqual((admission["sd_entry_type"], admission["sd_entry_price"]), ("limit", limit))
+          self.assertEqual(await self.outcome_count(client, match, ltf_choch.LIMIT_PLACED), "1")
 
   async def test_the_arbitration_view_matches_the_trigger(self):
     inst = instrument_geometry.instrument_runtime("XAU")
     for direction in DIRECTIONS:
-      for rows, expected in ((CHOCH, True), (SLIDE, False)):
-        with self.subTest(direction=direction, expected=expected):
+      for rows, expected in ((CHOCH, True), (CHOCH_FAR, True), (SLIDE, False)):
+        with self.subTest(direction=direction, rows=rows[-1]):
           match = match_of(direction)
           created = TAPS[direction]["payload"]["created_at"]
           clock = created + 60 * len(rows) + 2

@@ -5,8 +5,8 @@ M5/M15 zones, M5 for H1 zones) that CLOSES through the latest swing formed since
 
 * R_L, the reaction extreme: the lowest (SELL: highest) lower-timeframe price from the tap to the CHoCH bar. It must lie inside the zone;
 * S_ltf = R_L minus the noise buffer of the lower timeframe, ``max(invalidation_buffer_atr x ATR, buffer_spread_multiple x calibrated spread)``;
-* the CHoCH close (and the quote that fills) must be within ``stop_pips`` of S_ltf. Then ONE market order with its stop exactly ``stop_pips`` from the fill, which is
-  always at or beyond S_ltf. A wider reaction is not chased.
+* the stop is always ``stop_pips``. With the quote within ``stop_pips`` of S_ltf: ONE market order, stop ``stop_pips`` from the fill (at or beyond S_ltf). With the quote
+  farther: ONE limit order at the better price ``stop_pips`` from S_ltf, stop at S_ltf, resting until the tap's window ends. The price is never chased.
 
 The zone gives the area and the invalidation only: a lower-timeframe close beyond its distal edge (less the buffer) before the CHoCH kills it, and no CHoCH within the
 reaction freshness window (F1) expires it. Closed bars only. On an instrument without a fixed stop (FX) the stop distance is its stop envelope's maximum.
@@ -17,6 +17,7 @@ import json
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 from typing import Any
 
 # Imported by app.core.config to validate the section at load time: nothing from app at module level.
@@ -24,11 +25,12 @@ log = logging.getLogger(__name__)
 
 WAITING = "waiting"
 ENTERED = "entered"
-TOO_WIDE = "choch_reaction_too_wide"
+LIMIT_PLACED = "limit_placed"
 OUTSIDE_ZONE = "reaction_outside_zone"
 EXPIRED_NO_CHOCH = "expired_no_ltf_choch"
 ZONE_FAILED = "zone_failed"
-TERMINAL_OUTCOMES = frozenset({TOO_WIDE, OUTSIDE_ZONE, EXPIRED_NO_CHOCH, ZONE_FAILED})
+ORDER_OUTCOMES = frozenset({ENTERED, LIMIT_PLACED})  # a plan is published: at the market, or as a resting limit
+TERMINAL_OUTCOMES = frozenset({OUTSIDE_ZONE, EXPIRED_NO_CHOCH, ZONE_FAILED})
 WAITING_REASON = "waiting_ltf_choch"
 METRIC = "sd_entry"
 WAIT_METRIC = "sd_wait_seconds"
@@ -162,7 +164,7 @@ class Bar:
 
 @dataclass(frozen=True)
 class Verdict:
-  outcome: str  # WAITING | ENTERED | TOO_WIDE | OUTSIDE_ZONE | ZONE_FAILED
+  outcome: str  # WAITING | ENTERED (a usable CHoCH) | OUTSIDE_ZONE | ZONE_FAILED
   bar_ts: int | None = None  # open time of the deciding bar
   close: float | None = None
   swing: float | None = None  # the broken swing price
@@ -184,7 +186,7 @@ def _buffers(bars: Sequence[Bar], noise: Noise) -> list[float]:
 
 
 def _scan(
-  bars: Sequence[Bar], *, sign: int, tap_ts: int, proximal: float, distal: float, noise: Noise, stop_distance: float, pivot_bars: int, min_body: float, live_from: int,
+  bars: Sequence[Bar], *, sign: int, tap_ts: int, proximal: float, distal: float, noise: Noise, pivot_bars: int, min_body: float, live_from: int,
 ) -> Verdict:
   """One direction's rule over closed bars. ``sign`` mirrors SELL onto BUY: prices are multiplied by it and the bar's high/low swap."""
   values = [(sign * b.o, sign * (b.h if sign > 0 else b.l), sign * (b.l if sign > 0 else b.h), sign * b.c) for b in bars]
@@ -215,8 +217,6 @@ def _scan(
     }
     if reaction < far_edge - buffer - 1e-9 or reaction > near_edge + 1e-9:
       return Verdict(OUTSIDE_ZONE, **found)
-    if close - ltf_stop > stop_distance + 1e-9:
-      return Verdict(TOO_WIDE, **found)
     if bars[i].t < live_from:
       continue  # a trigger whose moment has passed: wait for the next one
     return Verdict(ENTERED, **found)
@@ -224,21 +224,23 @@ def _scan(
 
 
 def buy_choch(
-  bars: Sequence[Bar], *, tap_ts: int, proximal: float, distal: float, noise: Noise, stop_distance: float, pivot_bars: int = 2, min_body: float = 0.6, live_from: int = 0,
+  bars: Sequence[Bar], *, tap_ts: int, proximal: float, distal: float, noise: Noise, pivot_bars: int = 2, min_body: float = 0.6, live_from: int = 0,
 ) -> Verdict:
-  """BUY: a close above the latest swing high formed since the tap, out of a low inside the zone and within ``stop_distance`` of that low less the buffer."""
-  return _scan(
-    bars, sign=1, tap_ts=tap_ts, proximal=proximal, distal=distal, noise=noise, stop_distance=stop_distance, pivot_bars=pivot_bars, min_body=min_body, live_from=live_from,
-  )
+  """BUY: a close above the latest swing high formed since the tap, out of a low inside the zone."""
+  return _scan(bars, sign=1, tap_ts=tap_ts, proximal=proximal, distal=distal, noise=noise, pivot_bars=pivot_bars, min_body=min_body, live_from=live_from)
 
 
 def sell_choch(
-  bars: Sequence[Bar], *, tap_ts: int, proximal: float, distal: float, noise: Noise, stop_distance: float, pivot_bars: int = 2, min_body: float = 0.6, live_from: int = 0,
+  bars: Sequence[Bar], *, tap_ts: int, proximal: float, distal: float, noise: Noise, pivot_bars: int = 2, min_body: float = 0.6, live_from: int = 0,
 ) -> Verdict:
   """SELL: the mirror, a close below the latest swing low formed since the tap, out of a high inside the zone."""
-  return _scan(
-    bars, sign=-1, tap_ts=tap_ts, proximal=proximal, distal=distal, noise=noise, stop_distance=stop_distance, pivot_bars=pivot_bars, min_body=min_body, live_from=live_from,
-  )
+  return _scan(bars, sign=-1, tap_ts=tap_ts, proximal=proximal, distal=distal, noise=noise, pivot_bars=pivot_bars, min_body=min_body, live_from=live_from)
+
+
+def limit_price_of(ltf_stop: float, *, buy: bool, stop_distance: float, digits: int) -> float:
+  """The better entry: ``stop_distance`` from S_ltf, rounded toward it so the fixed stop never ends up inside S_ltf."""
+  exact = Decimal(str(round(ltf_stop + (stop_distance if buy else -stop_distance), digits + 4)))
+  return float(exact.quantize(Decimal(1).scaleb(-digits), rounding=ROUND_FLOOR if buy else ROUND_CEILING))
 
 
 @dataclass(frozen=True)
@@ -252,6 +254,8 @@ class Step:
   stop_pips: float
   tap_ts: int
   verdict: Verdict
+  expires_at: int = 0  # the end of the tap's window: a resting limit is withdrawn then
+  limit_price: float | None = None  # set with LIMIT_PLACED
 
   def evidence(self) -> dict[str, Any]:
     out: dict[str, Any] = {"sd_tap_ts": self.tap_ts, "sd_ltf": self.ltf, "sd_zone_proximal": self.proximal, "sd_zone_distal": self.distal}
@@ -297,16 +301,19 @@ async def advance(client: Any, symbol: str, match: Any, settings: LtfChochSettin
   # Only the latest closed bar can be traded: an older trigger's close is no longer the market.
   live_from = bars[-1].t if bars and now - (bars[-1].t + seconds) <= seconds else now
   verdict = (buy_choch if buy else sell_choch)(
-    bars, tap_ts=tap_ts, proximal=proximal, distal=distal, noise=noise_of(inst, catalog_id(match), settings, pip=pip), stop_distance=stop_distance,
+    bars, tap_ts=tap_ts, proximal=proximal, distal=distal, noise=noise_of(inst, catalog_id(match), settings, pip=pip),
     pivot_bars=settings.pivot_bars, min_body=settings.min_body_fraction, live_from=live_from,
   )
-  outcome = verdict.outcome
+  outcome, limit_price = verdict.outcome, None
   if outcome == ENTERED:
     risk = (quote - verdict.ltf_stop) if buy else (verdict.ltf_stop - quote)
-    if risk > stop_distance + 1e-9:
-      outcome = TOO_WIDE
-    elif risk <= 0:
+    if risk <= 0:
       outcome = WAITING
+    elif risk > stop_distance + 1e-9:
+      # Too far from the reaction for the fixed stop at the market: wait for the price where it fits. No order is placed once the window is over.
+      outcome = LIMIT_PLACED if now < deadline else EXPIRED_NO_CHOCH
+      if outcome == LIMIT_PLACED:
+        limit_price = limit_price_of(verdict.ltf_stop, buy=buy, stop_distance=stop_distance, digits=int(inst.units.price_digits))
   if outcome == WAITING and now > deadline:
     outcome = EXPIRED_NO_CHOCH
-  return Step(outcome, ltf, proximal, distal, stop_pips, tap_ts, verdict)
+  return Step(outcome, ltf, proximal, distal, stop_pips, tap_ts, verdict, deadline, limit_price)

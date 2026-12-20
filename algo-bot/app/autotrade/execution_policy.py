@@ -589,10 +589,11 @@ def evaluate_execution_policy(
       {},
       None,
     )
-  # PR-SD1: a supply/demand plan whose lower-timeframe CHoCH triggered. The entry is the market at that close and the stop a fixed distance from it (app.autotrade.ltf_choch):
-  # no zone band, no ladder, no structural stop planning and no RC-1 refit.
+  # PR-SD1: a supply/demand plan whose lower-timeframe CHoCH triggered. The entry is the market at that close, or (SD1b) one limit at the better price the fixed stop fits,
+  # and the stop a fixed distance from it (app.autotrade.ltf_choch): no zone band, no ladder, no structural stop planning and no RC-1 refit.
   ltf_stop_pips = getattr(match, "ltf_choch_stop_pips", None)
   ltf_entry = ltf_stop_pips is not None
+  ltf_limit = getattr(match, "ltf_choch_limit_price", None) if ltf_entry else None
   retest_ladder = not ltf_entry and symbol.upper() in {"XAU", "XAUUSD"} and is_xau_retest_ladder_strategy(
     policy.strategy
   )
@@ -805,6 +806,9 @@ def evaluate_execution_policy(
       )
       risk_targeted_entry_pips = float(reaction_execution.stop_min_pips)
   route_plan = ExecutionRoutePlan(
+    route=ROUTE_SINGLE_LIMIT, planned_entry_price=float(ltf_limit), planned_leg_entry_prices=(float(ltf_limit),), entry_geometry="single",
+    routing_reason="lower-timeframe CHoCH: limit at the price the fixed stop fits its reaction", valid=True,
+  ) if ltf_limit is not None else ExecutionRoutePlan(
     route=ROUTE_MARKET, planned_entry_price=quote, planned_leg_entry_prices=(quote,), entry_geometry="single",
     routing_reason="lower-timeframe CHoCH out of the tapped zone", valid=True, immediate_market=True,
   ) if ltf_entry else resolve_single_price_route(
