@@ -2381,6 +2381,7 @@ async def _publish_trade_plan_v8(
     if reaction_freshness.applies(match_for_plan, freshness):
       gate_measured["confirmation_age_seconds_at_publish"] = reaction_freshness.age_seconds(match_for_plan, publication_ts)
       gate_measured["reaction_freshness_max_minutes"] = freshness.max_minutes
+    sizing_record: dict = {}
     plan = build_trade_plan_from_strategy_match(
       match_for_plan,
       plan_id=_v8_plan_id(match_for_plan),
@@ -2410,6 +2411,7 @@ async def _publish_trade_plan_v8(
       # FX3: a JPY-quoted pair is estimated with the live USDJPY pip value (the executor's rule); any other pair keeps the configured one.
       pip_value_per_lot=await live_pip_value_per_lot(client, symbol, instrument_geometry.instrument_runtime(symbol).units),
       risk_scale=risk_decision.multiplier,
+      sizing_record=sizing_record,
       risk_tags=risk_decision.tags() if risk_decision.tier != "off" or risk_decision.brake else (),
     )
   except TradePlanBuildRejected as exc:
@@ -2805,6 +2807,7 @@ async def _publish_trade_plan_v8(
   # Diagnostic only, changes no decision: the room the barrier leaves, in R of the stop the executor will really use and
   # against the ladder it will really place (the plan's own targets measured from the plan's reference entry), not Go's
   # technical targets.
+  gate_measured.update(sizing_record)  # LOT1: the size the builder gave the plan, for the snapshot
   executable_room = None
   try:
     _pip = float(units.pip_size(symbol))

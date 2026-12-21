@@ -14,6 +14,7 @@ import json
 import math
 import os
 import time
+import types
 import unittest
 from decimal import Decimal
 from unittest import mock
@@ -25,6 +26,7 @@ os.environ.setdefault(
 
 from app.autotrade import live_gate as gate  # noqa: E402
 from app.autotrade import go_opportunity_policy as go  # noqa: E402
+from app.autotrade import trade_plan_builder as builder  # noqa: E402
 from app.autotrade.group_exposure import planned_lots  # noqa: E402
 from app.autotrade.recon import DAY, last_roll  # noqa: E402
 from tests.test_tl_live2_single_price import parse  # noqa: E402
@@ -536,6 +538,72 @@ class PlanTests(unittest.IsolatedAsyncioTestCase):
 
 async def _async(value):
   return value
+
+
+class LotFloorTests(unittest.IsolatedAsyncioTestCase):
+  """LOT1: the multipliers reduce the size, not below 0.04 lot and never above the full 4% size (XAU)."""
+
+  setUp, publish, lots, loss_at_stop = PlanTests.setUp, PlanTests.publish, PlanTests.lots, PlanTests.loss_at_stop
+
+  async def no_risk_leg(self, scale, *, equity):
+    """A plan with no risk leg and a 60-pip stop, so the full size is the whole 4% budget."""
+    with mock.patch.object(builder, "plan_risk_leg", lambda **kw: None):
+      return await self.run_publish(scale, equity=equity)
+
+  async def run_publish(self, scale, *, equity):
+    tiers = None if scale == "full" else rows_for("fvg", "XAU", [-0.05] * 30)
+    _, plans, _ = await self.publish(tiers, equity=equity, day_r=-2.0 if scale == "braked" else 0.0)
+    return plans[0], self.snapshots[-1]["admission"]
+
+  async def test_the_floor_and_the_full_size_bound_the_ladder(self):
+    for equity, wanted in ((1100.0, {"full": 0.07, "probation": 0.04, "braked": 0.04}), (500.0, {"full": 0.03, "probation": 0.03, "braked": 0.03})):
+      for scale, lots in wanted.items():
+        with self.subTest(equity=equity, scale=scale):
+          plan, admission = await self.no_risk_leg(scale, equity=equity)
+          stop_pips = admission["fixed_stop_pips"]
+          self.assertEqual(stop_pips, 60)
+          self.assertEqual(self.lots(plan, equity), lots)
+          self.assertEqual((admission["floored_lots"], admission["base_lots"]), (lots, wanted["full"]))
+          self.assertEqual(admission["target_count"], len(plan["targets"]))
+          self.assertEqual(len(plan["targets"]), 4)
+          self.assertAlmostEqual(admission["effective_risk_percent"], 100.0 * lots * 600.0 / equity, places=3)
+          self.assertLessEqual(self.loss_at_stop(plan, equity), equity * 0.04 + 1e-6)
+
+  async def test_with_the_risk_leg_the_total_stays_inside_the_full_size(self):
+    full, full_admission = await self.run_publish("full", equity=1100.0)
+    braked, admission = await self.run_publish("braked", equity=1100.0)
+    self.assertEqual((self.lots(full), self.lots(braked)), (0.06, 0.04))  # the 0.05 risk leg takes its share of the 4% first
+    self.assertEqual(admission["base_lots"], full_admission["base_lots"])
+    self.assertEqual(admission["size_multiplier"], 0.125)
+    self.assertLess(self.loss_at_stop(braked, 1100.0), self.loss_at_stop(full, 1100.0))
+    self.assertLessEqual(self.loss_at_stop(full, 1100.0), 44.0 + 1e-6)
+    self.assertEqual(stripped(full), stripped(braked))
+
+  async def test_the_floor_survives_a_slightly_lower_executor_equity(self):
+    plan, _ = await self.run_publish("braked", equity=1100.0)
+    self.assertEqual(self.lots(plan, 1100.0 * 0.95), 0.04)
+
+  async def test_no_floor_key_is_the_old_behaviour(self):
+    with mock.patch.object(builder, "min_lots_after_multipliers", lambda cfg: None):
+      plan, admission = await self.run_publish("braked", equity=1100.0)
+    self.assertEqual(self.lots(plan), 0.01)
+    self.assertNotIn("floored_lots", admission)
+
+
+class LotFloorConfigTests(unittest.TestCase):
+  def test_only_xau_declares_the_floor(self):
+    from app.autotrade.execution_policy import _instrument_context
+    from app.core.config import runtime_config
+
+    self.assertEqual(gate.min_lots_after_multipliers(_instrument_context("XAU", runtime_config)), Decimal("0.04"))
+    for symbol in ("EURUSD", "GBPUSD", "USDJPY", "GBPJPY"):
+      self.assertIsNone(gate.min_lots_after_multipliers(_instrument_context(symbol, runtime_config)))
+
+  def test_bad_values_fail_closed(self):
+    for value in (0, -0.04, 0.005, 0.015, "0.04", True):
+      cfg = types.SimpleNamespace(execution=types.SimpleNamespace(auto_sizing={"min_lots_after_multipliers": value}))
+      with self.subTest(value=value), self.assertRaises(gate.GateConfigError):
+        gate.min_lots_after_multipliers(cfg)
 
 
 class RiskSizedPlanTests(unittest.TestCase):

@@ -349,6 +349,10 @@ instrument_packs:
           risk_leg_offset_pips: 15
           allow_entry_beyond_zone: true
           minimum_entry_zone_width_pips: 0
+        # LOT1: the risk-tier and day-brake multipliers never take an Auto ladder below 0.04 lot (the 0.01 broker minimum x 4 targets), so the executor can still book
+        # every target, and never above the full 4% size. Rollback: delete this block.
+        auto_sizing:
+          min_lots_after_multipliers: 0.04
         # F1 (9 Dec 2026 review, docs/strategies/f1-reaction-freshness.md): a confirmed reaction may be entered for 60 minutes after its confirmation bar closed.
         # Rollback: mode "off".
         reaction_freshness:
