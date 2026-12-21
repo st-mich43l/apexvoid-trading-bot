@@ -35,7 +35,7 @@ from app.autotrade.execution_policy import (
 from app.autotrade.execution_route import ENTRY_BEYOND_PROJECTED_LINE, PROJECTION_STALE
 from app.analysis_client.provenance import GO_ORIGIN_TAG
 from app.autotrade.card_prices import snap_measured_to_card_prices
-from app.autotrade.live_gate import floor_percent_to_min_lot, scale_leg_lots, scale_multiplier
+from app.autotrade.live_gate import floor_lots, floor_percent_to_min_lot, min_lots_after_multipliers, scale_leg_lots, scale_multiplier
 from app.autotrade.risk_leg import plan_risk_leg
 from app.autotrade.risk_capped_entry import (
   RISK_CAP_EXCEEDED, RISK_LADDER_UNAVAILABLE, RISK_REJECTION_CODES, adverse_slippage_headroom_ticks, entry_risk_settings, first_leg_violation, max_stop_distance,
@@ -668,11 +668,14 @@ def build_trade_plan_from_strategy_match(
   pip_value_per_lot: float | None = None,
   risk_scale: Decimal = Decimal("1"),
   risk_tags: Sequence[str] = (),
+  sizing_record: dict[str, Any] | None = None,
 ) -> TradePlan:
   """Translate a CONFIRMED StrategyMatch into a TradePlan V8.
 
   ``risk_scale`` (GATE1, ``app.autotrade.live_gate``) multiplies the plan's SIZE only: ``risk_percent`` of a risk-sized plan, ``risk_multiplier`` of an owner-equity-table
   plan, the XAU risk leg's lots. It never touches the stop, entry, targets or ladder. A size that would fall below the broker minimum lot is raised to exactly the minimum.
+  LOT1: where the instrument declares a lot floor (``live_gate.min_lots_after_multipliers``), the ladder stays at or above it, never above the full size; the sizes are
+  written into ``sizing_record`` when the caller passes one.
 
   Raises TradePlanBuildRejected only for hard contract failures (missing
   thesis identity, empty targets, unresolved route, or unavailable stop).
@@ -1132,6 +1135,7 @@ def build_trade_plan_from_strategy_match(
     # SL60: the risk leg of a fixed-stop plan rests where entry_risk says (15 pips from the stop), the one place that distance is configured for it.
     pips_from_stop=entry_risk.risk_leg_offset_pips if risk_capped_plan else None,
   )
+  full_risk_leg_lots = risk_leg.lots if risk_leg is not None else None
   if risk_leg is not None and risk_scale != 1:
     risk_leg = replace(risk_leg, lots=scale_leg_lots(risk_leg.lots, risk_scale))
   if risk_leg is not None:
@@ -1249,6 +1253,40 @@ def build_trade_plan_from_strategy_match(
       log.info(
         "live gate size floored to the minimum lot symbol=%s strategy=%s scale=%s effective_risk_percent=%s effective_multiplier=%s",
         match.symbol, match.strategy, risk_scale, plan_risk_percent, plan_risk_multiplier,
+      )
+  # LOT1: the multipliers reduce the size, never the volume the target ladder needs. Only risk-sized plans of an instrument that declares a floor.
+  lot_floor = min_lots_after_multipliers(cfg_resolved) if risk_sized_plan else None
+  if lot_floor is not None and account_equity and account_equity > 0:
+    leg_pip_value = float(pip_value_per_lot or getattr(getattr(cfg_resolved, "units", None), "pip_value_per_lot", 0) or 0)
+    leg_stop_pips = _worst_leg_stop_pips(entry, direction, stop.price, pip_size)
+    if leg_pip_value > 0 and leg_stop_pips > 0:
+      # The full size: the same budget at risk_scale 1, less the unscaled risk leg.
+      base_percent = scalp_risk_percent if is_scalp_plan else pack_risk_sizing(
+        cfg_resolved, account_equity=account_equity, stop_price=stop.price, pip_size=pip_size, pip_value_per_lot=pip_value_per_lot, auto=True,
+        risk_leg=None if risk_leg is None else replace(risk_leg, lots=full_risk_leg_lots),
+      )[0]
+      sized = floor_lots(
+        scaled_percent=plan_risk_percent, base_percent=base_percent, floor=lot_floor, equity=account_equity, stop_pips=leg_stop_pips, pip_value_per_lot=leg_pip_value,
+      )
+      if sized.risk_percent is not None:
+        if pack_risk_percent is not None:
+          pack_risk_percent = pack_risk_percent + (sized.risk_percent - plan_risk_percent)
+          pack_main_percent = sized.risk_percent
+        plan_risk_percent = sized.risk_percent
+      risk_leg_loss = 0.0 if risk_leg is None else float(risk_leg.lots) * abs(float(risk_leg.price) - float(stop.price)) / float(pip_size) * leg_pip_value
+      record = {
+        "base_lots": float(sized.base_lots),
+        "size_multiplier": float(risk_scale),
+        "floored_lots": float(sized.floored_lots),
+        # What the plan loses at its stop: the ladder's lots from the worst leg, plus the risk leg.
+        "effective_risk_percent": round(100.0 * (float(sized.floored_lots) * leg_stop_pips * leg_pip_value + risk_leg_loss) / float(account_equity), 4),
+        "target_count": len(targets),
+      }
+      if sizing_record is not None:
+        sizing_record.update(record)
+      log.info(
+        "auto size symbol=%s strategy=%s plan_id=%s base_lots=%s multiplier=%s floored_lots=%s effective_risk_percent=%s target_count=%s",
+        match.symbol, match.strategy, plan_id, record["base_lots"], record["size_multiplier"], record["floored_lots"], record["effective_risk_percent"], record["target_count"],
       )
   risk = TradePlanRisk(
     risk_percent=plan_risk_percent,

@@ -12,6 +12,8 @@ dated section after deployment.
 
 ## Unreleased
 
+- **LOT1: the risk-tier and day-brake multipliers no longer take an XAU Auto ladder below 0.04 lot (Algo Bot + config; deploy the Algo Bot).** New `execution.auto_sizing.min_lots_after_multipliers` (XAU 0.04; FX and manual `/algo` unchanged). The ladder is `min(max(base lots x tier x brake, 0.04), base lots)`, never above the full 4% size; stop, entry, targets and risk-leg scaling are unchanged. This raises the risk of probation and braked XAU plans (at $1,100 and a 60-pip stop, about 2.3% of equity instead of under 1%). The number of targets still follows the room to the opposing barrier, not the lot (docs/risk-tiers.md).
+
 - Supply and Demand form zones on M15 and H1 and confirm reactions on M5. Their strategy configuration rejects lower-timeframe origins.
 
 - **Cleanup: dead one-off study tests and study write-ups removed (owner, 17 Dec 2026).** Deleted `s1`..`s6_replay_study_test.go` and `s7_depth_study_test.go` (each skipped unless a `S*_STUDY_OUT` variable was set, so CI never ran them; they were one-off replay studies of releases long shipped), `docs/research/fxr1.md` and `docs/research/par1.md` (how-to for two read-only studies; each script's docstring already says how to run it) and `docs/strategies/key_level-kl14-attribution.md` (a 125 KB measurement write-up; `docs/` describes the system as it is, a measurement belongs in its PR and CHANGELOG, as CONTRIBUTING says). Kept: `docs/research/math1/` (production config comments cite it). The conclusion of KL14 stays in `key_level.md`. No runtime change. **Deploy**: none.

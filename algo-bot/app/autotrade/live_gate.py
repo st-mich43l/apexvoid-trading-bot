@@ -23,6 +23,10 @@ Two multipliers, multiplied together, are applied to Auto Algo plans (``trade_pl
 
 Volume: ``risk_percent`` (risk-sized plans) or ``risk_multiplier`` (owner-equity-table plans) is scaled, the executor sizes from those. It cannot size below the broker
 minimum lot (it refuses the plan), so a scaled size below 0.01 lot is raised to exactly the minimum and the effective risk is recorded on the plan and logged.
+
+LOT1: an instrument may declare ``execution.auto_sizing.min_lots_after_multipliers`` (XAU: 0.04, one broker minimum for each of four targets). A risk-sized plan's ladder
+is then ``min(max(scaled lots, the floor), full-size lots)``: the multipliers reduce the size but not below a volume the executor can split across the targets, and the
+floor never takes a plan above its full size.
 """
 from __future__ import annotations
 
@@ -31,7 +35,7 @@ import logging
 import math
 import time
 from dataclasses import dataclass
-from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
+from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, Decimal
 from typing import Any, Awaitable, Callable, Iterable, Sequence
 
 from app.autotrade.recon import DAY, ROLL_GRACE_SECONDS, last_roll
@@ -472,6 +476,52 @@ async def count_plan(client: Any, symbol: str, decision: RiskDecision) -> None:
 
 
 # --------------------------------------------------------------------------------------------------------------------------- scaling the size
+
+def min_lots_after_multipliers(cfg: Any) -> Decimal | None:
+  """LOT1: the effective instrument's ``execution.auto_sizing.min_lots_after_multipliers``, or None when it declares none."""
+  section = getattr(getattr(cfg, "execution", None), "auto_sizing", None)
+  values = _section(section, "execution.auto_sizing", ("min_lots_after_multipliers",))
+  value = values.get("min_lots_after_multipliers")
+  if value is None:
+    return None
+  _number("execution.auto_sizing.min_lots_after_multipliers", value)
+  lots = Decimal(str(value))
+  if lots < MIN_LOT or lots % MIN_LOT:
+    raise GateConfigError(f"execution.auto_sizing.min_lots_after_multipliers must be a whole number of {MIN_LOT} lots, got {value!r}")
+  return lots
+
+
+@dataclass(frozen=True)
+class LotFloor:
+  """The ladder lots of one risk-sized plan under the floor. ``risk_percent`` is None when the scaled percent already buys ``floored_lots``."""
+
+  base_lots: Decimal
+  floored_lots: Decimal
+  risk_percent: Decimal | None
+
+
+def _lots_of(percent: Decimal, *, equity: float, stop_pips: float, pip_value_per_lot: float) -> Decimal:
+  """Lots the executor buys with ``percent`` of equity: budget / (stop pips x pip value), floored to the broker step."""
+  raw = Decimal(str(equity)) * percent / 100 / (Decimal(str(round(stop_pips, 6))) * Decimal(str(pip_value_per_lot)))
+  return raw.quantize(MIN_LOT, rounding=ROUND_FLOOR)
+
+
+def floor_lots(
+  *, scaled_percent: Decimal, base_percent: Decimal, floor: Decimal, equity: float, stop_pips: float, pip_value_per_lot: float,
+) -> LotFloor:
+  """``min(max(scaled lots, floor), base lots)``, with the risk percent that makes the executor buy exactly that."""
+  base_percent, _ = floor_percent_to_min_lot(base_percent, equity=equity, stop_pips=stop_pips, pip_value_per_lot=pip_value_per_lot)
+  size = {"equity": equity, "stop_pips": stop_pips, "pip_value_per_lot": pip_value_per_lot}
+  base_lots = max(MIN_LOT, _lots_of(base_percent, **size))
+  scaled_lots = max(MIN_LOT, _lots_of(scaled_percent, **size))
+  lots = min(max(scaled_lots, floor), base_lots)
+  if lots <= scaled_lots:
+    return LotFloor(base_lots, lots, None)
+  if lots == base_lots:
+    return LotFloor(base_lots, lots, base_percent)
+  # Half a step above the lots wanted: the executor sizes from its own equity reading, which may sit a little below this one.
+  buy = (lots + MIN_LOT / 2) * Decimal(str(round(stop_pips, 6))) * Decimal(str(pip_value_per_lot)) * 100 / Decimal(str(equity))
+  return LotFloor(base_lots, lots, _round_up(buy, 4))
 
 def _round_up(value: Decimal, places: int) -> Decimal:
   return value.quantize(Decimal(1).scaleb(-places), rounding=ROUND_CEILING)

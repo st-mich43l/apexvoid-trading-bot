@@ -145,6 +145,7 @@ def load_runtime_config(path: str | os.PathLike[str] | None = None) -> ConfigNod
     raise ConfigurationError(str(exc)) from exc
   _validate_reaction_freshness(config)
   _validate_entry_risk_geometry(config)
+  _validate_auto_sizing(config)
   # ACC1: a bad recon section fails loading, never a silently different alert threshold.
   from app.autotrade.recon import ReconConfigError, parse_recon
 
@@ -181,6 +182,20 @@ def _validate_reaction_freshness(config: ConfigNode) -> None:
     for symbol in symbols:
       freshness_settings(for_instrument(config, symbol))
   except ReactionFreshnessConfigError as exc:
+    raise ConfigurationError(str(exc)) from exc
+
+
+def _validate_auto_sizing(config: ConfigNode) -> None:
+  """LOT1: every instrument's effective ``execution.auto_sizing`` must parse; a bad value fails loading."""
+  from app.autotrade.live_gate import GateConfigError, min_lots_after_multipliers
+  from app.runtime.instruments import enabled_instruments, for_instrument
+
+  symbols = () if getattr(config, "instruments", None) is None else enabled_instruments(config)
+  try:
+    min_lots_after_multipliers(config)
+    for symbol in symbols:
+      min_lots_after_multipliers(for_instrument(config, symbol))
+  except GateConfigError as exc:
     raise ConfigurationError(str(exc)) from exc
 
 

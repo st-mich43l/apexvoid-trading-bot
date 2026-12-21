@@ -52,6 +52,17 @@ physical exception: `fit_entry_legs_to_volume` already drops ladder legs that a 
 - Manual `/algo` and manual trades never come here (`manual_plan.py` does not import the gate). The HTF swing lane follows its own tiers; its 2% refusal ("cannot buy 0.01 lot") is judged at full size.
 - Plans carry `risk_tier:`, `risk_multiplier:` (and `day_brake:engaged`) in `analysis.tags` and in the snapshot's `admission`. The trade card shows no risk line (owner, 17 Dec 2026); the tier is on the plan, the snapshot and the `/recon` card.
 
+## XAU lot floor after the multipliers (LOT1)
+
+`instruments.yml`, XAU pack, `execution.auto_sizing.min_lots_after_multipliers: 0.04` (the 0.01 broker minimum x 4 targets). Without it probation and the day brake put a small account at 0.01 lot, which the
+executor cannot split: only the final target books. A risk-sized XAU Auto plan's ladder is now `min(max(base lots x tier x brake, 0.04), base lots)`, floored to 0.01, where the base lots are the full 4% size
+(the budget less the full risk leg). The risk leg still scales with the multipliers. FX and manual `/algo` have no floor.
+
+- **Effect on risk:** the floor reduces what probation and the brake take off. At $1,100 and a 60-pip stop, probation is 0.04 lot (about 2.2% without a risk leg) instead of 0.01. Where the full size is itself 0.04 lot or less
+  (below about $800 of equity at a 60-pip stop), probation and the brake no longer reduce the ladder at all.
+- **Targets are not set by the lot.** How many targets a plan has is the room to the opposing barrier (XAU, 60-pip stop: 240 pips or more gives 1R-4R, 120 pips 1R and 2R, 60 pips 1R). The floor only lets the executor book each of them.
+- Log line `auto size ... base_lots multiplier floored_lots effective_risk_percent target_count`; the same fields are in the plan snapshot's `admission`. Rollback: delete the `auto_sizing` block. It applies to risk-sized plans only, not to an equity-table plan (`sizing.apply: false`).
+
 ## Visibility
 
 `/recon` card: tier table (probation first), the day's realized R and the brake state. Telegram: a card per tier change and one when the brake engages; the first start after a deploy sends the

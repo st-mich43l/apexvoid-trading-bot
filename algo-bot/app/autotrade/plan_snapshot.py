@@ -27,6 +27,8 @@ _ADMISSION_FIELDS = (
   "planned_target_r_multiples", "planned_target_prices", "planned_target_pips", "planned_target_close_ratios", "target_policy_mode",
   "target_reward_risk", "target_room_fallback_used", "breakeven_after_r",
   "confirmation_age_seconds_at_publish", "reaction_freshness_max_minutes", "risk_tier", "risk_multiplier", "day_brake",
+  # LOT1: the full-size lots, the multiplier applied, the lots after the floor, the loss at the stop and the number of targets.
+  "base_lots", "size_multiplier", "floored_lots", "effective_risk_percent", "target_count",
   # PR-SL60: the fixed-stop geometry of the plan (case, structural stop S, level L, noise buffer, the entry's shift beyond Go's zone).
   "sl60_case", "sl60_live_state", "structural_stop_price", "level_price", "noise_buffer_pips", "entry_shift_beyond_zone_pips", "fixed_stop_pips",
 )
