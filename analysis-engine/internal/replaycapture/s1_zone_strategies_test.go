@@ -53,6 +53,36 @@ type s1Key struct {
 	low, high, stop     float64
 }
 
+// The full production envelope on this fixture admits both directions on both
+// origin frames. The older S1 mechanism tests below use a narrower stop cap.
+func TestSDR1ConfirmedOrigins(t *testing.T) {
+	doc, err := config.ResolveDocument("../../../config/apexvoid.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := replaycapture.Replay(doc, loadFixture(t, s1Fixture), market.M5, replaycapture.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"supply", "demand"} {
+		seen := map[market.Timeframe]bool{}
+		for _, c := range result.Discovered {
+			if string(c.Strategy) != id {
+				continue
+			}
+			if c.Reaction == nil || c.ZoneID == "" || c.Reaction.ZoneID != c.ZoneID || c.ObservedTimeframe != market.M5 ||
+				c.Structure == nil || c.Structure.Timeframe != c.StructureTimeframe || c.ExpiresAt <= c.CreatedAt ||
+				!evidenceHas(c, id+"_zone_confirmed") || !evidenceHas(c, "m5_"+id+"_zone_rejection_confirmed") {
+				t.Fatalf("%s has inconsistent zone, reaction or expiry", c.ID)
+			}
+			seen[c.StructureTimeframe] = true
+		}
+		if len(seen) != 2 || !seen[market.M15] || !seen[market.H1] {
+			t.Errorf("%s origins on real XAU bars: %v", id, seen)
+		}
+	}
+}
+
 func s1KeyOf(c opportunity.Candidate) s1Key {
 	return s1Key{string(c.Strategy), string(c.Direction), c.CreatedAt, c.Entry.Low, c.Entry.High, float64(c.Invalidation.Price)}
 }
@@ -90,13 +120,19 @@ func s1Find(list []opportunity.Candidate, strategy string, dir market.Direction,
 func TestS1XAURealBarsPublishConfirmedM5Structure(t *testing.T) {
 	t.Parallel()
 	got := s1Replay(t, loadFixture(t, s1Fixture), nil, nil)
-	sell := s1Find(got, "supply", market.Sell, market.M5)    // 26 Nov 11:20 UTC
 	buy := s1Find(got, "order_block", market.Buy, market.M5) // 24 Nov 12:15 UTC
-	if len(sell) == 0 || len(buy) == 0 {
-		t.Fatalf("the mirrored M5 setups exist on the real bars: supply SELL %d, order_block BUY %d", len(sell), len(buy))
+	if len(buy) == 0 {
+		t.Fatal("the M5 order block must still publish")
 	}
 	m5 := 0
 	for _, c := range got {
+		if c.Strategy == "supply" || c.Strategy == "demand" {
+			if c.Structure == nil || c.Structure.Timeframe != c.StructureTimeframe ||
+				(c.StructureTimeframe != market.M15 && c.StructureTimeframe != market.H1) ||
+				c.ObservedTimeframe != market.M5 || c.Reaction == nil || !evidenceHas(c, "m5_"+string(c.Strategy)+"_zone_rejection_confirmed") {
+				t.Fatalf("%s: wrong structural or confirmation evidence for %s", c.Strategy, c.ID)
+			}
+		}
 		if evidenceHas(c, "candle_confirmation_optional") {
 			t.Fatalf("%s %s at %d is a bare touch: v13/v15 never publish one", c.Strategy, c.Direction, c.CreatedAt)
 		}
@@ -115,13 +151,12 @@ func TestS1XAURealBarsPublishConfirmedM5Structure(t *testing.T) {
 			}
 		}
 	}
-	if m5 < 6 {
+	if m5 < 2 {
 		t.Fatalf("the real bars hold several M5 setups, got %d", m5)
 	}
 	if len(s1Find(got, "fvg", market.Sell, market.M15)) == 0 {
 		t.Fatalf("the M15 fair value gap SELL of 26 Nov 11:20 keeps publishing on its own frame")
 	}
-	// The M5 supply zone sits inside the M15 order block's band 3571.71-3576.21 only partly, so both are different theses and both publish.
 	if len(s1Find(got, "order_block", market.Sell, market.M15)) == 0 {
 		t.Fatalf("the M15 order block SELL of 26 Nov 12:10 keeps publishing on its own frame")
 	}
@@ -200,10 +235,13 @@ func TestS1RefusalCountersCarryTheM5Frame(t *testing.T) {
 	seen := map[string]bool{}
 	for _, c := range counts {
 		if c.Counter == string(telemetry.CounterStrategyRefused) && c.Timeframe == "M5" {
+			if c.Strategy == "supply" || c.Strategy == "demand" {
+				t.Fatalf("%s evaluated an independent M5 zone", c.Strategy)
+			}
 			seen[c.Strategy+"/"+c.Reason] = true
 		}
 	}
-	for _, want := range []string{"fvg/no_rejection", "fvg/duplicate_thesis", "order_block/duplicate_thesis", "supply/stop_beyond_cap"} {
+	for _, want := range []string{"fvg/no_rejection", "fvg/duplicate_thesis", "order_block/duplicate_thesis"} {
 		if !seen[want] {
 			t.Errorf("strategy_refused{strategy/reason=%s, structure_timeframe=M5} is missing: %v", want, seen)
 		}

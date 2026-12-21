@@ -15,12 +15,12 @@ import (
 const fixedRewardRisk = "fixed_reward_risk"
 
 const (
-	zoneEvidence      = "m5_supply_zone_confirmed"
+	zoneEvidence      = "supply_zone_confirmed"
 	confirmedEvidence = "m5_supply_zone_rejection_confirmed"
 	invalidationLabel = "supply_zone_invalidated"
 	// reactionExtremeEvidence marks a stop that the reaction's own traded extreme set (it lay beyond the whole zone).
 	// premiumEvidence marks a zone that earned the premium points of its zone score.
-	premiumEvidence         = "m5_supply_zone_premium"
+	premiumEvidence         = "supply_zone_premium"
 	reactionExtremeEvidence = "invalidation_beyond_reaction_extreme"
 )
 

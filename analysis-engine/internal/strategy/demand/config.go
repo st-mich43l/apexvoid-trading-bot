@@ -121,8 +121,8 @@ func parseConfig(params map[string]any) (Config, error) {
 	if c.FibonacciEnabled, ok = params["fibonacci_enabled"].(bool); !ok {
 		return Config{}, fmt.Errorf("parameter %q must be boolean", "fibonacci_enabled")
 	}
-	// M5, M15 and H1 are structure frames (owner rule 23 Nov 2026: setups are found on M5, M15 and H1; M1 only executes). The shared parser refuses M1 and anything else.
-	if c.StructureTimeframes, err = strategyutil.ParseStructureTimeframes(params, []market.Timeframe{market.M5, market.M15, market.H1}); err != nil {
+	// M5 confirms reactions to structure formed on the configured higher frames.
+	if c.StructureTimeframes, err = strategyutil.ParseStructureTimeframes(params, []market.Timeframe{market.M15, market.H1}); err != nil {
 		return Config{}, err
 	}
 	switch {
