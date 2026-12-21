@@ -31,6 +31,9 @@ _ADMISSION_FIELDS = (
   "base_lots", "size_multiplier", "floored_lots", "effective_risk_percent", "target_count",
   # PR-SL60: the fixed-stop geometry of the plan (case, structural stop S, level L, noise buffer, the entry's shift beyond Go's zone).
   "sl60_case", "sl60_live_state", "structural_stop_price", "level_price", "noise_buffer_pips", "entry_shift_beyond_zone_pips", "fixed_stop_pips",
+  # PR-Q2: the CHoCH entry of the plan (variant, tap, LTF trigger bar, the swing it broke, the reaction extreme, buffer and LTF stop, entry price).
+  "ce_variant", "ce_tap_ts", "ce_ltf", "ce_choch_bar_ts", "ce_choch_close", "ce_broken_swing", "ce_reaction_extreme", "ce_buffer", "ce_ltf_stop",
+  "ce_entry_price",
 )
 
 

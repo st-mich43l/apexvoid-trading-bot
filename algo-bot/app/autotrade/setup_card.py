@@ -2036,6 +2036,7 @@ def format_plan_published_root_card(
   target_prices: tuple[float, ...] | None = None,
   risk_reference: float | None = None,
   entry_span: tuple[float, float] | None = None,
+  confirmation: str | None = None,
 ) -> str:
   """Root card after publish, in the shared Manual/Auto Algo card design
   below its own headline/status-slot/direction line.
@@ -2129,8 +2130,27 @@ def format_plan_published_root_card(
   lines.extend(_trade_area_target_lines(
     match, symbol=symbol, target_prices=target_prices, plan_basis=plan_basis,
   ))
+  if confirmation:
+    lines.append(f"🎯 Confirmation: <b>{escape(confirmation)}</b>")
 
   return "\n".join(lines)
+
+
+async def published_plan_confirmation(client, match_id: str) -> str | None:
+  """PR-Q2: ``LTF CHoCH M1`` for a plan a lower-timeframe change of character triggered; None for every other plan."""
+  try:
+    from app.autotrade.confirmed_entry import CONFIRMATION_SOURCE_PREFIX
+    from app.autotrade.setup_execution_aggregate import v8_plan_id
+    from app.autotrade.trade_plan_stream import read_trade_plan
+
+    plan = await read_trade_plan(client, v8_plan_id(match_id))
+    source = "" if plan is None else str(plan.provenance.confirmation_source or "")
+  except Exception:
+    log.exception("plan_published_root_card_confirmation_lookup_failed setup_id=%s", match_id)
+    return None
+  if not source.startswith(CONFIRMATION_SOURCE_PREFIX):
+    return None
+  return f"LTF CHoCH {source[len(CONFIRMATION_SOURCE_PREFIX):].upper()}"
 
 
 async def published_plan_stop_price(client, match_id: str) -> float | None:
@@ -2290,6 +2310,7 @@ async def ensure_plan_published_root_card(
   risk_reference = await published_plan_risk_reference(client, match.match_id)
   target_prices = await published_plan_target_prices(client, match.match_id)
   entry_span = await published_plan_entry_span(client, match.match_id)
+  confirmation = await published_plan_confirmation(client, match.match_id)
 
   existing = await load_forming_card(client, match.match_id)
   had_live_card = (
@@ -2304,7 +2325,7 @@ async def ensure_plan_published_root_card(
       replacement = format_plan_published_root_card(
         match, stop_price=stop_price, target_prices=target_prices or None,
         risk_reference=risk_reference,
-        entry_span=entry_span,
+        entry_span=entry_span, confirmation=confirmation,
       )
       existing_lines = existing_text.splitlines()
       upper_head = (
@@ -2368,7 +2389,7 @@ async def ensure_plan_published_root_card(
     match.match_id,
     format_plan_published_root_card(
       match, stop_price=stop_price, target_prices=target_prices or None,
-      risk_reference=risk_reference, entry_span=entry_span,
+      risk_reference=risk_reference, entry_span=entry_span, confirmation=confirmation,
     ),
     chat_id=int(owner_id),
     send_fn=resolved_send,

@@ -144,6 +144,7 @@ def load_runtime_config(path: str | os.PathLike[str] | None = None) -> ConfigNod
   except EntryRiskConfigError as exc:
     raise ConfigurationError(str(exc)) from exc
   _validate_reaction_freshness(config)
+  _validate_confirmed_entry(config)
   _validate_entry_risk_geometry(config)
   _validate_auto_sizing(config)
   # ACC1: a bad recon section fails loading, never a silently different alert threshold.
@@ -182,6 +183,25 @@ def _validate_reaction_freshness(config: ConfigNode) -> None:
     for symbol in symbols:
       freshness_settings(for_instrument(config, symbol))
   except ReactionFreshnessConfigError as exc:
+    raise ConfigurationError(str(exc)) from exc
+
+
+def _validate_confirmed_entry(config: ConfigNode) -> None:
+  """PR-Q2: execution.confirmed_entry must parse, and every enabled instrument must have a stop rule and a noise buffer for every strategy it routes to the CHoCH entry."""
+  from app.autotrade.confirmed_entry import CHOCH_VARIANTS, ConfirmedEntryConfigError, baseline_of, noise_of, settings_of, stop_bounds
+  from app.runtime.instruments import enabled_instruments, for_instrument
+
+  symbols = () if getattr(config, "instruments", None) is None else enabled_instruments(config)
+  try:
+    baseline_of(config)
+    table = settings_of(config)
+    for strategy_id, row in table.items():
+      for symbol, variant in row.items():
+        if variant in CHOCH_VARIANTS and symbol in symbols:
+          inst = for_instrument(config, symbol)
+          stop_bounds(inst)
+          noise_of(inst, strategy_id, pip=inst.units.pip_size)
+  except ConfirmedEntryConfigError as exc:
     raise ConfigurationError(str(exc)) from exc
 
 

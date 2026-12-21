@@ -80,6 +80,18 @@ execution:
     mode: "off"
     max_minutes: 60
 
+  # PR-Q2: confirmed entry per strategy and symbol. A listed strategy x symbol (v2) no longer enters on a touch: after a closed bar of the setup's structure frame taps the
+  # published band within max_minutes of the confirmation, it waits up to 60 minutes for a change of character on the lower timeframe (M1 for M5/M15 setups, M5 for H1) and
+  # places one market order, or none. Everything not listed (or v0) trades as before. A row is added only when the replay's pre-registered rule passes it; remove the row to
+  # roll back. confirmed_entry_baseline is that replay's V0 mean R, printed beside the live mean on /recon after 20 trades and 3 weeks. docs/strategies/confirmed-entry.md.
+  confirmed_entry:
+    break_retest:
+      # Replay 1 Sep - 18 Dec 2026: 36 entries (V0 20), mean R +0.23 against -0.30, difference +0.54R [90% CI +0.10, +0.95], halves +0.73 / +0.45.
+      EURUSD: v2
+  confirmed_entry_baseline:
+    break_retest:
+      EURUSD: -0.30
+
   # The XAU "trade-off" risk leg: one extra resting limit order near the stop at a
   # fixed size. The planner declares it in the TradePlan (entry.risk_leg) and the
   # card prints it; the executor places exactly that leg. Pinned by

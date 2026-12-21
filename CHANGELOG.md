@@ -12,6 +12,8 @@ dated section after deployment.
 
 ## Unreleased
 
+- **PR-Q2: Break & Retest on EURUSD enters on a lower-timeframe change of character, not on a touch (Algo Bot + config; deploy the Algo Bot).** New `execution.confirmed_entry` (per strategy and symbol; everything not listed trades as before). The one listed row, `break_retest.EURUSD: v2`, waits for a tap of the published band within 60 minutes, then an M1 (M5 for an H1 setup) CHoCH within 60 minutes of the tap, and places one market order or none. A replay of 1 Sep to 18 Dec 2026 tested 13 standard strategies on five symbols; only this row passed the pre-registered rule, and it does not pass when re-signals of one thesis are counted once. `/recon` compares live mean R with the replay after 20 trades and three weeks. docs/strategies/confirmed-entry.md. **Rollback**: remove the row.
+
 - **LOT1: the risk-tier and day-brake multipliers no longer take an XAU Auto ladder below 0.04 lot (Algo Bot + config; deploy the Algo Bot).** New `execution.auto_sizing.min_lots_after_multipliers` (XAU 0.04; FX and manual `/algo` unchanged). The ladder is `min(max(base lots x tier x brake, 0.04), base lots)`, never above the full 4% size; stop, entry, targets and risk-leg scaling are unchanged. This raises the risk of probation and braked XAU plans (at $1,100 and a 60-pip stop, about 2.3% of equity instead of under 1%). The number of targets still follows the room to the opposing barrier, not the lot (docs/risk-tiers.md).
 
 - Supply and Demand form zones on M15 and H1 and confirm reactions on M5. Their strategy configuration rejects lower-timeframe origins.

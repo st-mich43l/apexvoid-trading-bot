@@ -257,11 +257,15 @@ class StrategyMatch:
   # PR-SW1: the HTF swing plan's whole technical analysis (Go-owned ``technical_context.swing``), for the swing lane only. None on every other match, and
   # then left out of the stored JSON so older payloads are byte-identical.
   swing: dict | None = None
+  # PR-Q2: set by the worker on the copy it plans from once the lower-timeframe CHoCH triggered: the plan is ONE order with its stop exactly this many pips from
+  # the fill (app.autotrade.confirmed_entry). None everywhere else, never stored.
+  confirmed_stop_pips: float | None = None
 
   def to_json(self) -> str:
     payload = asdict(self)
     if payload.get("swing") is None:
       payload.pop("swing", None)
+    payload.pop("confirmed_stop_pips", None)
     return json.dumps(payload, separators=(",", ":"), sort_keys=True)
 
   @classmethod
