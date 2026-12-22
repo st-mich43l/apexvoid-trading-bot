@@ -30,6 +30,7 @@ from app.autotrade.trade_plan_builder import (  # noqa: E402
   build_trade_plan_from_strategy_match,
   scalp_slippage_ceiling_ticks,
 )
+from tests import q2b_support  # noqa: E402
 
 PIP = Decimal("0.1")
 # The per-instrument configuration the live worker passes to the policy and the plan builder (it carries strategies.scalping.*).
@@ -252,6 +253,10 @@ class NormalStrategiesAreUntouchedTests(unittest.TestCase):
     self.assertEqual((policy.measured["original_max_risk_pips"], policy.measured["refined_max_risk_pips"]), (65.0, 60.0))
     self.assertEqual(policy.measured["risk_capped_leg_stop_pips"], [60.0, 50.0, 40.0])
     self.assertNotIn("stop_bounds_scalp_hard_capped_pips", policy.measured)
+
+
+def setUpModule() -> None:
+  q2b_support.install()  # PR-Q2b: these fixtures include SL60 case a, which the shipped XAU configuration refuses
 
 
 if __name__ == "__main__":

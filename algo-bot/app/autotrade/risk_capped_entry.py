@@ -38,6 +38,8 @@ RISK_EXCEEDED_AT_SUBMISSION = "risk_cap_exceeded_at_submission"
 RISK_CAP_EXCEEDED = "xau_execution_stop_cap_exceeded"
 # SL60 case c: the noise buffer between the structural level and the structural invalidation is itself wider than the fixed stop.
 NOISE_EXCEEDS_FIXED_STOP = "noise_exceeds_fixed_stop"
+# PR-Q2b: ``execution.entry_risk.case_a: refuse`` refuses a case-a setup (the zone's shallow edge within the fixed stop of S) instead of trading Go's zone.
+CASE_A_REFUSED = "case_a_refused"
 
 # Rejection codes the planner and the worker treat as a refusal of THIS plan (never a crash).
 RISK_REJECTION_CODES = frozenset({
@@ -48,6 +50,7 @@ RISK_REJECTION_CODES = frozenset({
   RISK_EXCEEDED_AT_SUBMISSION,
   RISK_CAP_EXCEEDED,
   NOISE_EXCEEDS_FIXED_STOP,
+  CASE_A_REFUSED,
 })
 
 # SL60 geometry cases (the ``sl60_geometry{case=...}`` counter and the plan's measured ``sl60_case``).
@@ -61,8 +64,9 @@ MODE_OFF = "off"
 _MODES = (MODE_ENFORCE, MODE_OFF)
 _KNOWN_KEYS = frozenset({
   "mode", "fixed_stop_pips", "leg_offsets_pips", "risk_leg_offset_pips", "allow_entry_beyond_zone", "minimum_entry_zone_width_pips",
-  "preserve_structural_invalidation", "enforce_per_leg", "enforce_before_submission", "allow_entry_zone_expansion",
+  "preserve_structural_invalidation", "enforce_per_leg", "enforce_before_submission", "allow_entry_zone_expansion", "case_a",
 })
+_CASE_A = ("trade", "refuse")
 _DEFAULT_OFFSETS = (Decimal("60"), Decimal("50"), Decimal("40"))
 
 
@@ -99,6 +103,12 @@ class EntryRiskSettings:
   allow_entry_beyond_zone: bool = True
   minimum_entry_zone_width_pips: Decimal = Decimal("0")
   enforce_before_submission: bool = True
+  case_a: str = "trade"
+
+  @property
+  def geometry_variant(self) -> str:
+    """The plan snapshot's ``geometry_variant``: g2 when case a is refused, else v0 (the geometry of PR-SL60)."""
+    return "g2" if self.case_a == "refuse" else "v0"
 
   @property
   def enforced(self) -> bool:
@@ -166,6 +176,9 @@ def parse_entry_risk(section: Any) -> EntryRiskSettings:
     raise EntryRiskConfigError(f"execution.entry_risk.leg_offsets_pips[0] ({offsets[0]:f}) must equal fixed_stop_pips ({fixed:f}): the shallow leg is exactly the fixed stop from the stop")
   if any(later >= earlier for earlier, later in zip(offsets, offsets[1:])):
     raise EntryRiskConfigError(f"execution.entry_risk.leg_offsets_pips must be strictly decreasing, got {[format(v, 'f') for v in offsets]}")
+  case_a = section.get("case_a", "trade")
+  if case_a not in _CASE_A:
+    raise EntryRiskConfigError(f"execution.entry_risk.case_a must be one of {list(_CASE_A)}, got {case_a!r}")
   risk_leg = number("risk_leg_offset_pips", "15", positive=True)
   if risk_leg >= offsets[-1]:
     raise EntryRiskConfigError(f"execution.entry_risk.risk_leg_offset_pips ({risk_leg:f}) must be below the deepest leg offset ({offsets[-1]:f})")
@@ -177,6 +190,7 @@ def parse_entry_risk(section: Any) -> EntryRiskSettings:
     allow_entry_beyond_zone=flag("allow_entry_beyond_zone", True),
     minimum_entry_zone_width_pips=number("minimum_entry_zone_width_pips", "0", positive=False),
     enforce_before_submission=flag("enforce_before_submission", True),
+    case_a=case_a,
   )
 
 
@@ -317,6 +331,12 @@ def refine_entry_zone(
         Decimal(0), fixed,
       )
     return RefinedZone(True, RISK_UNCHANGED, lo, hi, stop, lo, hi, original_risk, original_risk, Decimal(0), "", CASE_ZONE_WITHIN_STOP, level_price, buffer_pips, Decimal(0), fixed)
+  if original_risk <= fixed and settings.case_a == "refuse":
+    return RefinedZone(
+      False, CASE_A_REFUSED, lo, hi, stop, lo, hi, original_risk, original_risk, (hi - lo) / pip,
+      f"the zone shallow edge {proximal} is {original_risk:f} pips from the invalidation, within the {fixed:f}-pip fixed stop: case a is refused (execution.entry_risk.case_a)",
+      CASE_ZONE_WITHIN_STOP, level_price, buffer_pips, Decimal(0), fixed,
+    )
   if original_risk <= fixed:
     # Case a: already within the fixed stop. The zone is exactly what Go published (on the tick), nothing is cut; the stop planner moves the stop out to the fixed distance.
     width = (hi - lo) / pip

@@ -124,6 +124,9 @@ without reaching the stop does not end the wait; only Go's invalidation, its
 expiry (24 h for the zone strategies) or a withdrawn id does
 ([lifecycle](analysis-engine.md#opportunity-lifecycle)).
 
+A strategy × symbol listed in `execution.confirmed_entry` waits differently: it needs a tap within 60 minutes and then a lower-timeframe change of character
+([confirmed entry](strategies/confirmed-entry.md)).
+
 ## Exposure
 
 Opposite-direction exposure is decided per instrument from `instruments.yml`

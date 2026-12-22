@@ -18,9 +18,10 @@ from app.analysis_client.provenance import (
   STOP_BUDGET_STRUCTURAL_EVIDENCE,
 )
 from app.autotrade.go_containment import STRUCTURE_TIMEFRAME_TAG
-from app.autotrade.execution_route import SCALP_MICRO_CLIPS, resolve_execution_route_plan, resolve_single_price_route
+from app.autotrade.execution_route import SCALP_MICRO_CLIPS, ExecutionRoutePlan, resolve_execution_route_plan, resolve_single_price_route
 from app.autotrade.xau_ladder import LADDER_RATIOS, LADDER_UNAVAILABLE, XAU_DIGITS, ladder_settings, round_price as round_xau_price
 from app.autotrade.protective_stop import (
+  FinalProtectiveStopPlan,
   ProtectiveStopError,
   approximate_structural_stop_price,
   opposing_zone_context_from_values,
@@ -35,7 +36,7 @@ from app.autotrade.protective_stop import (
   stop_bounds_from_go_envelope,
 )
 from app.autotrade.risk_capped_entry import (
-  CASE_ALREADY_THROUGH, NOISE_EXCEEDS_FIXED_STOP, RISK_CAP_EXCEEDED, RISK_EXCEEDED_AFTER_ROUNDING, RISK_LADDER_UNAVAILABLE, RISK_WAITING_RETEST, RISK_ZONE_UNAVAILABLE, RefinedZone,
+  CASE_A_REFUSED, CASE_ALREADY_THROUGH, NOISE_EXCEEDS_FIXED_STOP, RISK_CAP_EXCEEDED, RISK_EXCEEDED_AFTER_ROUNDING, RISK_LADDER_UNAVAILABLE, RISK_WAITING_RETEST, RISK_ZONE_UNAVAILABLE, RefinedZone,
   entry_risk_settings, first_leg_violation,
   leg_risks, refine_entry_zone, structure_level_price,
 )
@@ -538,6 +539,20 @@ def _ladder_ratio_profile(*, symbol: str, strategy: str, ratios: Any, settings: 
   return "auto_vc" if planned == tuple(round(float(r), 6) for r in table[len(planned)]) else "default"
 
 
+def _fixed_distance_stop(*, direction: str, entry: float, stop_pips: float, pip_size: float, digits: int) -> FinalProtectiveStopPlan:
+  """PR-Q2: the stop exactly ``stop_pips`` from the fill."""
+  quantum = Decimal(1).scaleb(-digits)
+  entry_value = Decimal(str(entry)).quantize(quantum, rounding=ROUND_HALF_UP)
+  distance = Decimal(str(stop_pips)) * Decimal(str(pip_size))
+  stop = (entry_value - distance if direction == "BUY" else entry_value + distance).quantize(quantum, rounding=ROUND_HALF_UP)
+  pips = abs(entry_value - stop) / Decimal(str(pip_size))
+  return FinalProtectiveStopPlan(
+    entry_price=entry_value, base_stop_price=stop, base_stop_pips=pips, final_stop_price=stop, final_stop_distance=abs(entry_value - stop),
+    final_stop_pips=pips, raw_stop_price=stop, clamped=False, source="ltf_choch_stop", adjustment="none", adjustment_zone_id=None,
+    adjustment_zone_low=None, adjustment_zone_high=None,
+  )
+
+
 def evaluate_execution_policy(
   match: Any,
   *,
@@ -574,7 +589,11 @@ def evaluate_execution_policy(
       {},
       None,
     )
-  retest_ladder = symbol.upper() in {"XAU", "XAUUSD"} and is_xau_retest_ladder_strategy(
+  # PR-Q2: a plan whose lower-timeframe CHoCH triggered. One market order with the stop a set distance from it (app.autotrade.confirmed_entry): no
+  # zone band, no ladder, no structural stop planning and no RC-1 refit.
+  ltf_stop_pips = getattr(match, "confirmed_stop_pips", None)
+  ltf_entry = ltf_stop_pips is not None
+  retest_ladder = not ltf_entry and symbol.upper() in {"XAU", "XAUUSD"} and is_xau_retest_ladder_strategy(
     policy.strategy
   )
   if retest_ladder:
@@ -602,6 +621,7 @@ def evaluate_execution_policy(
   single_price = is_single_price_match(match)
   zone_band_trim = (
     not single_price
+    and not ltf_entry
     and symbol.upper() in {"XAU", "XAUUSD"}
     and not is_m1_scalp_strategy(str(getattr(match, "strategy", "") or ""))
     and not is_scalp_strategy(str(getattr(match, "strategy", "") or ""))
@@ -613,6 +633,8 @@ def evaluate_execution_policy(
     pip_size=pip,
     zone_band=zone_band_trim,
   )
+  if ltf_entry:
+    low, high, execution_zone_expanded = float(match.entry_low), float(match.entry_high), False
   # _execution_entry_zone leaves the FVG / iFVG / break-retest kinds untrimmed; the RC-1 refinement below honours the same rule.
   zone_band_trim = zone_band_trim and str(getattr(match, "structural_kind", "") or "").lower() not in {"fvg", "ifvg", "break_retest"}
   xau_non_scalp = (
@@ -624,7 +646,7 @@ def evaluate_execution_policy(
     )
   )
   minimum_zone_pips = entry_zone_minimum_width_pips(instrument_cfg)
-  if go_origin and xau_non_scalp and minimum_zone_pips > 0 and not single_price:
+  if go_origin and xau_non_scalp and minimum_zone_pips > 0 and not single_price and not ltf_entry:
     # The zone Go published is the zone: its width is measured as published (before any trim) and is never manufactured here.
     published_pips = (
       float(getattr(match, "entry_high", high)) - float(getattr(match, "entry_low", low))
@@ -647,7 +669,7 @@ def evaluate_execution_policy(
   # the structure's level L as structure gives them; the entry is fitted to the stop and never the stop to the entry: Go's zone when it is within the fixed stop of S (the
   # stop moves OUT to it), otherwise the ladder recalculated at S + 60/50/40 pips, or refused ``noise_exceeds_fixed_stop`` when the noise buffer S -> L alone is wider.
   entry_risk = entry_risk_settings(instrument_cfg)
-  risk_capped = go_origin and xau_non_scalp and entry_risk.enforced
+  risk_capped = go_origin and xau_non_scalp and entry_risk.enforced and not ltf_entry
   risk_cap_pips: float | None = None
   refined_zone: RefinedZone | None = None
   if risk_capped:
@@ -673,6 +695,8 @@ def evaluate_execution_policy(
       )
     if not refined_zone.ok:
       _emit_metric(metric_sink, "risk_capped_entry_rejected", symbol, {**risk_dims, "reason": refined_zone.reason})
+      if refined_zone.reason == CASE_A_REFUSED:
+        _emit_metric(metric_sink, "xau_geometry", symbol, {"case": refined_zone.case, "variant": entry_risk.geometry_variant})
       if refined_zone.reason == NOISE_EXCEEDS_FIXED_STOP:
         # Counted per strategy, with S, L and the buffer in pips in the log: this is the setup the fixed stop cannot hold, not a wide one.
         _emit_metric(metric_sink, "sl60_geometry", symbol, {"strategy": risk_dims["strategy"], "case": refined_zone.case})
@@ -697,6 +721,7 @@ def evaluate_execution_policy(
       execution_zone_expanded = (low, high) != (raw_low, raw_high)
     _emit_metric(metric_sink, "risk_capped_entry_refined" if refined_zone.changed else "risk_capped_entry_unchanged", symbol, risk_dims)
     _emit_metric(metric_sink, "sl60_geometry", symbol, {"strategy": risk_dims["strategy"], "case": refined_zone.case})
+    _emit_metric(metric_sink, "xau_geometry", symbol, {"case": refined_zone.case, "variant": entry_risk.geometry_variant})
   confluence = int(getattr(match, "confluence", 0) or 0)
   # The width gate judges the structure Go found; the XAU retest ladder widens the
   # traded band on purpose, so measure it on Go's own band.
@@ -745,10 +770,11 @@ def evaluate_execution_policy(
     spot_price if executable_quote is None else executable_quote
   )
   digits = _instrument_digits("", instrument_cfg)
-  if single_price:
+  if single_price or ltf_entry:
     entry_distribution = "single"
   manual_xau_ladder = (
     not single_price
+    and not ltf_entry
     and symbol.upper() in {"XAU", "XAUUSD"} and not is_m1_scalp_strategy(
       str(getattr(match, "strategy", "") or "")
     )
@@ -781,7 +807,10 @@ def evaluate_execution_policy(
         structure_buffer_atr=float(execution.scaling.add.stop_buffer_atr),
       )
       risk_targeted_entry_pips = float(reaction_execution.stop_min_pips)
-  route_plan = resolve_single_price_route(
+  route_plan = ExecutionRoutePlan(
+    route=ROUTE_MARKET, planned_entry_price=quote, planned_leg_entry_prices=(quote,), entry_geometry="single",
+    routing_reason="lower-timeframe CHoCH out of the tapped zone", valid=True, immediate_market=True,
+  ) if ltf_entry else resolve_single_price_route(
     direction=direction,
     price=float(match.execution_price),
     executable_quote=quote,
@@ -1049,7 +1078,9 @@ def evaluate_execution_policy(
     digits = _instrument_digits("", instrument_cfg)
     structure_buffer_atr = float(execution.scaling.add.stop_buffer_atr)
     wick_buffer_atr = float(execution.stops.wick_stop_buffer_atr)
-    if go_origin and getattr(match, "go_invalidation_price", None) is not None:
+    if ltf_entry:
+      stop_plan = _fixed_distance_stop(direction=direction, entry=planned_entry, stop_pips=float(ltf_stop_pips), pip_size=pip, digits=digits)
+    elif go_origin and getattr(match, "go_invalidation_price", None) is not None:
       if reaction_anchored:
         _emit_metric(metric_sink, "go_invalidation_reaction_anchored", symbol, reaction_anchored_dims)
       if stop_budget_metric is not None:
@@ -1366,6 +1397,7 @@ def evaluate_execution_policy(
     measured.update({
       **refined_zone.measured(),
       "sl60_live_state": live_state,
+      "geometry_variant": entry_risk.geometry_variant,
       "risk_cap_pips": risk_cap_pips,
       "risk_capped_entry_reason": RISK_WAITING_RETEST if waiting_retest else refined_zone.reason,
       "risk_capped_leg_stop_pips": [

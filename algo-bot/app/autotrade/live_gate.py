@@ -593,7 +593,7 @@ def startup_card(states: Sequence[dict]) -> str:
   return "⚖️ <b>Risk tiers from settled history</b>\n" + ("\n".join(tier_table(states)) if states else "no settled attributed trades yet: every strategy is new (full size)")
 
 
-async def recon_lines(client: Any, *, now: float | None = None, loader: Callable[[int], Awaitable[dict]] | None = None) -> list[str]:
+async def recon_lines(client: Any, *, now: float | None = None, loader: Callable[[int], Awaitable[dict]] | None = None, settled: Loader | None = None, geometry: Loader | None = None) -> list[str]:
   """The tier table, the day's realized R and the brake state, for the ``/recon`` card."""
   now = time.time() if now is None else now
   lines = ["", "<b>Risk tiers</b>"]
@@ -610,6 +610,20 @@ async def recon_lines(client: Any, *, now: float | None = None, loader: Callable
     lines.append(f"Day {_r(day['r'])} · {day['trades']} trades · brake {state} (at {_r(brake.r)} → ×{brake.multiplier:g})")
   except Exception:  # noqa: BLE001
     log.exception("live gate day line unavailable")
+  try:
+    from app.autotrade import confirmed_entry
+
+    if confirmed_entry.settings_of(_config()):
+      lines += await confirmed_entry.guard_lines(client, _config(), await (settled or _load_settled)(), now=now)
+  except Exception:  # noqa: BLE001
+    log.exception("confirmed entry guard unavailable")
+  try:
+    from app.autotrade import geometry_guard
+
+    if geometry_guard.baseline_of(_config()):
+      lines += geometry_guard.guard_lines(_config(), await (geometry or geometry_guard.load_rows)(), now=now)
+  except Exception:  # noqa: BLE001
+    log.exception("geometry guard unavailable")
   return lines
 
 
