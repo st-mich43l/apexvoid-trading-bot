@@ -25,6 +25,7 @@ from app.autotrade import trade_plan_builder as builder  # noqa: E402
 from app.autotrade import go_opportunity_policy as go  # noqa: E402
 from app.autotrade import reaction_freshness as rf  # noqa: E402
 from tests.test_tl_live2_single_price import XAU_M5_BUY, parse, with_execution  # noqa: E402
+from tests import q2b_support  # noqa: E402
 
 try:
   import fakeredis.aioredis as fake_aioredis  # noqa: F401
@@ -272,6 +273,10 @@ class FillEvidenceTests(unittest.IsolatedAsyncioTestCase):
       self.assertTrue(await rf.stamp_fill_evidence(client, {"type": "order_filled", "group_id": "v8:go_x"}))
     self.assertEqual(stamped["confirmation_age_seconds"], 4000)
     self.assertGreater(stamped["approach_body_atr"], 0)
+
+
+def setUpModule() -> None:
+  q2b_support.install()  # PR-Q2b: these fixtures include SL60 case a, which the shipped XAU configuration refuses
 
 
 if __name__ == "__main__":

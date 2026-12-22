@@ -203,6 +203,12 @@ def _validate_confirmed_entry(config: ConfigNode) -> None:
           noise_of(inst, strategy_id, pip=inst.units.pip_size)
   except ConfirmedEntryConfigError as exc:
     raise ConfigurationError(str(exc)) from exc
+  from app.autotrade.geometry_guard import GeometryBaselineError, baseline_of as geometry_baseline_of
+
+  try:
+    geometry_baseline_of(config)
+  except GeometryBaselineError as exc:
+    raise ConfigurationError(str(exc)) from exc
 
 
 def _validate_auto_sizing(config: ConfigNode) -> None:

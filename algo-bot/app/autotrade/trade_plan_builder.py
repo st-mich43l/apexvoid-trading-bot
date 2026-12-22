@@ -1123,7 +1123,7 @@ def build_trade_plan_from_strategy_match(
   # The risk leg is a swing-sized trade-off leg 15 pips inside a 50-70 pip gold
   # stop. A scalp's stop is 30-40 pips (auto_algo.strategies.scalping.stop), so the
   # same leg would still add size to a trade whose point is a fixed, small risk.
-  risk_leg = None if ltf_entry or (risk_capped_plan and entry_risk.ladder != "three_leg") or is_scalp_strategy(
+  risk_leg = None if ltf_entry or is_scalp_strategy(
     str(getattr(match, "strategy", "") or ""),
     strategy_mode=str(getattr(match, "strategy_mode", "") or "") or None,
   ) else plan_risk_leg(

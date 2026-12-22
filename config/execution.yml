@@ -88,6 +88,14 @@ execution:
   confirmed_entry: {}
   confirmed_entry_baseline: {}
 
+  # PR-Q2b: the replay row execution.entry_risk.case_a: refuse (XAU pack) was shipped on, per SL60 case: mean R and entries of the shipped geometry. /recon prints it beside the
+  # live mean of each case once 30 settled entries and 21 days are behind it (app/autotrade/geometry_guard.py). A report only.
+  geometry_baseline:
+    XAU:
+      b:
+        mean_r: 0.04
+        entries: 382
+
   # The XAU "trade-off" risk leg: one extra resting limit order near the stop at a
   # fixed size. The planner declares it in the TradePlan (entry.risk_leg) and the
   # card prints it; the executor places exactly that leg. Pinned by

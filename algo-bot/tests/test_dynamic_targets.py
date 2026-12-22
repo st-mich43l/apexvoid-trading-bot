@@ -27,6 +27,7 @@ from app.runtime.instruments import EffectiveInstrumentError, _validate_room_red
 from tests.test_f1_reaction_freshness import BUY, inside_quote  # noqa: E402
 from tests.test_kl12_strategy_targeting import XAU, kl_match  # noqa: E402
 from tests.test_tl_live2_single_price import parse  # noqa: E402
+from tests import q2b_support  # noqa: E402
 
 try:
   import fakeredis.aioredis as fake_aioredis  # noqa: F401
@@ -185,6 +186,10 @@ class AdmissionTests(unittest.IsolatedAsyncioTestCase):
     _, wide = await self.publish(barrier_above=60.0)
     for key in ("stop", "entry", "risk", "sizing"):
       self.assertEqual(json.dumps(plan[key], sort_keys=True), json.dumps(wide[0][key], sort_keys=True), key)
+
+
+def setUpModule() -> None:
+  q2b_support.install()  # PR-Q2b: these fixtures include SL60 case a, which the shipped XAU configuration refuses
 
 
 if __name__ == "__main__":

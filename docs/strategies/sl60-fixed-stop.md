@@ -88,3 +88,19 @@ The plan snapshot (`auto_trade_plan_snapshots.admission`) carries `sl60_case`, `
 
 `algo-bot/scripts/sl60_replay.py` runs the Algo Bot planner over the Analysis Engine's published envelopes and the capture's own M5 bars (no look-ahead, F1 window, hard entry expiry)
 and compares two trees; see the PR for the numbers.
+
+## PR-Q2b: case a is refused on XAU (22 Dec 2026)
+
+`execution.entry_risk.case_a` (`trade` by default, `refuse` in the XAU pack) decides what happens when Go's zone shallow edge is within 60 pips of the structural stop S. `trade` is
+the rule above (the stop moves out to 60 pips from the shallow entry). `refuse` rejects the plan as `case_a_refused`: it is a planning refusal like `noise_exceeds_fixed_stop`,
+counted by the gate, and nothing is placed. Case b and c, a live quote inside or through the ladder, other symbols, the scalp and HTF swing lanes and manual `/algo` do not read the key.
+
+Why: in the 1 Sep to 18 Dec 2026 replay of the 13 standard XAU strategies, case a was 52 of 424 entries at -0.23R (90% CI -0.44 to -0.02), case b 372 entries at +0.05R. Of the four
+geometries tested (G1 keep the structural stop in case a, G2 refuse case a, G3 one entry at E1, G4 one entry at E2) only G2 met the rule fixed beforehand: pooled difference to
+today +0.03R, CI -0.00 to +0.07, same sign in both halves, +0.03R counted once per thesis. G1, G3 and G4 did not (-0.00R, -0.07R, -0.04R).
+
+Observability: `sl60_case` and `geometry_variant` (`g2` with the key, `v0` without) in the plan snapshot admission; counter `xau_geometry{case,variant}` (also counts the refused
+case a); `/recon` prints, once 30 plans admitted under `g2` have settled and the first is 21 days old, the live mean R of each case next to `execution.geometry_baseline` (the replay
+row, report only, never gates anything).
+
+Rollback: delete `case_a: refuse` from the XAU `entry_risk` in `config/instruments.yml` (and `geometry_baseline` from `config/execution.yml` if the report is not wanted). Algo Bot only.

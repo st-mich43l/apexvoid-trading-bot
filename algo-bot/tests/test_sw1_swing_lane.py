@@ -29,6 +29,7 @@ from app.autotrade.swing_config import SwingConfigError, SwingSettings, parse_sw
 from app.runtime.instruments import EffectiveInstrumentError, _technical_targeting_table  # noqa: E402
 from tests.swing_support import NOW, build, executor_cases, swing_context, swing_match  # noqa: E402
 from tests.test_f1_reaction_freshness import BUY, SELL, inside_quote, match_of  # noqa: E402
+from tests import q2b_support  # noqa: E402
 
 try:
   import fakeredis.aioredis as fake_aioredis  # noqa: F401
@@ -482,6 +483,10 @@ class IntradayIsUnchangedTests(LaneTests):
 # The lane cases run once; the subclass only reuses their Redis and patch set-up.
 for _name in [name for name in vars(LaneTests) if name.startswith("test_")]:
   setattr(IntradayIsUnchangedTests, _name, None)
+
+
+def setUpModule() -> None:
+  q2b_support.install()  # PR-Q2b: these fixtures include SL60 case a, which the shipped XAU configuration refuses
 
 
 if __name__ == "__main__":

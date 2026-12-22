@@ -349,6 +349,10 @@ instrument_packs:
           risk_leg_offset_pips: 15
           allow_entry_beyond_zone: true
           minimum_entry_zone_width_pips: 0
+          # PR-Q2b (owner, 22 Dec 2026): case a (Go's zone shallow edge within 60 pips of the structural stop, so the stop is pushed out to 60 from E1) is refused, case_a_refused.
+          # Replay 1 Sep - 18 Dec 2026, 13 standard XAU strategies, against trading it: entries 382 (424), mean R +0.04 (+0.01), difference +0.03R [90% CI -0.00, +0.07], halves
+          # +0.01 / +0.06, counted once per thesis +0.03R [-0.00, +0.07]; case a alone was 52 entries at -0.23R. Rollback: delete this line.
+          case_a: refuse
         # LOT1: the risk-tier and day-brake multipliers never take an Auto ladder below 0.04 lot (the 0.01 broker minimum x 4 targets), so the executor can still book
         # every target, and never above the full 4% size. Rollback: delete this block.
         auto_sizing:

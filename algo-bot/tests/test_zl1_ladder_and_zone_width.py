@@ -28,6 +28,7 @@ from app.autotrade.execution_route import resolve_execution_route_plan  # noqa: 
 from app.autotrade.trade_plan import TradePlan, TradePlanError  # noqa: E402
 from app.core.config import runtime_config  # noqa: E402
 from tests.test_trendline_timeframes import ENVELOPES, PIP, match_for  # noqa: E402
+from tests import q2b_support  # noqa: E402
 
 LADDER = xau_ladder.LadderSettings()  # the default: 10 pips between legs, one price unit per leg
 SPREAD = xau_ladder.LadderSettings(spread_across_zone=True)  # the optional layout out to the far edge
@@ -324,6 +325,10 @@ class TerminalEventTests(unittest.TestCase):
     self.assertEqual(state("SETUP_EXPIRED"), "expired")
     for broken in ("ZONE_INVALIDATED", "ZONE_MITIGATED", "STRUCTURE_CLOSED_THROUGH"):
       self.assertEqual(state(broken), "invalidated")
+
+
+def setUpModule() -> None:
+  q2b_support.install()  # PR-Q2b: these fixtures include SL60 case a, which the shipped XAU configuration refuses
 
 
 if __name__ == "__main__":

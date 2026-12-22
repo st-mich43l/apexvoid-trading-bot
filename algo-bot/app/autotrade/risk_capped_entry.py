@@ -38,10 +38,8 @@ RISK_EXCEEDED_AT_SUBMISSION = "risk_cap_exceeded_at_submission"
 RISK_CAP_EXCEEDED = "xau_execution_stop_cap_exceeded"
 # SL60 case c: the noise buffer between the structural level and the structural invalidation is itself wider than the fixed stop.
 NOISE_EXCEEDS_FIXED_STOP = "noise_exceeds_fixed_stop"
-# PR-Q2b geometry variants (execution.entry_risk.case_a / case_a_stop / ladder), study keys: a case-a setup refused, or its stop left at the structural stop and no leg
-# farther than the risk leg from it, or the ladder collapsed to one order.
+# PR-Q2b: ``execution.entry_risk.case_a: refuse`` refuses a case-a setup (the zone's shallow edge within the fixed stop of S) instead of trading Go's zone.
 CASE_A_REFUSED = "case_a_refused"
-CASE_A_STOP_UNAVAILABLE = "case_a_stop_unavailable"
 
 # Rejection codes the planner and the worker treat as a refusal of THIS plan (never a crash).
 RISK_REJECTION_CODES = frozenset({
@@ -53,7 +51,6 @@ RISK_REJECTION_CODES = frozenset({
   RISK_CAP_EXCEEDED,
   NOISE_EXCEEDS_FIXED_STOP,
   CASE_A_REFUSED,
-  CASE_A_STOP_UNAVAILABLE,
 })
 
 # SL60 geometry cases (the ``sl60_geometry{case=...}`` counter and the plan's measured ``sl60_case``).
@@ -67,11 +64,9 @@ MODE_OFF = "off"
 _MODES = (MODE_ENFORCE, MODE_OFF)
 _KNOWN_KEYS = frozenset({
   "mode", "fixed_stop_pips", "leg_offsets_pips", "risk_leg_offset_pips", "allow_entry_beyond_zone", "minimum_entry_zone_width_pips",
-  "preserve_structural_invalidation", "enforce_per_leg", "enforce_before_submission", "allow_entry_zone_expansion", "case_a_stop", "case_a", "ladder",
+  "preserve_structural_invalidation", "enforce_per_leg", "enforce_before_submission", "allow_entry_zone_expansion", "case_a",
 })
-_CASE_A_STOPS = ("pushed", "structural")
 _CASE_A = ("trade", "refuse")
-_LADDERS = ("three_leg", "single_e1", "single_e2")
 _DEFAULT_OFFSETS = (Decimal("60"), Decimal("50"), Decimal("40"))
 
 
@@ -108,18 +103,12 @@ class EntryRiskSettings:
   allow_entry_beyond_zone: bool = True
   minimum_entry_zone_width_pips: Decimal = Decimal("0")
   enforce_before_submission: bool = True
-  case_a_stop: str = "pushed"
   case_a: str = "trade"
-  ladder: str = "three_leg"
 
   @property
   def geometry_variant(self) -> str:
-    """The plan snapshot's ``geometry_variant``: g1 (case a keeps the structural stop), g2 (case a refused), g3 (one order at E1), g4 (one order at E2), else v0."""
-    if self.case_a_stop == "structural":
-      return "g1"
-    if self.case_a == "refuse":
-      return "g2"
-    return {"single_e1": "g3", "single_e2": "g4"}.get(self.ladder, "v0")
+    """The plan snapshot's ``geometry_variant``: g2 when case a is refused, else v0 (the geometry of PR-SL60)."""
+    return "g2" if self.case_a == "refuse" else "v0"
 
   @property
   def enforced(self) -> bool:
@@ -187,15 +176,9 @@ def parse_entry_risk(section: Any) -> EntryRiskSettings:
     raise EntryRiskConfigError(f"execution.entry_risk.leg_offsets_pips[0] ({offsets[0]:f}) must equal fixed_stop_pips ({fixed:f}): the shallow leg is exactly the fixed stop from the stop")
   if any(later >= earlier for earlier, later in zip(offsets, offsets[1:])):
     raise EntryRiskConfigError(f"execution.entry_risk.leg_offsets_pips must be strictly decreasing, got {[format(v, 'f') for v in offsets]}")
-  choices = {"case_a_stop": (_CASE_A_STOPS, "pushed"), "case_a": (_CASE_A, "trade"), "ladder": (_LADDERS, "three_leg")}
-  picked = {}
-  for key, (allowed, default) in choices.items():
-    value = section.get(key, default)
-    if value not in allowed:
-      raise EntryRiskConfigError(f"execution.entry_risk.{key} must be one of {list(allowed)}, got {value!r}")
-    picked[key] = value
-  if sum(picked[key] != default for key, (_, default) in choices.items()) > 1:
-    raise EntryRiskConfigError("execution.entry_risk: at most one of case_a_stop, case_a and ladder may differ from its default")
+  case_a = section.get("case_a", "trade")
+  if case_a not in _CASE_A:
+    raise EntryRiskConfigError(f"execution.entry_risk.case_a must be one of {list(_CASE_A)}, got {case_a!r}")
   risk_leg = number("risk_leg_offset_pips", "15", positive=True)
   if risk_leg >= offsets[-1]:
     raise EntryRiskConfigError(f"execution.entry_risk.risk_leg_offset_pips ({risk_leg:f}) must be below the deepest leg offset ({offsets[-1]:f})")
@@ -207,9 +190,7 @@ def parse_entry_risk(section: Any) -> EntryRiskSettings:
     allow_entry_beyond_zone=flag("allow_entry_beyond_zone", True),
     minimum_entry_zone_width_pips=number("minimum_entry_zone_width_pips", "0", positive=False),
     enforce_before_submission=flag("enforce_before_submission", True),
-    case_a_stop=picked["case_a_stop"],
-    case_a=picked["case_a"],
-    ladder=picked["ladder"],
+    case_a=case_a,
   )
 
 

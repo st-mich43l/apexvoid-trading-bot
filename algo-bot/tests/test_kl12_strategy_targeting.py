@@ -32,6 +32,7 @@ from app.persistence import store  # noqa: E402
 from app.runtime import instruments  # noqa: E402
 from app.runtime.instruments import EffectiveInstrument, EffectiveInstrumentError, InstrumentTargetMode  # noqa: E402
 from tests.test_scalp_stop_cap import PIP, TEMPLATES, XAU  # noqa: E402
+from tests import q2b_support  # noqa: E402
 
 LIVE_LADDER = ((1.0, 2.0, 3.0, 4.0), (0.4, 0.2, 0.2, 0.2), 1.0, 4.0)
 FX_LADDER = ((1.0, 2.0), (0.5, 0.5), 1.0, 2.0)
@@ -196,6 +197,10 @@ class PlanTests(unittest.TestCase):
     self.assertEqual(derive(event, booked_tp_count=1, break_even_applied=False), "tp1_stop")  # unknown plan shape: the old label
     self.assertEqual(derive(event, booked_tp_count=0, break_even_applied=False, planned_reward_risk=1.0), "full_stop")
     self.assertEqual(derive(event, booked_tp_count=2, break_even_applied=False, planned_reward_risk=2.0), "tp2_full")
+
+
+def setUpModule() -> None:
+  q2b_support.install()  # PR-Q2b: these fixtures include SL60 case a, which the shipped XAU configuration refuses
 
 
 if __name__ == "__main__":

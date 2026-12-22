@@ -36,7 +36,7 @@ from app.autotrade.protective_stop import (
   stop_bounds_from_go_envelope,
 )
 from app.autotrade.risk_capped_entry import (
-  CASE_A_STOP_UNAVAILABLE, CASE_ALREADY_THROUGH, NOISE_EXCEEDS_FIXED_STOP, RISK_CAP_EXCEEDED, RISK_EXCEEDED_AFTER_ROUNDING, RISK_LADDER_UNAVAILABLE, RISK_WAITING_RETEST, RISK_ZONE_UNAVAILABLE, RefinedZone,
+  CASE_A_REFUSED, CASE_ALREADY_THROUGH, NOISE_EXCEEDS_FIXED_STOP, RISK_CAP_EXCEEDED, RISK_EXCEEDED_AFTER_ROUNDING, RISK_LADDER_UNAVAILABLE, RISK_WAITING_RETEST, RISK_ZONE_UNAVAILABLE, RefinedZone,
   entry_risk_settings, first_leg_violation,
   leg_risks, refine_entry_zone, structure_level_price,
 )
@@ -539,41 +539,6 @@ def _ladder_ratio_profile(*, symbol: str, strategy: str, ratios: Any, settings: 
   return "auto_vc" if planned == tuple(round(float(r), 6) for r in table[len(planned)]) else "default"
 
 
-_STUDY_LADDER_RATIOS = {1: (1.0,), 2: (0.6, 0.4), 3: (0.6, 0.2, 0.2)}
-
-
-def _geometry_variant(route_plan: ExecutionRoutePlan, *, entry_risk: Any, case: str, direction: str, stop: float, pip: float, quote: float) -> ExecutionRoutePlan | None:
-  """PR-Q2b: the route of a risk-capped XAU plan under ``execution.entry_risk.case_a_stop`` / ``ladder``; None when the variant leaves no executable plan.
-
-  g1 (case a keeps the structural stop S): ladder legs not farther from S than the risk leg are dropped; fewer than two left is no ladder.
-  g3 / g4: one order at the first / second ladder leg (E1 / E2), a market order when the quote is already through it. The stop stays where the three-leg ladder puts it.
-  """
-  sign = 1 if direction == "BUY" else -1
-  prices = list(route_plan.planned_leg_entry_prices or (route_plan.planned_entry_price,))
-  variant = entry_risk.geometry_variant
-  if variant == "g1":
-    if case != "a":
-      return route_plan
-    kept = [price for price in prices if sign * (price - stop) / pip > float(entry_risk.risk_leg_offset_pips) + 1e-9]
-    if len(kept) < 2 or kept[0] != prices[0]:
-      return None
-    if len(kept) == len(prices):
-      return route_plan
-    return replace(route_plan, planned_leg_entry_prices=tuple(kept), planned_leg_volume_ratios=_STUDY_LADDER_RATIOS[len(kept)])
-  if variant in {"g3", "g4"}:
-    price = prices[1] if variant == "g4" and len(prices) > 1 else prices[0]
-    if sign * (quote - price) <= 0:
-      return replace(
-        route_plan, route=ROUTE_MARKET, planned_entry_price=quote, planned_leg_entry_prices=(quote,), planned_leg_volume_ratios=(), entry_geometry="single",
-        routing_reason=f"{variant}: one market order, the quote is already through the {'second' if variant == 'g4' else 'first'} ladder leg", immediate_market=True,
-      )
-    return replace(
-      route_plan, route=ROUTE_SINGLE_LIMIT, planned_entry_price=price, planned_leg_entry_prices=(price,), planned_leg_volume_ratios=(), entry_geometry="single",
-      routing_reason=f"{variant}: one limit at the {'second' if variant == 'g4' else 'first'} ladder leg", immediate_market=False,
-    )
-  return route_plan
-
-
 def _fixed_distance_stop(*, direction: str, entry: float, stop_pips: float, pip_size: float, digits: int) -> FinalProtectiveStopPlan:
   """PR-Q2: the stop exactly ``stop_pips`` from the fill."""
   quantum = Decimal(1).scaleb(-digits)
@@ -730,6 +695,8 @@ def evaluate_execution_policy(
       )
     if not refined_zone.ok:
       _emit_metric(metric_sink, "risk_capped_entry_rejected", symbol, {**risk_dims, "reason": refined_zone.reason})
+      if refined_zone.reason == CASE_A_REFUSED:
+        _emit_metric(metric_sink, "xau_geometry", symbol, {"case": refined_zone.case, "variant": entry_risk.geometry_variant})
       if refined_zone.reason == NOISE_EXCEEDS_FIXED_STOP:
         # Counted per strategy, with S, L and the buffer in pips in the log: this is the setup the fixed stop cannot hold, not a wide one.
         _emit_metric(metric_sink, "sl60_geometry", symbol, {"strategy": risk_dims["strategy"], "case": refined_zone.case})
@@ -917,22 +884,6 @@ def evaluate_execution_policy(
       },
       policy,
     )
-  # PR-Q2b: the stop is planned from the three-leg ladder the route laid, whatever geometry variant then trades.
-  stop_basis_legs = list(route_plan.planned_leg_entry_prices or ())
-  stop_basis_ratios = list(route_plan.planned_leg_volume_ratios or ())
-  basis_entry_price = route_plan.planned_entry_price
-  if risk_capped and refined_zone is not None and not single_price and entry_risk.geometry_variant != "v0":
-    varied = _geometry_variant(
-      route_plan, entry_risk=entry_risk, case=refined_zone.case, direction=direction, stop=float(refined_zone.stop), pip=pip, quote=float(quote),
-    )
-    if varied is None:
-      return ExecutionPolicyEvaluation(
-        False, CASE_A_STOP_UNAVAILABLE, "the structural stop leaves fewer than two ladder legs farther from it than the risk leg", True,
-        {**refined_zone.measured(), "risk_cap_pips": risk_cap_pips, "strategy": _catalog_id(match), "geometry_variant": entry_risk.geometry_variant}, policy,
-      )
-    route_plan = varied
-    if entry_risk.geometry_variant == "g1":
-      stop_basis_legs, stop_basis_ratios = list(route_plan.planned_leg_entry_prices), list(route_plan.planned_leg_volume_ratios)
   planned_route = route_plan.route
   planned_entry = _planned_entry_price(symbol, route_plan.planned_entry_price)
   ladder_room_price = max(targets) * pip if targets else 0.0
@@ -1079,10 +1030,6 @@ def evaluate_execution_policy(
       if single_price:
         maximum_stop_pips = min(maximum_stop_pips, fixed_int)
         minimum_stop_pips = min(minimum_stop_pips, maximum_stop_pips)
-      elif entry_risk.case_a_stop == "structural" and refined_zone is not None and refined_zone.case == "a":
-        # PR-Q2b g1: the stop stays at the structural stop S (rounded outward), at most the fixed stop from the first leg.
-        stop_bounds_measured = {**stop_bounds_measured, "stop_bounds_risk_capped_pips": fixed_int, "stop_bounds_case_a_structural": True}
-        maximum_stop_pips, minimum_stop_pips = fixed_int, 0
       else:
         stop_bounds_measured = {**stop_bounds_measured, "stop_bounds_risk_capped_floor_pips": fixed_int, "stop_bounds_pre_floor_pips": minimum_stop_pips}
         maximum_stop_pips = minimum_stop_pips = fixed_int
@@ -1143,8 +1090,8 @@ def evaluate_execution_policy(
         direction=direction,
         entry_zone_low=low,
         entry_zone_high=high,
-        planned_leg_prices=stop_basis_legs or leg_prices or [planned_entry],
-        resolved_leg_volumes=stop_basis_ratios or leg_ratios or [1.0],
+        planned_leg_prices=leg_prices or [planned_entry],
+        resolved_leg_volumes=leg_ratios or [1.0],
         invalidation_price=refined_zone.stop if refined_zone is not None else match.go_invalidation_price,
         minimum_stop_pips=minimum_stop_pips,
         maximum_stop_pips=maximum_stop_pips,
@@ -1159,7 +1106,7 @@ def evaluate_execution_policy(
         # RC-1 (corrected 2 Dec 2026): a structural stop nearer than the ceiling is moved out to exactly the ceiling from the shallow entry (the envelope floor, as before RC-1),
         # so the full three-leg ladder and the risk leg 15 pips from the stop fit; the ceiling is re-checked on the stop as rounded to the broker's tick. A one-price entry (Trendline) has no
         # ladder and no risk leg: its stop stays AE's invalidation, never widened.
-        widen_to_minimum=not (risk_capped and single_price) and not (risk_capped and entry_risk.case_a_stop == "structural" and refined_zone is not None and refined_zone.case == "a"),
+        widen_to_minimum=not (risk_capped and single_price),
         enforce_rounded_maximum=scalp_hard_cap is not None or risk_capped,
         band_extension_pips=_band_extension_pips(
           match, low=low, high=high, pip_size=pip,
@@ -1572,8 +1519,7 @@ def evaluate_execution_policy(
   )
   if fixed_targeting is not None:
     preferred_reward_risk = float(fixed_targeting.reward_risk)
-    # PR-Q2b g4: one order at E2, but the targets stay where the three-leg ladder puts them (from E1).
-    entry_value = Decimal(str(_planned_entry_price(symbol, basis_entry_price) if risk_capped and entry_risk.geometry_variant == "g4" else planned_entry))
+    entry_value = Decimal(str(planned_entry))
     stop_value = stop_plan.final_stop_price
     risk_distance = abs(entry_value - stop_value)
     quantum = Decimal(1).scaleb(-_instrument_digits("", instrument_cfg))
