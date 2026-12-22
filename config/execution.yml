@@ -96,6 +96,32 @@ execution:
         mean_r: 0.04
         entries: 382
 
+  # PR-SEL2: the three setup-selection rules the Analysis Engine applies to the zone strategies (R1 require_location on supply, demand, order_block and fvg; R2
+  # refuse_against_h1_trend on fvg; R3 minimum_departure_atr on order_block; config/analysis.yml) and the rows of the SEL1 study (PR #962) they were shipped on, per rule:
+  # kept_baseline = the setups the rule keeps, live broker-settled trades 29 Sep - 18 Dec; pre_baseline = every setup of the rule's strategies, same trades (the "before");
+  # refused_replay = what the setups the rule refuses did in the replay 1 Sep - 18 Dec (PAR1 model, the D and A halves; they never trade live). /recon prints the live mean R of
+  # the rule's strategies since their current version went live beside them (app/autotrade/selection_guard.py); after 30 live trades a mean that is not better than pre_baseline
+  # is flagged on /recon and sent to the owner once. A report only: nothing here changes a rule, a size or an order.
+  selection_rules:
+    R1:
+      label: location against (supply, demand, order_block, fvg)
+      strategies: [supply, demand, order_block, fvg]
+      kept_baseline: {mean_r: -0.09, entries: 238}
+      pre_baseline: {mean_r: -0.10, entries: 327}
+      refused_replay: {mean_r: -0.20, entries: 161}
+    R2:
+      label: against the H1 trend (fvg)
+      strategies: [fvg]
+      kept_baseline: {mean_r: 0.10, entries: 58}
+      pre_baseline: {mean_r: 0.00, entries: 97}
+      refused_replay: {mean_r: -0.16, entries: 82}
+    R3:
+      label: weak departure (order_block)
+      strategies: [order_block]
+      kept_baseline: {mean_r: 0.23, entries: 14}
+      pre_baseline: {mean_r: -0.15, entries: 59}
+      refused_replay: {mean_r: -0.14, entries: 121}
+
   # The XAU "trade-off" risk leg: one extra resting limit order near the stop at a
   # fixed size. The planner declares it in the TradePlan (entry.risk_leg) and the
   # card prints it; the executor places exactly that leg. Pinned by

@@ -323,13 +323,18 @@ analysis:
       # v16 (PR-MATH1, owner rule 17 Dec 2026): the entry slice of a wide zone is max(entry_max_width_atr x the structure frame's simple ATR, entry_max_width_spread_multiple x calibrated spread), no longer the
       # instrument's fixed entry_max_width_price. entry_max_width_atr = fvg_width_cap k=0.87 (noise_calibration 17 Dec 2026, docs/research/math1/report.md, pool ALL, simple-ATR variant, n=20990; the
       # report's Wilder-variant 90% interval is 0.83-0.85). Rollback: none by config alone (the price_scale key is no longer read here); see the PR.
-      version: v16
+      # v17 (PR-SEL2, owner decision 22 Dec 2026): setup-selection rule(s) from the SEL1 study (algo-bot/scripts/sel1_setup_selection.py, PR #962; none passed SEL1's statistical rule,
+      # each pointed the same way in the discovery replay 1 Sep-15 Nov, the confirmation replay 16 Nov-18 Dec and the live trades; shipped on technique grounds). Nothing is switched off, only fewer
+      # setups. R1 location: a SELL in discount (below the middle of the H1 dealing range) is refused (location_against). Each is a refusal before publish, counted strategy_refused{reason}; the H1 dealing range is the closed H1 bars of the 24 h before the decision.
+      # Rollback: delete the line(s) require_location (the version stays).
+      version: v17
       entry_max_width_atr: 0.87
       entry_max_width_spread_multiple: 1.0
       enabled: true
       # SD-R1: M5 confirms reactions to zones formed on these frames.
       structure_timeframes: [M15, H1]
       require_confirmation: true
+      require_location: true
       structure_close_buffer_atr: 0.1
       # The departure: a leg of same-direction candles that moved at least displacement_atr_mult x ATR, most of them with a body of at least
       # momentum_body_fraction of their range.
@@ -401,13 +406,18 @@ analysis:
       # v14 (PR-MATH1, owner rule 17 Dec 2026): the entry slice of a wide zone is max(entry_max_width_atr x the structure frame's simple ATR, entry_max_width_spread_multiple x calibrated spread), no longer the
       # instrument's fixed entry_max_width_price. entry_max_width_atr = fvg_width_cap k=0.87 (noise_calibration 17 Dec 2026, docs/research/math1/report.md, pool ALL, simple-ATR variant, n=20990; the
       # report's Wilder-variant 90% interval is 0.83-0.85). Rollback: none by config alone (the price_scale key is no longer read here); see the PR.
-      version: v14
+      # v15 (PR-SEL2, owner decision 22 Dec 2026): setup-selection rule(s) from the SEL1 study (algo-bot/scripts/sel1_setup_selection.py, PR #962; none passed SEL1's statistical rule,
+      # each pointed the same way in the discovery replay 1 Sep-15 Nov, the confirmation replay 16 Nov-18 Dec and the live trades; shipped on technique grounds). Nothing is switched off, only fewer
+      # setups. R1 location: a BUY in premium (above the middle of the H1 dealing range) is refused (location_against). Each is a refusal before publish, counted strategy_refused{reason}; the H1 dealing range is the closed H1 bars of the 24 h before the decision.
+      # Rollback: delete the line(s) require_location (the version stays).
+      version: v15
       entry_max_width_atr: 0.87
       entry_max_width_spread_multiple: 1.0
       enabled: true
       # SD-R1: M5 confirms reactions to zones formed on these frames.
       structure_timeframes: [M15, H1]
       require_confirmation: true
+      require_location: true
       structure_close_buffer_atr: 0.1
       # The departure: a leg of same-direction candles that moved at least displacement_atr_mult x ATR, most of them with a body of at least
       # momentum_body_fraction of their range.
@@ -480,12 +490,18 @@ analysis:
       # v14 (PR-MATH1, owner rule 17 Dec 2026): the entry slice of a wide zone is max(entry_max_width_atr x the structure frame's simple ATR, entry_max_width_spread_multiple x calibrated spread), no longer the
       # instrument's fixed entry_max_width_price. entry_max_width_atr = fvg_width_cap k=0.87 (noise_calibration 17 Dec 2026, docs/research/math1/report.md, pool ALL, simple-ATR variant, n=20990; the
       # report's Wilder-variant 90% interval is 0.83-0.85). Rollback: none by config alone (the price_scale key is no longer read here); see the PR.
-      version: v14
+      # v15 (PR-SEL2, owner decision 22 Dec 2026): setup-selection rule(s) from the SEL1 study (algo-bot/scripts/sel1_setup_selection.py, PR #962; none passed SEL1's statistical rule,
+      # each pointed the same way in the discovery replay 1 Sep-15 Nov, the confirmation replay 16 Nov-18 Dec and the live trades; shipped on technique grounds). Nothing is switched off, only fewer
+      # setups. R1 location: a BUY in premium / SELL in discount of the H1 dealing range is refused (location_against). R3 departure: a block whose departure from the band is below minimum_departure_atr ATR of its frame is refused (departure_weak); 5.92 is the top-tercile cut of order_block's own discovery setups (SEL1 run: 118 setups, cut 5.923; the zone group cut was 5.272). Each is a refusal before publish, counted strategy_refused{reason}; the H1 dealing range is the closed H1 bars of the 24 h before the decision.
+      # Rollback: delete the line(s) require_location, minimum_departure_atr (the version stays).
+      version: v15
       entry_max_width_atr: 0.87
       entry_max_width_spread_multiple: 1.0
       enabled: true
       structure_timeframes: [M5, M15, H1]
       require_confirmation: true
+      require_location: true
+      minimum_departure_atr: 5.92
       # v9: the block's structure break is computed by the strategy itself, causally (a swing joins the reference set when it is confirmed, BOS against CHoCH
       # is the structure as of the breaking bar); the break kind and the sweep before the leg are measured evidence, never a gate
       # (docs/strategies/liquidity-sweep-and-structure.md). The sweep test: a bar of the lookback before the leg's first candle traded through a swing low
@@ -534,12 +550,18 @@ analysis:
       # v14 (PR-MATH1, owner rule 17 Dec 2026): the entry slice of a wide zone is max(entry_max_width_atr x the structure frame's simple ATR, entry_max_width_spread_multiple x calibrated spread), no longer the
       # instrument's fixed entry_max_width_price. entry_max_width_atr = fvg_width_cap k=0.87 (noise_calibration 17 Dec 2026, docs/research/math1/report.md, pool ALL, simple-ATR variant, n=20990; the
       # report's Wilder-variant 90% interval is 0.83-0.85). Rollback: none by config alone (the price_scale key is no longer read here); see the PR.
-      version: v14
+      # v15 (PR-SEL2, owner decision 22 Dec 2026): setup-selection rule(s) from the SEL1 study (algo-bot/scripts/sel1_setup_selection.py, PR #962; none passed SEL1's statistical rule,
+      # each pointed the same way in the discovery replay 1 Sep-15 Nov, the confirmation replay 16 Nov-18 Dec and the live trades; shipped on technique grounds). Nothing is switched off, only fewer
+      # setups. R1 location: a BUY in premium / SELL in discount of the H1 dealing range is refused (location_against). R2 H1 trend: a BUY in an H1 downtrend / SELL in an H1 uptrend (the engine's H1 bias; neutral passes) is refused (against_h1_trend). Each is a refusal before publish, counted strategy_refused{reason}; the H1 dealing range is the closed H1 bars of the 24 h before the decision.
+      # Rollback: delete the line(s) require_location, refuse_against_h1_trend (the version stays).
+      version: v15
       entry_max_width_atr: 0.87
       entry_max_width_spread_multiple: 1.0
       enabled: true
       structure_timeframes: [M5, M15, H1]
       require_confirmation: true
+      require_location: true
+      refuse_against_h1_trend: true
       structure_close_buffer_atr: 0.1
       # The prior-sweep test: a gap is traded only when the impulse that made it followed a sweep of resting liquidity in its favour (no_prior_sweep otherwise). The
       # test: a bar from sweep_lookback_bars before the impulse's first candle up to it traded through a swing low (fractal of sweep_pivot_bars, confirmed, not

@@ -1,5 +1,7 @@
 # Supply (supply v16)
 
+> **PR-SEL2 (22 Dec 2026, supply v17):** R1 (`require_location`) refuse a setup that would otherwise publish (reasons in [selection-rules.md](selection-rules.md): `location_against`, `against_h1_trend`, `departure_weak`). One line each to roll back; nothing else on this page changed.
+
 **SD-R1.** Zones originate on M15 or H1. A closed M5 bar confirms the reaction. M1 feeds execution and monitoring.
 
 > **PR-MATH1 (17 Dec 2026, supply v16):** every threshold on this page that was a fixed pip number (`*_pips`, `entry_max_width_price`, `typical_spread_pips`) is now `max(<name>_atr x ATR, <name>_spread_multiple x spread)`, the ATR multiple measured on market noise. The keys and values are in [thresholds](../research/math1/thresholds.md), the study in [report](../research/math1/report.md), and what the change did to the candidates in [replay](../research/math1/replay.md). Where a formula below still names a `*_pips` key, read the `*_atr` / `*_spread_multiple` pair that replaced it.

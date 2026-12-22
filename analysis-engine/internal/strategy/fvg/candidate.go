@@ -178,6 +178,9 @@ func (s *Strategy) quality(ctx candidateContext, d *decision, reference, invalid
 	}
 	strategyutil.ScoreRoom(m, strategyutil.MeasureQualityRoom(ctx.market, buy, reference, invalidation, target, structural, d.v.cfg.StopBudget, d.v.cfg.Barrier.RoomParams(pip, strategyutil.ScalpRoomATR(ctx.market, atr)), 0), pip)
 	m.Measure("room_r", d.room.RoomR)
+	if d.selection != nil {
+		d.selection.Measure(m)
+	}
 	m.Measure("room_r_structural", d.room.RoomStructuralR)
 	m.Measure("deep_entry_pips", deepEntryPips(d))
 	measureEntryWidthCap(m, d.inst, pip)

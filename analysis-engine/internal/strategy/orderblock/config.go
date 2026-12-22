@@ -65,6 +65,9 @@ type Config struct {
 	// only the frozen-Python parity replays set it (engine.WithFrozenWindows).
 	BindWithinExecutionWindow bool
 
+	// Selection holds the optional setup-selection rules of PR-SEL2 (require_location, minimum_departure_atr). Off when the keys are absent.
+	Selection strategyutil.SelectionConfig
+
 	// StopBudget is the instrument's stop envelope (strategyutil.StopBudget); the zero value is no budget.
 	StopBudget strategyutil.StopBudget
 	// Barrier is the opposing-barrier policy the quality room is limited with.
@@ -141,6 +144,9 @@ func parseConfig(params map[string]any) (Config, error) {
 		if c.BindWithinExecutionWindow, ok = raw.(bool); !ok {
 			return Config{}, fmt.Errorf("parameter %q must be boolean", "bind_within_execution_window")
 		}
+	}
+	if c.Selection, err = strategyutil.ParseSelectionConfig("order_block", params, false, true); err != nil {
+		return Config{}, err
 	}
 	if c.Barrier, err = strategyutil.ParseBarrierPolicy(params); err != nil {
 		return c, err

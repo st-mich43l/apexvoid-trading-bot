@@ -21,12 +21,13 @@ const tolerance = 1e-9
 // view is the execution frame as one evaluation reads it: the closed M5 bars and the frame's read-only facts (its ATR, grabs, swings, pools, the higher
 // timeframe bias). It decides nothing.
 type view struct {
-	frame *analysiscontext.LegacyFrame
-	read  analysiscontext.LegacyRead
-	cfg   *Config
-	dir   market.Direction
-	price float64 // the latest closed bar's close
-	atr   float64 // the execution frame's detector ATR
+	market *analysiscontext.MarketContext // the closed-bar context the setup-selection rules read the H1 frame from
+	frame  *analysiscontext.LegacyFrame
+	read   analysiscontext.LegacyRead
+	cfg    *Config
+	dir    market.Direction
+	price  float64 // the latest closed bar's close
+	atr    float64 // the execution frame's detector ATR
 }
 
 func newView(ctx *analysiscontext.MarketContext, cfg *Config) (*view, bool) {
@@ -42,7 +43,7 @@ func newView(ctx *analysiscontext.MarketContext, cfg *Config) (*view, bool) {
 	if !(atr > 0) {
 		atr = 1
 	}
-	return &view{frame: frame.Legacy, read: *ctx.Legacy, cfg: cfg, price: bars[len(bars)-1].Close, atr: atr}, true
+	return &view{market: ctx, frame: frame.Legacy, read: *ctx.Legacy, cfg: cfg, price: bars[len(bars)-1].Close, atr: atr}, true
 }
 
 func (v *view) withDirection(direction market.Direction) *view {
@@ -205,6 +206,7 @@ type decision struct {
 	sweep        sweep               // the sweep test of the impulse that made the gap (measured; the gate when require_prior_sweep)
 	brk          techniquezone.Break // the causal structure break by the gap's impulse, when hasBreak
 	hasBreak     bool
+	selection    *strategyutil.SelectionFacts // the setup-selection factors, read when a rule is configured (nil otherwise)
 }
 
 func directionOf(in instance) market.Direction {
@@ -237,6 +239,45 @@ func (v *view) factorsFor(in instance, z zoneBand, conf *confirmation) confluenc
 // publish decides one gap: entry validity, the measured confirmation after the gap formed, the qualification, the stop and the stop budget, then room and
 // leg extension. refuse is told why a gap that was in play did not publish.
 func (s *Strategy) publish(base *view, in instance, refuse func(reason string)) *decision {
+	return s.applySelection(base, in, s.publishCandidate(base, in, refuse), refuse)
+}
+
+// applySelection is the setup-selection rule of PR-SEL2, applied to a decision that would otherwise publish: it reads the factors on closed bars, publishes them
+// as evidence and refuses the setup the configured rule names (nil when refused). Nothing configured: the decision is returned untouched.
+func (s *Strategy) applySelection(base *view, in instance, d *decision, refuse func(reason string)) *decision {
+	if d == nil || !s.cfg.Selection.Enabled() {
+		return d
+	}
+	facts := strategyutil.ComputeFacts(strategyutil.FactsInput{
+		Market: base.market, Direction: d.direction, ExecutionBars: base.frame.Bars, EntryLow: d.entryLow, EntryHigh: d.entryHigh,
+		StructureBars: in.structureBars(), StructureTimeframe: in.Timeframe, StructureATR: in.structureATR(), Formed: in.OriginTime, FormedKnown: in.OriginTime > 0 && in.OriginTime < d.conf.TouchTime, Touch: d.conf.TouchTime,
+	})
+	d.selection = &facts
+	if reason := s.cfg.Selection.Reason(d.direction, facts); reason != "" {
+		refuse(reason)
+		return nil
+	}
+	return d
+}
+
+// structureBars are the closed bars of the frame the zone was found on.
+func (in instance) structureBars() []market.Candle {
+	if in.Frame == nil {
+		return nil
+	}
+	return in.Frame.Bars
+}
+
+// structureATR is the ATR of the frame the zone was found on: the detectors' Wilder ATR, else the one measured when the zone was built.
+func (in instance) structureATR() float64 {
+	if in.Frame != nil && in.Frame.DetectorATR > 0 {
+		return in.Frame.DetectorATR
+	}
+	return in.FrameATR
+}
+
+// publishCandidate decides one zone as it did before the setup-selection rules (PR-SEL2).
+func (s *Strategy) publishCandidate(base *view, in instance, refuse func(reason string)) *decision {
 	direction := directionOf(in)
 	v := base.withDirection(direction)
 	z := in.band()

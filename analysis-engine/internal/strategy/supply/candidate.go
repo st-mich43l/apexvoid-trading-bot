@@ -178,6 +178,9 @@ func (s *Strategy) qualityV2(ctx candidateContext, d *decision, reference, inval
 	strategyutil.ScoreRoom(m, strategyutil.MeasureQualityRoom(ctx.market, false, reference, invalidation, target, structural, d.v.cfg.StopBudget, d.v.cfg.Barrier.RoomParams(pip, strategyutil.ScalpRoomATR(ctx.market, atr)), 0), pip)
 	m.Measure("room_r", d.room.RoomR)
 	m.Measure("pd_position", d.inst.PDPosition)
+	if d.selection != nil {
+		d.selection.Measure(m)
+	}
 	m.Measure("deep_entry_pips", deepEntryPips(d))
 	measureEntryWidthCap(m, d.inst, pip)
 	return opportunity.StrategyQuality{Overall: m.Overall(), Components: m.Components()}
@@ -257,6 +260,9 @@ func (s *Strategy) qualityV4(ctx candidateContext, d *decision, reference, inval
 	}
 	m.Measure("room_r", d.room.RoomR)
 	m.Measure("pd_position", d.inst.PDPosition)
+	if d.selection != nil {
+		d.selection.Measure(m)
+	}
 	m.Measure("deep_entry_pips", deepEntryPips(d))
 	measureEntryWidthCap(m, d.inst, pip)
 	return opportunity.StrategyQuality{Overall: m.Overall(), Components: m.Components()}
