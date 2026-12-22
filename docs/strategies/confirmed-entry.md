@@ -3,7 +3,9 @@
 A strategy × symbol listed in `execution.confirmed_entry` (`config/execution.yml`) no longer enters when price touches the published zone. It enters only after a lower-timeframe
 change of character (CHoCH) out of that zone. Go publishes exactly as before; only execution changes. Code: `algo-bot/app/autotrade/confirmed_entry.py`.
 
-Today one row is listed: **Break & Retest on EURUSD** (`v2`). Everything else trades as before.
+**No row is listed today**: every strategy × symbol trades as before. The mechanism stays so that a row can be added when a replay supports it. The PR-Q2 replay (1 Sep - 18 Dec
+2026, 13 standard strategies, five symbols) found none: Break & Retest on EURUSD passed on entries (+0.54R) but not once per thesis (+0.29R, lower bound −0.16R), and on XAU the CHoCH
+entry was worse than the touch (−0.27R).
 
 ## The rule (BUY; SELL mirrors)
 

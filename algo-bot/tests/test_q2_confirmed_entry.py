@@ -350,7 +350,7 @@ class AdmissionTests(unittest.IsolatedAsyncioTestCase):
 
 @unittest.skipUnless(HAVE_FAKEREDIS, "fakeredis and lupa are not installed")
 class ShippedRowTests(unittest.IsolatedAsyncioTestCase):
-  """The one row the replay qualified, on the shipped configuration: break_retest on EURUSD, a real setup of the replay and its bars."""
+  """The CHoCH entry on a real FX setup (break_retest on EURUSD, from the PR-Q2 replay) with the row switched on in the test: the shipped configuration lists no row."""
 
   def setUp(self):
     with open(os.path.join(os.path.dirname(__file__), "fixtures", "q2_choch_break_retest_eurusd.json")) as handle:
@@ -391,20 +391,24 @@ class ShippedRowTests(unittest.IsolatedAsyncioTestCase):
       await _publish_trade_plan_v8(client, "EURUSD", AutoTradeSpot(price=close, ts=clock, fresh=True, bid=close, ask=close), match, regime=None, frames=None)
     return match, [json.loads(fields["payload"]) for _id, fields in await client.xrange("execution:trade_plans")]
 
-  async def test_the_shipped_row(self):
-    self.assertEqual(ce.settings_of(runtime_config), {"break_retest": {"EURUSD": ce.V2}})
-    self.assertEqual(ce.baseline_of(runtime_config), {"break_retest": {"EURUSD": -0.3}})
+  async def test_the_shipped_configuration_lists_no_row(self):
+    self.assertEqual(ce.settings_of(runtime_config), {})
+    self.assertEqual(ce.baseline_of(runtime_config), {})
+    match, plans = await self.publish_at(self.case["plan_at"])
+    self.assertEqual(ce.variant_of(match, runtime_config), ce.V0)
+    self.assertNotIn("ltf_choch", json.dumps(plans))
 
   async def test_break_retest_on_eurusd_enters_on_the_choch_and_not_before(self):
-    match, plans = await self.publish_at(self.case["plan_at"])
-    self.assertEqual(ce.variant_of(match, runtime_config), ce.V2)
-    self.assertEqual(len(plans), 1)
-    plan = plans[0]
-    self.assertEqual((plan["entry"]["type"], plan["provenance"]["confirmation_source"]), ("market", "ltf_choch_m1"))
-    self.assertAlmostEqual(float(plan["entry"]["order_price"]), 1.16292, places=5)
-    self.assertAlmostEqual(float(plan["stop"]["price"]), 1.16172, places=5)
-    _, early = await self.publish_at(self.case["plan_at"] - 60)
-    self.assertEqual(early, [])
+    with mock.patch.object(ce, "settings_of", lambda cfg: {"break_retest": {"EURUSD": ce.V2}}):
+      match, plans = await self.publish_at(self.case["plan_at"])
+      self.assertEqual(ce.variant_of(match, runtime_config), ce.V2)
+      self.assertEqual(len(plans), 1)
+      plan = plans[0]
+      self.assertEqual((plan["entry"]["type"], plan["provenance"]["confirmation_source"]), ("market", "ltf_choch_m1"))
+      self.assertAlmostEqual(float(plan["entry"]["order_price"]), 1.16292, places=5)
+      self.assertAlmostEqual(float(plan["stop"]["price"]), 1.16172, places=5)
+      _, early = await self.publish_at(self.case["plan_at"] - 60)
+      self.assertEqual(early, [])
 
 
 class GuardTests(unittest.IsolatedAsyncioTestCase):
