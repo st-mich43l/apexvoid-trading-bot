@@ -97,6 +97,15 @@ func legacyParams(t *testing.T, symbol, id string) map[string]any {
 func mechanismParams(t *testing.T, capture *replaycapture.Capture, id string, params map[string]any) map[string]any {
 	t.Helper()
 	out := legacyParams(t, string(capture.Symbol), id)
+	// These tests pin the mechanism of the zone strategies, not the setup-selection rules of PR-SEL2: those are off here, and tested in the strategy packages.
+	switch id {
+	case "supply", "demand":
+		out["require_location"] = false
+	case "order_block":
+		out["require_location"], out["minimum_departure_atr"] = false, 0.0
+	case "fvg":
+		out["require_location"], out["refuse_against_h1_trend"] = false, false
+	}
 	for k, v := range params {
 		out[k] = v
 	}

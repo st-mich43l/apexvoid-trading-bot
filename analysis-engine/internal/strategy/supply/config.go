@@ -62,6 +62,10 @@ type Config struct {
 	// only the frozen-Python parity replays set it (engine.WithFrozenWindows).
 	BindWithinExecutionWindow bool
 
+	// Selection is the optional setup-selection rule of PR-SEL2 (require_location: refuse a setup whose entry band lies against its side in the H1 dealing range). Off when
+	// the key is absent.
+	Selection strategyutil.SelectionConfig
+
 	// Formation is the zone definition: the swing-anchored model (a classified major swing, its departure and the base it was made in) or the legacy three-candle
 	// base, the weakest zone that may publish, and the thresholds (analysis.yml strategies.supply: zone_model, minimum_zone_strength, swing_*, base_*).
 	Formation strategyutil.ZoneFormation
@@ -146,6 +150,9 @@ func parseConfig(params map[string]any) (Config, error) {
 		if c.BindWithinExecutionWindow, ok = raw.(bool); !ok {
 			return Config{}, fmt.Errorf("parameter %q must be boolean", "bind_within_execution_window")
 		}
+	}
+	if c.Selection, err = strategyutil.ParseSelectionConfig("supply", params, false, false); err != nil {
+		return Config{}, err
 	}
 	if c.Barrier, err = strategyutil.ParseBarrierPolicy(params); err != nil {
 		return c, err

@@ -209,6 +209,12 @@ def _validate_confirmed_entry(config: ConfigNode) -> None:
     geometry_baseline_of(config)
   except GeometryBaselineError as exc:
     raise ConfigurationError(str(exc)) from exc
+  from app.autotrade.selection_guard import SelectionRulesError, rules_of as selection_rules_of
+
+  try:
+    selection_rules_of(config)
+  except SelectionRulesError as exc:
+    raise ConfigurationError(str(exc)) from exc
 
 
 def _validate_auto_sizing(config: ConfigNode) -> None:

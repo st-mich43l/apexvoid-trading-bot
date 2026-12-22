@@ -624,6 +624,13 @@ async def recon_lines(client: Any, *, now: float | None = None, loader: Callable
       lines += geometry_guard.guard_lines(_config(), await (geometry or geometry_guard.load_rows)(), now=now)
   except Exception:  # noqa: BLE001
     log.exception("geometry guard unavailable")
+  try:
+    from app.autotrade import selection_guard
+
+    if selection_guard.rules_of(_config()):
+      lines += await selection_guard.guard_lines(client, _config(), await (settled or _load_settled)(), now=now, notify=_send_owner)
+  except Exception:  # noqa: BLE001
+    log.exception("selection guard unavailable")
   return lines
 
 
