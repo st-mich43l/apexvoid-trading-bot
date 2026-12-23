@@ -353,6 +353,16 @@ instrument_packs:
           # Replay 1 Sep - 18 Dec 2026, 13 standard XAU strategies, against trading it: entries 382 (424), mean R +0.04 (+0.01), difference +0.03R [90% CI -0.00, +0.07], halves
           # +0.01 / +0.06, counted once per thesis +0.03R [-0.00, +0.07]; case a alone was 52 entries at -0.23R. Rollback: delete this line.
           case_a: refuse
+          # PR-SL60b (owner, 23 Dec 2026): case b moved the ladder to S+60/50/40 with no distance limit, so a far structural stop S put the entry hundreds of pips from price (23 Dec,
+          # Demand: entry 3570.5-3572.5, price ~3597), the plan waited an hour, timed out and posted SETUP FORMING each time. (1) case_b_max_shift_pips: the most the recalculated first
+          # leg E1 may lie from Go's zone shallow edge; beyond it the setup is refused case_b_shift_too_far (counted, logged with S, zone, E1, shift). Replay 1 Sep - 18 Dec 2026, 569
+          # case b plans by shift (0-30 / 30-60 / 60+ pips): fills 176 / 131 / 65, fill rate 90 / 70 / 35%, mean R -0.01 / +0.17 / -0.03; the pre-registered rule (keep 30 unless the 30-60
+          # bucket has >= 20 fills and mean R >= the 0-30 bucket's, then 60) gives 60. (2) max_entry_distance_atr: E1 farther than this many ATRs (setup's own timeframe) behind the
+          # executable quote at publish is refused entry_too_far_from_price. (3) forming_card_max_distance_atr: a plan whose E1 is farther than this from the quote sends no Telegram card at
+          # publish (the fill creates it; an unfilled plan expires silently). Rollback: delete a line (a missing key is no limit).
+          case_b_max_shift_pips: 60
+          max_entry_distance_atr: 1.5
+          forming_card_max_distance_atr: 1.0
         # LOT1: the risk-tier and day-brake multipliers never take an Auto ladder below 0.04 lot (the 0.01 broker minimum x 4 targets), so the executor can still book
         # every target, and never above the full 4% size. Rollback: delete this block.
         auto_sizing:

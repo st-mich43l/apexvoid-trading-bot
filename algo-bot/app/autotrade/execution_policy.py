@@ -36,9 +36,9 @@ from app.autotrade.protective_stop import (
   stop_bounds_from_go_envelope,
 )
 from app.autotrade.risk_capped_entry import (
-  CASE_A_REFUSED, CASE_ALREADY_THROUGH, NOISE_EXCEEDS_FIXED_STOP, RISK_CAP_EXCEEDED, RISK_EXCEEDED_AFTER_ROUNDING, RISK_LADDER_UNAVAILABLE, RISK_WAITING_RETEST, RISK_ZONE_UNAVAILABLE, RefinedZone,
+  CASE_A_REFUSED, CASE_ALREADY_THROUGH, CASE_B_SHIFT_TOO_FAR, CASE_ENTRY_RECALCULATED, ENTRY_TOO_FAR_FROM_PRICE, NOISE_EXCEEDS_FIXED_STOP, RISK_CAP_EXCEEDED, RISK_EXCEEDED_AFTER_ROUNDING, RISK_LADDER_UNAVAILABLE, RISK_WAITING_RETEST, RISK_ZONE_UNAVAILABLE, RefinedZone,
   entry_risk_settings, first_leg_violation,
-  leg_risks, refine_entry_zone, structure_level_price,
+  entry_distance_atr, leg_risks, refine_entry_zone, structure_level_price,
 )
 from app.autotrade.strategy_match import is_single_price_match
 from app.autotrade.strategy_taxonomy import (
@@ -697,6 +697,15 @@ def evaluate_execution_policy(
       _emit_metric(metric_sink, "risk_capped_entry_rejected", symbol, {**risk_dims, "reason": refined_zone.reason})
       if refined_zone.reason == CASE_A_REFUSED:
         _emit_metric(metric_sink, "xau_geometry", symbol, {"case": refined_zone.case, "variant": entry_risk.geometry_variant})
+      if refined_zone.reason == CASE_B_SHIFT_TOO_FAR:
+        # PR-SL60b: the recalculated ladder would rest too far from Go's zone. Counted per strategy, the log line carries S, the zone, E1 and the shift.
+        _emit_metric(metric_sink, "sl60_geometry", symbol, {"strategy": risk_dims["strategy"], "case": refined_zone.case})
+        _emit_metric(metric_sink, CASE_B_SHIFT_TOO_FAR, symbol, {"strategy": risk_dims["strategy"]})
+        log.info(
+          "case_b_shift_too_far strategy=%s direction=%s structural_invalidation=%s zone=%s-%s first_leg_shift_pips=%s limit_pips=%s",
+          risk_dims["strategy"], direction, refined_zone.stop, refined_zone.original_low, refined_zone.original_high,
+          f"{refined_zone.entry_shift_beyond_zone_pips:f}", f"{entry_risk.case_b_max_shift_pips:f}",
+        )
       if refined_zone.reason == NOISE_EXCEEDS_FIXED_STOP:
         # Counted per strategy, with S, L and the buffer in pips in the log: this is the setup the fixed stop cannot hold, not a wide one.
         _emit_metric(metric_sink, "sl60_geometry", symbol, {"strategy": risk_dims["strategy"], "case": refined_zone.case})
@@ -770,6 +779,29 @@ def evaluate_execution_policy(
     spot_price if executable_quote is None else executable_quote
   )
   digits = _instrument_digits("", instrument_cfg)
+  if refined_zone is not None and refined_zone.case == CASE_ENTRY_RECALCULATED and entry_risk.max_entry_distance_atr is not None and not single_price:
+    # PR-SL60b: a case-b ladder that rests farther behind the executable quote than ``max_entry_distance_atr`` ATRs would wait for a retest that does not come (the price has
+    # to travel there and back): no plan, no card. The distance is measured to the first leg (E1), the one nearest price; a quote already at or through it is case d.
+    first_leg = float(refined_zone.high if direction == "BUY" else refined_zone.low)
+    distance_atr = entry_distance_atr(direction=direction, first_leg=first_leg, quote=quote, atr=atr, pip_size=pip)
+    if distance_atr is not None and distance_atr > entry_risk.max_entry_distance_atr:
+      _emit_metric(metric_sink, "risk_capped_entry_rejected", symbol, {**risk_dims, "reason": ENTRY_TOO_FAR_FROM_PRICE})
+      _emit_metric(metric_sink, "sl60_geometry", symbol, {"strategy": risk_dims["strategy"], "case": refined_zone.case})
+      _emit_metric(metric_sink, ENTRY_TOO_FAR_FROM_PRICE, symbol, {"strategy": risk_dims["strategy"]})
+      log.info(
+        "entry_too_far_from_price strategy=%s direction=%s structural_invalidation=%s zone=%s-%s first_leg=%s quote=%s distance_atr=%s limit_atr=%s atr=%s",
+        risk_dims["strategy"], direction, refined_zone.stop, refined_zone.original_low, refined_zone.original_high, first_leg, quote,
+        f"{distance_atr:.2f}", f"{entry_risk.max_entry_distance_atr:f}", atr,
+      )
+      return ExecutionPolicyEvaluation(
+        False,
+        ENTRY_TOO_FAR_FROM_PRICE,
+        f"the recalculated first leg {first_leg} rests {distance_atr:.2f} ATR ({atr:g}) behind the quote {quote}, beyond the {entry_risk.max_entry_distance_atr:f}-ATR limit "
+        "(execution.entry_risk.max_entry_distance_atr)",
+        True,
+        {**refined_zone.measured(), "risk_cap_pips": risk_cap_pips, "strategy": _catalog_id(match), "entry_distance_atr": round(float(distance_atr), 3), "quote": quote, "atr": atr},
+        policy,
+      )
   if single_price or ltf_entry:
     entry_distribution = "single"
   manual_xau_ladder = (
@@ -1394,8 +1426,14 @@ def evaluate_execution_policy(
       live_state = "inside"
     if live_state in {"inside", "through"}:
       _emit_metric(metric_sink, "sl60_geometry", symbol, {"strategy": _catalog_id(match), "case": CASE_ALREADY_THROUGH})
+    # PR-SL60b: the Telegram root card of a ladder resting farther than ``forming_card_max_distance_atr`` ATRs behind the quote is not sent at publish (the fill recovers it).
+    card_distance_atr = None
+    if not single_price and entry_risk.forming_card_max_distance_atr is not None:
+      card_distance_atr = entry_distance_atr(direction=direction, first_leg=float(high if direction == "BUY" else low), quote=quote, atr=atr, pip_size=pip)
     measured.update({
       **refined_zone.measured(),
+      "forming_card_distance_atr": None if card_distance_atr is None else round(float(card_distance_atr), 3),
+      "forming_card_deferred": bool(card_distance_atr is not None and card_distance_atr > entry_risk.forming_card_max_distance_atr),
       "sl60_live_state": live_state,
       "geometry_variant": entry_risk.geometry_variant,
       "risk_cap_pips": risk_cap_pips,

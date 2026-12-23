@@ -2996,6 +2996,15 @@ async def _publish_trade_plan_v8(
       "executable_room": executable_room,
     },
   )
+  if gate_measured.get("forming_card_deferred"):
+    # PR-SL60b: the first leg rests farther behind the quote than ``execution.entry_risk.forming_card_max_distance_atr`` ATRs. A card now would announce a setup that is nowhere
+    # near fillable and, an hour later, be edited to expired. Nothing is sent: a fill creates the root card (delivery's missing-root recovery) and an unfilled plan expires silently.
+    log.info(
+      "forming_card_deferred setup_id=%s plan_id=%s distance_atr=%s", setup_id, plan.plan_id, gate_measured.get("forming_card_distance_atr"),
+    )
+    await increment_metric(client, "forming_card_deferred", symbol=symbol)
+    log.info("v8 plan published id=%s symbol=%s strategy=%s direction=%s entry_type=%s", plan.plan_id, symbol, match.strategy, match.direction, plan.entry.type)
+    return plan.plan_id
   try:
     from app.autotrade.setup_card import (
       ensure_plan_published_root_card,

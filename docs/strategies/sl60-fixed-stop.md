@@ -104,3 +104,39 @@ case a); `/recon` prints, once 30 plans admitted under `g2` have settled and the
 row, report only, never gates anything).
 
 Rollback: delete `case_a: refuse` from the XAU `entry_risk` in `config/instruments.yml` (and `geometry_baseline` from `config/execution.yml` if the report is not wanted). Algo Bot only.
+
+## PR-SL60b: case b has limits (23 Dec 2026)
+
+Case b moved the ladder to `S+60 / 50 / 40` with no distance limit. When Go's structural stop S is far (the zone plus the strategy's noise buffer), E1 landed hundreds of pips from price: on 22-23 Dec
+four XAU Demand plans rested at 3570.5-3572.5 with the quote near 3593-3598 (shifts of 216 to 220 pips), waited their 60-minute entry window and expired, each with a SETUP FORMING card. Three keys of
+`execution.entry_risk` (XAU pack; a missing key is no limit, other symbols and lanes do not read them):
+
+| key | XAU | what it does |
+|---|---|---|
+| `case_b_max_shift_pips` | 60 | shift = distance from Go's zone shallow edge to the recalculated E1. Beyond it the setup is refused `case_b_shift_too_far`: no plan, no card. Counter `case_b_shift_too_far{strategy}`; the log line carries S, Go's zone, the shift and the limit. |
+| `max_entry_distance_atr` | 1.5 | case b only. E1 farther than this many ATRs (`technical_context.atr`, the ATR of the timeframe that saw the setup, M5 for the M5-observed zones) **behind the executable quote at publish** is refused `entry_too_far_from_price`. A quote already at or through E1 is case d and is not judged here. |
+| `forming_card_max_distance_atr` | 1.0 | a plan whose first leg is farther than this behind the quote is published without its Telegram root card; the fill creates it (delivery's missing-root recovery) and an unfilled plan expires without a message. Counter `forming_card_deferred`; `forming_card_distance_atr` and `forming_card_deferred` are in the snapshot admission. |
+
+Both refusals are planning refusals (`RISK_REJECTION_CODES`): the builder rejects them, the worker releases the thesis claim and the entry-corridor reservation, and the setup ends. They happen before the same-direction
+group slot is reserved, so a refused plan holds nothing.
+
+**What a resting plan holds** (checked in the code and on the 13 live plans of 17-23 Dec that waited and never filled): the thesis claim (24 h TTL, released at the end of the F1 entry window by
+`release_thesis_after_unfilled_expiry`), the entry-corridor reservation (45 minutes, TTL), the pending exposure the executor reports (it blocks an opposite XAU position within 150 pips and a same-direction add
+until it ends) and the group slot. All of them end with the entry window (at most 60 minutes under F1), so nothing is held beyond it; no new release code was needed. The 13 plans rested 593 minutes in total, the 8 with a
+shift beyond 60 pips 328 minutes (5.5 hours, 17-23 Dec); 18 same-direction XAU opportunities were published while an unfilled plan rested, none became a plan (the reasons are not recoverable: the bot's
+container log starts at the 06:06 restart of 23 Dec).
+
+**Replay, 1 Sep - 18 Dec 2026** (13 standard XAU strategies, the Q2b V0 plan rows, `algo-bot/scripts/sl60_replay.py`'s M1 fill model): 569 case b plans by shift bucket.
+
+| shift (pips) | plans | fills | fill rate | mean R of fills | 90% CI | median wait to fill |
+|---|---|---|---|---|---|---|
+| 0-30 | 196 | 176 | 90% | -0.01 | [-0.18, +0.16] | 0 min |
+| 30-60 | 187 | 131 | 70% | +0.17 | [-0.01, +0.35] | 4 min |
+| 60+ | 186 | 65 | 35% | -0.03 | [-0.23, +0.18] | 12 min |
+
+The rule fixed beforehand (keep 30 unless the 30-60 bucket has >= 20 fills and mean R >= the 0-30 bucket's, then 60) gives **60**: 131 fills at +0.17R against -0.01R. The evidence is weak: the 30-60 edge is in the
+first half (1 Sep - 24 Oct: +0.38R on 64 fills; 25 Oct - 18 Dec: -0.03R on 67), and counted once per thesis it is +0.17R on 131. Changing the key to 30 is one line. The 1.5 ATR distance gate alone would have cut
+2, 9 and 99 plans of the three buckets (13 fills of the 60+ bucket at -0.17R, 5 of the 30-60 bucket at 0.00R); with both limits 372 of the 569 plans stay, 301 fills at +0.07R (without them 372 fills at +0.05R).
+The quote and ATR of the distance gate are estimated in the replay (M1 close, M5 ATR(14) at the plan time).
+
+Rollback: delete the three keys from the XAU `entry_risk` in `config/instruments.yml`. Algo Bot only.
