@@ -11,6 +11,8 @@ compressed and the setup is not refused for being wide.
   that lies deeper than Go's zone; price must travel further into the structure to fill, which is a better price.
 * c. quality guard: the first leg would sit on the wrong side of ``L`` (the noise buffer ``S`` to ``L`` alone is wider than the fixed stop): refused
   ``noise_exceeds_fixed_stop``. Entering beyond the level the thesis needs to hold is not the setup.
+  PR-SL60b: case b is limited. ``case_b_max_shift_pips`` refuses ``case_b_shift_too_far`` when E1 lies farther than that from Go's zone shallow edge, and
+  ``max_entry_distance_atr`` refuses ``entry_too_far_from_price`` when E1 rests farther than that many ATRs behind the executable quote at publish.
 * d. the first leg is already behind price at publish: the route's own handling applies unchanged (a market fill inside the ladder, or ``price_through_entry``).
 
 Everything is exact Decimal arithmetic (a 60.000000000001-pip float is not a 60-pip stop). The stop is rounded OUTWARD (away from price) to the broker's tick, so a
@@ -40,6 +42,10 @@ RISK_CAP_EXCEEDED = "xau_execution_stop_cap_exceeded"
 NOISE_EXCEEDS_FIXED_STOP = "noise_exceeds_fixed_stop"
 # PR-Q2b: ``execution.entry_risk.case_a: refuse`` refuses a case-a setup (the zone's shallow edge within the fixed stop of S) instead of trading Go's zone.
 CASE_A_REFUSED = "case_a_refused"
+# PR-SL60b: ``case_b_max_shift_pips`` refuses a case-b plan whose recalculated first leg E1 lies farther than that from Go's zone shallow edge: the ladder would rest far from
+# price and wait for an hour. ``max_entry_distance_atr`` refuses a case-b plan whose E1 is farther than that many ATRs from the executable quote at publish.
+CASE_B_SHIFT_TOO_FAR = "case_b_shift_too_far"
+ENTRY_TOO_FAR_FROM_PRICE = "entry_too_far_from_price"
 
 # Rejection codes the planner and the worker treat as a refusal of THIS plan (never a crash).
 RISK_REJECTION_CODES = frozenset({
@@ -51,6 +57,8 @@ RISK_REJECTION_CODES = frozenset({
   RISK_CAP_EXCEEDED,
   NOISE_EXCEEDS_FIXED_STOP,
   CASE_A_REFUSED,
+  CASE_B_SHIFT_TOO_FAR,
+  ENTRY_TOO_FAR_FROM_PRICE,
 })
 
 # SL60 geometry cases (the ``sl60_geometry{case=...}`` counter and the plan's measured ``sl60_case``).
@@ -65,6 +73,7 @@ _MODES = (MODE_ENFORCE, MODE_OFF)
 _KNOWN_KEYS = frozenset({
   "mode", "fixed_stop_pips", "leg_offsets_pips", "risk_leg_offset_pips", "allow_entry_beyond_zone", "minimum_entry_zone_width_pips",
   "preserve_structural_invalidation", "enforce_per_leg", "enforce_before_submission", "allow_entry_zone_expansion", "case_a",
+  "case_b_max_shift_pips", "max_entry_distance_atr", "forming_card_max_distance_atr",
 })
 _CASE_A = ("trade", "refuse")
 _DEFAULT_OFFSETS = (Decimal("60"), Decimal("50"), Decimal("40"))
@@ -104,6 +113,12 @@ class EntryRiskSettings:
   minimum_entry_zone_width_pips: Decimal = Decimal("0")
   enforce_before_submission: bool = True
   case_a: str = "trade"
+  # PR-SL60b, all three off (None) unless the pack sets them. Case b: the most the recalculated E1 may lie from Go's zone shallow edge, in pips.
+  case_b_max_shift_pips: Decimal | None = None
+  # Case b: the most E1 may lie from the executable quote at publish, in ATRs of the setup's own timeframe (``technical_context.atr``).
+  max_entry_distance_atr: Decimal | None = None
+  # The Telegram root card of a plan whose first leg is farther than this many ATRs from the quote is not sent until the order activates (the fill recovers it).
+  forming_card_max_distance_atr: Decimal | None = None
 
   @property
   def geometry_variant(self) -> str:
@@ -179,6 +194,9 @@ def parse_entry_risk(section: Any) -> EntryRiskSettings:
   case_a = section.get("case_a", "trade")
   if case_a not in _CASE_A:
     raise EntryRiskConfigError(f"execution.entry_risk.case_a must be one of {list(_CASE_A)}, got {case_a!r}")
+  def optional(key: str) -> Decimal | None:
+    return None if section.get(key) is None else decimal(key, section[key], positive=True)
+
   risk_leg = number("risk_leg_offset_pips", "15", positive=True)
   if risk_leg >= offsets[-1]:
     raise EntryRiskConfigError(f"execution.entry_risk.risk_leg_offset_pips ({risk_leg:f}) must be below the deepest leg offset ({offsets[-1]:f})")
@@ -191,6 +209,9 @@ def parse_entry_risk(section: Any) -> EntryRiskSettings:
     minimum_entry_zone_width_pips=number("minimum_entry_zone_width_pips", "0", positive=False),
     enforce_before_submission=flag("enforce_before_submission", True),
     case_a=case_a,
+    case_b_max_shift_pips=optional("case_b_max_shift_pips"),
+    max_entry_distance_atr=optional("max_entry_distance_atr"),
+    forming_card_max_distance_atr=optional("forming_card_max_distance_atr"),
   )
 
 
@@ -371,10 +392,28 @@ def refine_entry_zone(
       f"the noise buffer is {buffer_pips:f} pips (level {level_price}, structural invalidation {stop}), wider than the {fixed:f}-pip fixed stop: a {fixed:f}-pip entry "
       f"{shallow_leg} would sit beyond the level the thesis needs to hold", CASE_NOISE_EXCEEDS, level_price, buffer_pips, shift, fixed,
     )
+  limit = settings.case_b_max_shift_pips
+  if limit is not None and shift > limit:
+    return RefinedZone(
+      False, CASE_B_SHIFT_TOO_FAR, lo, hi, stop, lo, hi, original_risk, original_risk, Decimal(0),
+      f"the recalculated first leg {shallow_leg} is {shift:f} pips from Go's zone shallow edge {proximal} (zone {lo}-{hi}, structural invalidation {stop}), beyond the "
+      f"{limit:f}-pip limit (execution.entry_risk.case_b_max_shift_pips)", CASE_ENTRY_RECALCULATED, level_price, buffer_pips, shift, fixed,
+    )
   refined_risk = _distance_pips(side, stop, new_hi if side == "BUY" else new_lo, pip)
   return RefinedZone(
     True, RISK_REFINED, new_lo, new_hi, stop, lo, hi, original_risk, refined_risk, (new_hi - new_lo) / pip, "", CASE_ENTRY_RECALCULATED, level_price, buffer_pips, shift, fixed,
   )
+
+
+def entry_distance_atr(*, direction: str, first_leg: Any, quote: Any, atr: Any, pip_size: Any) -> Decimal | None:
+  """How far the first leg ``first_leg`` rests BEHIND the executable ``quote`` (the price has to come back to it), in ATRs of the setup's own timeframe. 0 when the quote is
+  already at or through the leg (case d: the route's own handling applies), ``None`` when the ATR is not usable (the caller then does not judge: it never guesses)."""
+  side = str(direction).upper()
+  leg, price, atr_d, pip = _d(first_leg), _d(quote), _d(atr), _d(pip_size)
+  if side not in {"BUY", "SELL"} or atr_d <= 0 or pip <= 0:
+    return None
+  distance = (price - leg) if side == "BUY" else (leg - price)
+  return max(Decimal(0), distance) / atr_d
 
 
 @dataclass(frozen=True)

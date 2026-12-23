@@ -60,6 +60,7 @@ execution:
   # its own 40-pip hard cap and a one-price Trendline keeps its single price. leg_offsets_pips is validated (3 legs, strictly decreasing, the first equal to
   # fixed_stop_pips, one ladder step apart) and fixed_stop_pips is a whole number. mode: off is the whole rollback. preserve_structural_invalidation and enforce_per_leg must be
   # true and allow_entry_zone_expansion false (the configuration refuses the other values). docs/strategies/sl60-fixed-stop.md.
+  # Optional, absent = no limit (PR-SL60b, the XAU pack sets them in config/instruments.yml): case_b_max_shift_pips, max_entry_distance_atr, forming_card_max_distance_atr; and case_a (PR-Q2b).
   entry_risk:
     mode: "off"
     fixed_stop_pips: 60

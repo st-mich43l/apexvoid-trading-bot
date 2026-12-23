@@ -39,6 +39,14 @@ try:
 except Exception:  # pragma: no cover - the Redis-backed case needs fakeredis
   HAVE_FAKEREDIS = False
 
+from tests import q2b_support  # noqa: E402
+
+
+def setUpModule():
+  # PR-SL60b: the pack's case-b limits are tested in tests.test_sl60b_case_b_limits; these fixtures put the case-b ladder far from the quote on purpose.
+  q2b_support.lift_case_b_limits()
+
+
 D = Decimal
 PIPX = PIP["XAU"]
 NOW = 1_800_000_000.0

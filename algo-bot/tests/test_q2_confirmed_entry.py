@@ -33,6 +33,13 @@ from app.autotrade.reaction_freshness import confirmation_close_ts  # noqa: E402
 from app.core import instrument_geometry  # noqa: E402
 from app.core.config import runtime_config  # noqa: E402
 from tests.test_tl_live2_single_price import parse  # noqa: E402
+from tests import q2b_support  # noqa: E402
+
+
+def setUpModule():
+  # PR-SL60b: this module's subject is the confirmed entry; its taps are case-b setups whose ladder rests far behind the quote, which the pack's case-b limits would refuse.
+  q2b_support.lift_case_b_limits()
+
 
 try:
   import fakeredis.aioredis as fake_aioredis  # noqa: F401
